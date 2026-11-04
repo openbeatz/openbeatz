@@ -420,6 +420,7 @@ namespace openbeat::epiano
             uint64_t age{ 0 };
 
             float  phase{ 0 }, bellPhase{ 0 }, barPhase{ 0 };
+            float  modePhase{ 0 }, modeInc{ 0 }, modeAmp{ 0 }, kMode{ 1 }; // tine's 2nd bending mode: a short "tink" on hard hits
             float  inc{ 0 }, bellInc{ 0 }, bellAmp{ 0 };
             float  barInc{ 0 }, barAmp{ 0 }, envBar{ 0 }, kBar{ 1 }; // tone bar: a second, near-unison vibration
             float  pitchBend{ 0 }, pitchBendK{ 0 }; // small sharp start on hard hits
@@ -670,19 +671,36 @@ namespace openbeat::epiano
             const float bellFade  = std::clamp( ( 0.45f * fs - f0 * bellRatio ) / ( 0.1f * fs ), 0.f, 1.f ); // keep below Nyquist
             v.bellAmp             = p[Bell] * ( reed ? 0.25f : 0.1f ) * ( 0.3f + 0.7f * vel ) * bellFade * kBell; // tines: the pickup lifts it 4x
 
+            // Hard hits also excite the tine's second bending mode (about 6.3x the note, not a
+            // harmonic). Through the pickup it mixes with the harmonics into the gritty, slightly
+            // "clangy" edge at the front of a hard-played tine. It dies within a few hundredths of a
+            // second, so it never becomes a lasting metallic ring.
+            {
+                const float ratio = 6.27f + 0.15f * ( kBar - 1.f ); // about 6.2 to 6.3x, as measured on a real tine
+                v.modePhase       = 0.f;
+                v.modeInc         = 6.2831853f * f0 * ratio / fs;
+                const float fade  = std::clamp( ( 0.42f * fs - f0 * ratio ) / ( 0.1f * fs ), 0.f, 1.f );
+                v.modeAmp         = reed ? 0.f : 0.13f * vel * vel * vel * fade * ( 1.f - 0.5f * std::clamp( ( (float)Note - 60.f ) / 24.f, 0.f, 1.f ) );
+                v.kMode           = perSample( 0.025f + 0.035f * std::clamp( ( 72.f - (float)Note ) / 36.f, 0.f, 1.f ) );
+            }
+
             // Hard hits start slightly sharp and settle within ~0.1 s (real tines do this).
             v.pitchBend  = reed ? 0.f : vel * vel * 0.0015f; // at most ~2.6 cents, gone after the attack
             v.pitchBendK = perSample( 0.035f );
 
-            // Decay: two stages (quick drop, then a long ring). Low notes ring longer.
-            const float keyDecay = std::pow( 2.f, -( (float)Note - 40.f ) / 20.f );
+            // Decay, measured against a real Mark I: the ring time falls gently through the low and
+            // middle of the keyboard, then much faster in the top two octaves. There is only a small
+            // early drop; most of the note is one long, slow ring.
+            const float keyDecay = std::pow( 2.f, -( (float)Note - 40.f ) / 44.f )
+                                   * std::pow( 2.f, -std::max( 0.f, (float)Note - 76.f ) / 14.f );
             float       slow     = ( 0.8f + p[Decay] * p[Decay] * 10.f ) * keyDecay * kDecay;
             if( reed ) slow *= 0.55f;
             slow      = std::clamp( slow, 0.25f, 16.f );
             v.kSlow   = perSample( slow );
-            v.kFast   = perSample( slow * 0.12f );
-            v.envSlow = 0.45f;
-            v.envFast = 0.55f;
+            const float early = reed ? 0.45f : 0.12f + 0.25f * std::clamp( ( (float)Note - 60.f ) / 36.f, 0.f, 1.f );
+            v.kFast   = perSample( slow * ( reed ? 0.12f : 0.15f ) );
+            v.envSlow = 1.f - early;
+            v.envFast = early;
             v.kBar    = perSample( slow * 1.3f );
             v.envBar  = 1.f;
 
@@ -734,10 +752,28 @@ namespace openbeat::epiano
             const float bias  = ( reed ? 0.4f + 0.25f * p[Bark] : 0.5f + 0.3f * p[Bark] ) + v.keyBias;
             // Output gain so a strong hit (amplitude 0.8) comes out at about the same level whatever
             // the drive: more bark adds growl and squash, not volume.
-            const float tb    = fastTanh( bias );
             const float ref   = 0.8f;
-            const float norm  = reed ? 1.f : 0.55f * ref / ( fastTanh( ref * drive + bias ) - tb ); // 0.55: match the reed level
             const float rnorm = ref / ( ( ref * drive + bias ) / ( 1.f + ref * drive + bias ) - bias / ( 1.f + bias ) );
+
+            // Tine pickup, after the physics of the real one: the magnetic field seen by the coil
+            // peaks where the tine tip lines up with the pole piece and falls off either side,
+            // roughly 1 / (1 + u^2) with u the tip's position. The tip rests a little off-centre
+            // (tBias). A soft note swings on one smooth flank: round and pure. A hard note swings
+            // across the peak, so the fundamental folds into the 2nd and 3rd harmonics: the real
+            // "bark", strongest at the strike and relaxing back to a round tone as the note
+            // decays. Calibrated against recordings of a Mark I.
+            const float tReg  = std::clamp( ( (float)v.note - 55.f ) / 40.f, 0.f, 1.f ); // upper keys: tines sit further from the pickup
+            const float tD    = ( 1.8f + 2.2f * p[Bark] ) * ( 1.f - 0.65f * tReg ) * ( 0.8f + 0.4f * p[Tone] ) * v.keyDrive;
+            const float tBias = 0.85f - 0.15f * p[Bark] + v.keyBias;
+            const float tPhi0 = 1.f / ( 1.f + tBias * tBias );
+            float       tNorm = 1.f;
+            if( !reed )
+            {
+                const float lo = tBias - ref * tD, hi = tBias + ref * tD;
+                const float pMax = lo < 0.f ? 1.f : 1.f / ( 1.f + lo * lo );
+                const float pMin = 1.f / ( 1.f + std::max( lo * lo, hi * hi ) );
+                tNorm = 0.55f * 2.f * ref / std::max( 1e-3f, pMax - pMin );
+            }
 
             for( int i = 0; i < n; ++i )
             {
@@ -745,7 +781,10 @@ namespace openbeat::epiano
                 v.pitchBend *= v.pitchBendK;
 
                 const float fund = ( v.envFast + v.envSlow ) * fastSin( v.phase );
-                const float bell = v.bellAmp * v.envBell * fastSin( v.bellPhase );
+                const float bell = v.bellAmp * v.envBell * fastSin( v.bellPhase ) + v.modeAmp * fastSin( v.modePhase );
+                v.modePhase += v.modeInc;
+                if( v.modePhase >= 6.2831853f ) v.modePhase -= 6.2831853f;
+                v.modeAmp *= v.kMode;
                 const float bar  = v.barAmp * v.envBar * 0.45f * fastSin( v.barPhase );
                 v.phase += v.inc * bend;
                 v.bellPhase += v.bellInc * bend;
@@ -769,7 +808,10 @@ namespace openbeat::epiano
                     y             = ( q / ( 1.f + std::fabs( q ) ) - bias / ( 1.f + bias ) ) * rnorm;
                 }
                 else
-                    y = ( fastTanh( x * drive + bias ) - tb ) * norm;
+                {
+                    const float u = tBias + x * tD;
+                    y             = ( tPhi0 - 1.f / ( 1.f + u * u ) ) * tNorm;
+                }
 
                 // A magnetic pickup outputs the *rate of change* of the field, which lifts each
                 // harmonic by its number (2nd x2, 3rd x3). Scaled so the fundamental keeps its level.
