@@ -11,6 +11,28 @@ EPianoProcessor::EPianoProcessor()
 {
     for( int i = 0; i < ep::NumParams; ++i )
         raw[(size_t)i] = params.getRawParameterValue( paramId( i ) );
+    resetCCs();
+}
+
+void EPianoProcessor::assignCC( int Id, int Cc )
+{
+    // One control drives one setting: take this CC away from any other setting first.
+    for( int i = 0; i < ep::NumParams; ++i )
+        if( ccForParam[(size_t)i].load() == Cc ) ccForParam[(size_t)i].store( -1 );
+    ccForParam[(size_t)Id].store( Cc );
+    ++mapVersion;
+}
+
+void EPianoProcessor::clearCC( int Id )
+{
+    if( juce::isPositiveAndBelow( Id, (int)ep::NumParams ) ) ccForParam[(size_t)Id].store( -1 );
+    ++mapVersion;
+}
+
+void EPianoProcessor::resetCCs()
+{
+    for( int i = 0; i < ep::NumParams; ++i ) ccForParam[(size_t)i].store( defaultCC( i ) );
+    ++mapVersion;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout EPianoProcessor::createLayout()
@@ -59,8 +81,8 @@ void EPianoProcessor::pushParamsToEngine()
     }
 }
 
-// Same MIDI map as KICK: CC 70..81 = Filter..Chorus, CC 64 sustain, CC 1 mod wheel (adds tremolo),
-// program change = factory preset.
+// Default MIDI map matches KICK: CC 70..81 = Filter..Chorus, CC 64 sustain, CC 1 mod wheel (adds tremolo),
+// program change = factory preset. MIDI learn can move any setting to any other CC.
 void EPianoProcessor::handleMidi( const juce::MidiMessage& m )
 {
     if( m.isNoteOn() )
@@ -75,12 +97,27 @@ void EPianoProcessor::handleMidi( const juce::MidiMessage& m )
         engine.allNotesOff();
     else if( m.isController() )
     {
-        const int cc = m.getControllerNumber();
-        if( cc == 1 )
-            engine.setModWheel( m.getControllerValue() );
-        else if( cc >= 70 && cc <= 69 + ep::Chorus )
-            if( auto* p = params.getParameter( paramId( cc - 69 ) ) )
-                p->setValueNotifyingHost( m.getControllerValue() / 127.f );
+        const int cc = m.getControllerNumber(), value = m.getControllerValue();
+
+        // Learning: the first control moved (except sustain and channel-mode messages) gets the setting.
+        const int target = learnTarget.load();
+        if( target >= 0 && cc != 64 && cc < 120 )
+        {
+            assignCC( target, cc );
+            learnTarget.store( -1 );
+            return;
+        }
+
+        bool mapped = false;
+        for( int i = 0; i < ep::NumParams; ++i )
+            if( ccForParam[(size_t)i].load( std::memory_order_relaxed ) == cc )
+                if( auto* p = params.getParameter( paramId( i ) ) )
+                {
+                    p->setValueNotifyingHost( value / 127.f );
+                    mapped = true;
+                }
+        if( !mapped && cc == 1 )
+            engine.setModWheel( value );
     }
     else if( m.isProgramChange() )
         setCurrentProgram( m.getProgramChangeNumber() );
@@ -156,6 +193,8 @@ void EPianoProcessor::getStateInformation( juce::MemoryBlock& destData )
 {
     auto state = params.copyState();
     state.setProperty( "preset", currentPreset, nullptr );
+    for( int i = 0; i < ep::NumParams; ++i )
+        state.setProperty( "cc_" + paramId( i ), ccForParam[(size_t)i].load(), nullptr );
     if( auto xml = state.createXml() ) copyXmlToBinary( *xml, destData );
 }
 
@@ -166,6 +205,9 @@ void EPianoProcessor::setStateInformation( const void* data, int sizeInBytes )
         {
             auto state    = juce::ValueTree::fromXml( *xml );
             currentPreset = state.getProperty( "preset", 0 );
+            for( int i = 0; i < ep::NumParams; ++i ) // sessions saved before MIDI learn get the default map
+                ccForParam[(size_t)i].store( (int)state.getProperty( "cc_" + paramId( i ), defaultCC( i ) ) );
+            ++mapVersion;
             params.replaceState( state );
             presetChangedTo.store( currentPreset );
         }

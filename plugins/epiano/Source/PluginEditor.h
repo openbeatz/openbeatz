@@ -19,15 +19,20 @@ public:
 
     void paint( juce::Graphics& ) override;
     void resized() override;
+    void mouseDown( const juce::MouseEvent& ) override;
 
 private:
     void timerCallback() override;
+    void setLearnMode( bool On );
+    void refreshLearnLabels();
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     struct Knob
     {
+        int                               param = 0;
+        juce::Rectangle<int>              cell;
         juce::Slider                      slider;
         juce::Label                       label;
         std::unique_ptr<SliderAttachment> attachment;
@@ -40,6 +45,12 @@ private:
     std::unique_ptr<ComboAttachment> modelAttachment;
     std::vector<std::unique_ptr<Knob>> knobs;
     juce::MidiKeyboardComponent      keyboard;
+
+    // MIDI learn: tap "MIDI Learn", tap a setting, move a control on the keyboard.
+    juce::TextButton learnButton{ "MIDI Learn" }, clearButton{ "Clear" }, resetButton{ "Reset all" };
+    juce::Label      learnHint;
+    bool             learning    = false;
+    int              shownTarget = -2, shownVersion = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( EPianoEditor )
 };

@@ -45,6 +45,15 @@ public:
     // Lets the editor's preset menu follow program changes made by the host or MIDI.
     std::atomic<int> presetChangedTo{ -1 };
 
+    // ---- MIDI learn: which controller (CC) moves which setting ----
+    static int defaultCC( int Id ) { return Id >= openbeat::epiano::Tone && Id <= openbeat::epiano::Chorus ? 69 + Id : -1; }
+    int  getCC( int Id ) const { return ccForParam[(size_t)Id].load(); }
+    void setLearnTarget( int Id ) { learnTarget.store( Id ); }  // -1 = not learning
+    int  getLearnTarget() const { return learnTarget.load(); }
+    void clearCC( int Id );
+    void resetCCs();
+    std::atomic<int> mapVersion{ 0 }; // bumps whenever the map changes, so the screen can refresh
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void handleMidi( const juce::MidiMessage& m );
@@ -53,6 +62,10 @@ private:
     openbeat::epiano::Engine engine;
     std::array<std::atomic<float>*, openbeat::epiano::NumParams> raw{};
     int currentPreset = 0;
+    void assignCC( int Id, int Cc );
+
+    std::array<std::atomic<int>, openbeat::epiano::NumParams> ccForParam{};
+    std::atomic<int> learnTarget{ -1 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( EPianoProcessor )
 };

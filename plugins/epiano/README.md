@@ -15,6 +15,11 @@ shows up here on the next build, and the other way round.
 - On-screen keys for quick testing.
 - Same MIDI map as KICK: CC 70 to 81 move the knobs, CC 64 sustain, mod wheel adds tremolo,
   program change picks a preset.
+- MIDI learn: tap **MIDI Learn**, tap a knob (or the model switch), then move a knob, fader or pad
+  on your keyboard. Tap the knob again to cancel, **Clear** to unassign it, **Reset all** to go back
+  to the KICK map. Tap **MIDI Learn** again when done. The map is saved with your session.
+  If a knob jumps or only creeps, set that control to "Absolute" mode in your keyboard's
+  editor software (Arturia MIDI Control Center for KeyLab).
 - Settings are saved with your host's session.
 
 ## Put it on your iPad
