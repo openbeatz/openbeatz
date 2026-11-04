@@ -57,6 +57,7 @@ juce_add_plugin(OpenBeatzFM
     AU_MAIN_TYPE                kAudioUnitType_MusicDevice
     VST3_CATEGORIES             Instrument Synth
     DESCRIPTION                 "6-operator FM synth"
+    ICON_BIG                    "${CMAKE_CURRENT_LIST_DIR}/icon/OpenBeatzFM.png"
     MICROPHONE_PERMISSION_ENABLED FALSE
     BACKGROUND_AUDIO_ENABLED    TRUE
     IPHONE_SCREEN_ORIENTATIONS  UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
