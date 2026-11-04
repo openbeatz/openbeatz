@@ -24,7 +24,7 @@ It starts on the "Neo Soul" preset. Press Edit on the program to open its sound 
 | Bell | soft chime two octaves up at the attack | 73 |
 | Trem Depth | tremolo amount (mod wheel adds to it) | 74 |
 | Trem Rate | tremolo speed, 0.6 to 9.6 Hz | 75 |
-| Vel Sens | how much velocity changes volume and bark | 76 |
+| Vel Sens | touch response: 0 = every note about as loud, 1 = the full ~35 dB range of a real instrument (soft notes also purer, hard notes bark more) | 76 |
 | Release | how quickly notes stop when released | 77 |
 | Spread | low notes left, high notes right | 78 |
 | Level | output level | 79 |

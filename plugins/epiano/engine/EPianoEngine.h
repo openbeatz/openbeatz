@@ -143,13 +143,31 @@ namespace openbeat::epiano
     struct Cabinet
     {
         Biquad hp, body, presence, top;
-        void   prepare( float fs )
+        void   prepare( float fs, bool Reed = false )
         {
+            if( Reed )
+            { // Reed pianos: small oval speakers in a wooden case. Thin lows, a forward, slightly
+              // nasal midrange ("honk") and an early top roll-off.
+                hp.highPass( fs, 110.f, 0.8f );
+                body.peak( fs, 1100.f, 1.1f, 3.5f );
+                presence.peak( fs, 3200.f, 1.f, -3.f );
+                top.lowPass( fs, 5500.f, 0.7f );
+                return;
+            }
+            // Tine pianos: a bigger, warmer cabinet.
             hp.highPass( fs, 55.f, 0.707f );
             body.peak( fs, 230.f, 0.8f, 2.5f );
             presence.peak( fs, 2800.f, 0.9f, -2.5f );
             top.lowPass( fs, 7000.f, 0.6f );
         }
+        // Change the voicing without resetting the filter state (so switching never clicks).
+        void retune( float fs, bool Reed )
+        {
+            Cabinet n;
+            n.prepare( fs, Reed );
+            copyCoefs( hp, n.hp ), copyCoefs( body, n.body ), copyCoefs( presence, n.presence ), copyCoefs( top, n.top );
+        }
+        static void copyCoefs( Biquad& d, const Biquad& s ) { d.b0 = s.b0, d.b1 = s.b1, d.b2 = s.b2, d.a1 = s.a1, d.a2 = s.a2; }
         float process( float x ) { return top.process( presence.process( body.process( hp.process( x ) ) ) ); }
     };
 
@@ -192,7 +210,8 @@ namespace openbeat::epiano
             tremPhase = 0;
             drvL = drvR = 0;
             cabL = Cabinet{}, cabR = Cabinet{};
-            cabL.prepare( fs ), cabR.prepare( fs );
+            cabReed = getParam( Model ) >= 0.5f;
+            cabL.prepare( fs, cabReed ), cabR.prepare( fs, cabReed );
             trebleL = Biquad{}, trebleR = Biquad{};
             trebleTone = -1;
             std::memset( chBufL, 0, sizeof( chBufL ) ), std::memset( chBufR, 0, sizeof( chBufR ) );
@@ -207,6 +226,11 @@ namespace openbeat::epiano
             ParamSet p;
             for( int i = 0; i < NumParams; ++i ) p[i] = params[i].load( std::memory_order_relaxed );
             const bool reed = p[Model] >= 0.5f;
+            if( reed != cabReed )
+            {
+                cabReed = reed;
+                cabL.retune( fs, reed ), cabR.retune( fs, reed );
+            }
 
             // Tremolo depth: knob plus mod wheel. Smoothed per block.
             const float trDepthTarget = std::min( 1.f, p[TremDepth] + modWheel.load( std::memory_order_relaxed ) );
@@ -435,7 +459,7 @@ namespace openbeat::epiano
                         sustainDown = e.a != 0;
                         if( !sustainDown )
                             for( auto& v : voices )
-                                if( v.active && v.sustained ) releaseVoice( v );
+                                if( v.active && v.sustained ) releaseVoice( v, true );
                         break;
                 }
             }
@@ -490,15 +514,26 @@ namespace openbeat::epiano
                 {
                     v.held = false;
                     if( sustainDown ) v.sustained = true;
-                    else releaseVoice( v );
+                    else releaseVoice( v, true );
                 }
             for( auto& v : voices ) // A stolen voice waiting to play this note.
                 if( v.stealing && v.pendingNote == Note ) v.pendingVel = -v.pendingVel;
         }
 
-        void releaseVoice( Voice& v )
+        // Damper: lifting a key presses felt back onto the tine/reed, a soft low "thup".
+        void damperSound( Voice& v, bool reed )
+        {
+            v.noise  = ( reed ? 0.012f : 0.008f ) * ( 0.3f + 0.7f * v.vel ) * ( 0.4f + std::min( 1.f, v.amp ) );
+            v.kNoise = perSample( 0.008f );
+            const float hz = std::clamp( mtof( (float)v.note ) * 1.5f, 120.f, 700.f );
+            v.bpF = 2.f * std::sin( 3.14159265f * hz / fs );
+            v.bpQ = 1.2f;
+        }
+
+        void releaseVoice( Voice& v, bool Damper = false )
         {
             if( !v.active || v.releasing ) return;
+            if( Damper ) damperSound( v, getParam( Model ) >= 0.5f );
             v.releasing = true;
             v.sustained = false;
             v.held      = false;
@@ -528,8 +563,10 @@ namespace openbeat::epiano
             // the pitch is never randomized).
             const float humanA = 1.f + 0.08f * ( rand01( v.rng ) - 0.5f );
             const float humanB = 1.f + 0.08f * ( rand01( v.rng ) - 0.5f );
-            v.att       = 0.f; // hammer contact: the tine is pushed into motion over ~1 ms, not instantly
-            v.kAtt      = perSample( 0.0007f );
+            // Hammer contact: a soft press pushes the tine/reed into motion over ~2.5 ms (a rounder
+            // start), a hard hit in ~0.7 ms (a sharper, more percussive start).
+            v.att       = 0.f;
+            v.kAtt      = perSample( 0.0025f - 0.0018f * vel );
             v.active    = true;
             v.held      = true;
             v.releasing = false;
@@ -540,10 +577,13 @@ namespace openbeat::epiano
             v.age       = ++ageCounter;
             v.vel       = vel;
 
-            // Loudness: velocity curve, and low notes are bigger than high ones.
-            const float curve = std::pow( vel, 1.4f );
+            // Loudness: a real electric piano spans about 35 dB from a whisper to a full hit, so
+            // Vel Sens sets the curve from nearly flat (0) to that full range (1). Because the
+            // pickup and amp react to how hard the tine/reed swings, soft notes are also purer and
+            // hard notes bark more: touch changes the tone, not just the volume.
+            const float curve    = std::pow( vel, 0.2f + 1.8f * p[VelSens] );
             const float keyScale = 1.f - 0.3f * std::clamp( ( (float)Note - 60.f ) / 48.f, -0.5f, 1.f );
-            v.amp = ( ( 1.f - p[VelSens] ) * 0.6f + p[VelSens] * curve ) * keyScale * humanA;
+            v.amp = curve * keyScale * humanA;
 
             // Tine and tone bar ring a hair apart (about 0.8 cents), which gives a slow, natural
             // shimmer. They are placed either side of the true pitch, weighted by loudness, so
@@ -623,7 +663,7 @@ namespace openbeat::epiano
             const float toneHz = 480.f * std::exp2( p[Tone] * 5.5f );
             const float cutEnd = std::min( 0.4f * fs, ( toneHz * v.cutVel + v.cutKey ) * v.cutHuman );
             v.svfK             = 1.4f - 0.55f * p[Tone];
-            const float bias  = reed ? 0.15f + 0.1f * p[Bark] : 0.5f + 0.3f * p[Bark];
+            const float bias  = reed ? 0.4f + 0.25f * p[Bark] : 0.5f + 0.3f * p[Bark];
             // Output gain so a strong hit (amplitude 0.8) comes out at about the same level whatever
             // the drive: more bark adds growl and squash, not volume.
             const float tb    = fastTanh( bias );
@@ -746,6 +786,7 @@ namespace openbeat::epiano
         Biquad trebleL, trebleR;    // Filter's treble shelf
         float  trebleTone{ -1 };
         Cabinet cabL, cabR;
+        bool    cabReed{ false };
 
         static constexpr int kChorusLen = 4096; // power of two, ~85 ms at 48 kHz
         float                chBufL[kChorusLen]{}, chBufR[kChorusLen]{};
