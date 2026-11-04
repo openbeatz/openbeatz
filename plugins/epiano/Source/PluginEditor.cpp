@@ -206,6 +206,9 @@ void EPianoEditor::paint( juce::Graphics& g )
     g.setColour( colours::accent );
     g.setFont( juce::FontOptions( 15.f ) );
     g.drawText( "ELECTRIC PIANO", top.withTrimmedLeft( 118 ), juce::Justification::centredLeft );
+    g.setColour( colours::dim );
+    g.setFont( juce::FontOptions( 13.f ) );
+    g.drawText( "v" OBZ_VERSION, top.withTrimmedLeft( 244 ), juce::Justification::centredLeft );
 
     if( learning )
     {

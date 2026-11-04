@@ -14,7 +14,10 @@ elseif(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(OpenBeatzEPiano VERSION 0.1.0 LANGUAGES C CXX)
+# Test builds are numbered 1.1, 1.2, 1.3 ... Bump this for every build Mike tests; the number shows
+# in the app name on the iPad, in the plugin list of music apps, and on the plugin screen.
+project(OpenBeatzEPiano VERSION 1.2.0 LANGUAGES C CXX)
+set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,6 +48,9 @@ set(OBZ_TEAM_ID "" CACHE STRING "Apple development team id (iOS device builds)")
 
 juce_add_plugin(OpenBeatzEPiano
     PRODUCT_NAME                "OpenBeatz EPiano"
+    PLUGIN_NAME                 "OpenBeatz EPiano ${OBZ_VERSION}"
+    VERSION                     ${PROJECT_VERSION}
+    PLIST_TO_MERGE              "<plist><dict><key>CFBundleDisplayName</key><string>OB EPiano ${OBZ_VERSION}</string></dict></plist>"
     COMPANY_NAME                "OpenBeatz"
     BUNDLE_ID                   "com.openbeatz.epiano"
     PLUGIN_MANUFACTURER_CODE    Obtz
@@ -86,6 +92,7 @@ target_sources(OpenBeatzEPiano PRIVATE
 target_include_directories(OpenBeatzEPiano PRIVATE ${OBZ_ENGINE_DIR} Source)
 
 target_compile_definitions(OpenBeatzEPiano PUBLIC
+    OBZ_VERSION="${OBZ_VERSION}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
@@ -104,6 +111,6 @@ if(OBZ_BUILD_TESTS)
     juce_add_console_app(OpenBeatzEPianoTest PRODUCT_NAME "OpenBeatzEPianoTest")
     target_sources(OpenBeatzEPianoTest PRIVATE Tests/PluginSmokeTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
     target_include_directories(OpenBeatzEPianoTest PRIVATE ${OBZ_ENGINE_DIR} Source)
-    target_compile_definitions(OpenBeatzEPianoTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
+    target_compile_definitions(OpenBeatzEPianoTest PRIVATE OBZ_VERSION="${OBZ_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzEPianoTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()
