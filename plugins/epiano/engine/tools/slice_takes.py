@@ -96,6 +96,14 @@ def f0_estimate(seg, sr, lo=25.0, hi=4500.0):
     for h in range(1, 5):
         score += np.interp(cand * h, freqs, spec, right=0) / h
     f = cand[np.argmax(score)]
+    # Soft low notes can have a weak fundamental, and a tine's bending mode sits near 6x the note,
+    # so check whether a whole fraction of f is the real note (energy there within 30 dB).
+    pk = lambda q: spec[max(0, int(q * 0.97 / freqs[1])):int(q * 1.03 / freqs[1]) + 2].max()
+    ref = pk(f)
+    for k in (6, 5, 4, 3, 2):
+        if f / k >= lo and pk(f / k) > ref * 0.03:
+            f = f / k
+            break
     # refine on the spectrum peak near f
     i = np.searchsorted(freqs, f)
     w = max(2, int(0.03 * f / (freqs[1])))
@@ -106,20 +114,35 @@ def f0_estimate(seg, sr, lo=25.0, hi=4500.0):
     return j * freqs[1]
 
 
+def load(path):
+    """WAV directly; anything else (m4a, aif, flac, mp3) through ffmpeg. Lossy files are flagged."""
+    if path.lower().endswith(".wav"):
+        return read_wav(path)
+    import subprocess, tempfile
+    with tempfile.TemporaryDirectory() as td:
+        tmp = os.path.join(td, "x.wav")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", path, "-c:a", "pcm_f32le", tmp], check=True)
+        x, sr, _ = read_wav(tmp)
+    return x, sr, "lossy" if path.lower().endswith((".m4a", ".mp3", ".aac")) else "converted"
+
+
 def analyse(path, out_dir=None):
-    x, sr, bits = read_wav(path)
+    x, sr, bits = load(path)
     mono = x.mean(1)
     hop = int(0.005 * sr)
     nfr = len(mono) // hop
-    rms = np.sqrt(np.mean(mono[:nfr * hop].reshape(nfr, hop) ** 2, 1) + 1e-20)
+    rms = np.sqrt(np.mean(mono[:nfr * hop].reshape(nfr, hop) ** 2, 1) + 1e-12)  # floor at -120 dBFS
     db = 20 * np.log10(rms)
 
     noise_db = np.percentile(db, 3)
+    # Smooth out the ripple of low notes (one cycle of a low E is 24 ms, longer than a frame)
+    # so a decaying note never looks like a new hit.
+    env = np.array([db[max(0, i - 7):i + 1].max() for i in range(nfr)])
     # Onsets: the level jumps well above where it was a moment ago and well above the noise.
     onsets, last = [], -10 ** 9
     for i in range(8, nfr):
-        prev = db[max(0, i - 30):i - 2].min()
-        if db[i] > noise_db + 20 and db[i] - prev > 12 and db[i] >= db[i - 1] and i - last > 60:
+        prev = env[max(0, i - 30):i - 8].min() if i > 9 else env[0]
+        if db[i] > noise_db + 20 and db[i] - prev > 10 and db[i] >= db[i - 1] and i - last > 60:
             # step back to where the rise starts
             k = i
             while k > 0 and db[k - 1] < db[k] - 1 and db[k - 1] > prev + 3:
@@ -156,38 +179,53 @@ def analyse(path, out_dir=None):
         seg[:fin] *= np.linspace(0, 1, fin)[:, None]
         seg[-fout:] *= np.linspace(1, 0, fout)[:, None]
         strike = np.abs(seg[:int(0.06 * sr)]).max()
-        body = seg[int(0.15 * sr):int(0.65 * sr), :].mean(1)
+        body = seg[int(0.4 * sr):int(1.4 * sr), :].mean(1) if len(seg) > 1.5 * sr else seg[int(0.1 * sr):, :].mean(1)
         f0 = f0_estimate(body, sr) if len(body) > sr // 10 else 0.0
         hits.append({"seg": seg, "strike": strike, "len": len(seg) / sr, "f0": f0})
 
-    if hits:
-        f0s = np.array([hh["f0"] for hh in hits if hh["f0"] > 0])
-        f0 = float(np.median(f0s)) if len(f0s) else 0.0
-        guess = int(round(69 + 12 * np.log2(f0 / 440))) if f0 > 0 else None
-        if midi is None:
-            midi = guess
-        report["note"] = name_of(midi) if midi is not None else "?"
-        report["midi"] = midi
-        if midi is not None and f0 > 0:
-            report["cents"] = 1200 * np.log2(f0 / (440 * 2 ** ((midi - 69) / 12)))
-            if guess != midi:
-                report["warning"] = f"file name says {name_of(midi)} but it sounds like {name_of(guess)}"
-        hits.sort(key=lambda hh: hh["strike"])
-        lv = [20 * np.log10(hh["strike"]) for hh in hits]
-        report["touch_range_db"] = lv[-1] - lv[0]
-        steps = np.diff(lv)
-        report["biggest_gap_db"] = float(steps.max()) if len(steps) else 0.0
-        report["levels"] = " ".join(f"{v:.0f}" for v in lv)
-        report["lengths"] = " ".join(f"{hh['len']:.1f}" for hh in hits)
-        if out_dir and midi is not None:
+    # Group hits by key. A take may hold one key (named in the file) or many keys in a row.
+    for hh in hits:
+        hh["midi"] = int(round(69 + 12 * np.log2(hh["f0"] / 440))) if hh["f0"] > 0 else None
+    # A single odd reading between two hits of the same key belongs to that key.
+    for i in range(1, len(hits) - 1):
+        if hits[i - 1]["midi"] == hits[i + 1]["midi"] != hits[i]["midi"]:
+            hits[i]["midi"] = hits[i - 1]["midi"]
+    if midi is not None and all(hh["midi"] in (None, midi) for hh in hits):
+        for hh in hits:
+            hh["midi"] = midi
+    groups = {}
+    for hh in hits:
+        groups.setdefault(hh["midi"], []).append(hh)
+
+    reports = []
+    for m in sorted(groups, key=lambda k: (k is None, k or 0)):
+        g = groups[m]
+        r = dict(report)
+        r["hits"] = len(g)
+        r["note"] = name_of(m) if m is not None else "?"
+        f0 = float(np.median([hh["f0"] for hh in g]))
+        if m is not None and f0 > 0:
+            r["cents"] = 1200 * np.log2(f0 / (440 * 2 ** ((m - 69) / 12)))
+        if midi is not None and m != midi:
+            r["warning"] = f"file name says {name_of(midi)} but it sounds like {r['note']}"
+        g.sort(key=lambda hh: hh["strike"])
+        lv = [20 * np.log10(hh["strike"]) for hh in g]
+        r["touch_range_db"] = lv[-1] - lv[0]
+        r["biggest_gap_db"] = float(np.diff(lv).max()) if len(lv) > 1 else 0.0
+        r["levels"] = " ".join(f"{v:.0f}" for v in lv)
+        r["lengths"] = " ".join(f"{hh['len']:.1f}" for hh in g)
+        if out_dir and m is not None:
             os.makedirs(out_dir, exist_ok=True)
-            for k, hh in enumerate(hits, 1):
-                write_wav(os.path.join(out_dir, f"{name_of(midi).replace('#', 's')}_{midi:03d}_v{k}.wav"), hh["seg"], sr)
-    return report
+            for k, hh in enumerate(g, 1):
+                write_wav(os.path.join(out_dir, f"{name_of(m).replace('#', 's')}_{m:03d}_v{k}.wav"), hh["seg"], sr)
+        reports.append(r)
+    return reports or [report]
 
 
 def advice(r):
     tips = []
+    if r["bits"] == "lossy":
+        tips.append("compressed file (m4a/mp3): fine for this check, but record the real session as 24-bit WAV")
     if r.get("clipped", 0) > 0 or r["peak_dbfs"] > -1:
         tips.append("too loud: lower the interface gain a little")
     elif r["peak_dbfs"] < -18:
@@ -215,21 +253,23 @@ def main():
         sys.exit(1)
     src = args[0]
     out = None if check or len(args) < 2 else args[1]
-    files = sorted(glob.glob(os.path.join(src, "*.wav")) + glob.glob(os.path.join(src, "*.WAV"))) if os.path.isdir(src) else [src]
+    exts = (".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3")
+    files = sorted(f for f in glob.glob(os.path.join(src, "*")) if f.lower().endswith(exts)) if os.path.isdir(src) else [src]
     for f in files:
         try:
-            r = analyse(f, out)
+            reps = analyse(f, out)
         except Exception as e:  # keep going through the rest of the takes
             print(f"{os.path.basename(f)}: could not read ({e})")
             continue
-        print(f"\n{r['file']}  note {r.get('note', '?')}  {r['hits']} hits  {r['bits']}-bit {r['sr']} Hz")
-        print(f"  peak {r['peak_dbfs']:.1f} dBFS, noise {r['noise_dbfs']:.0f} dBFS, hum {r.get('hum_dbfs', float('nan')):.0f} dBFS, clipped samples {r['clipped']}")
-        if r["hits"]:
-            print(f"  tuning {r.get('cents', float('nan')):+.1f} cents, touch range {r['touch_range_db']:.0f} dB, biggest gap {r['biggest_gap_db']:.1f} dB")
-            print(f"  hit levels (dBFS): {r['levels']}")
-            print(f"  ring lengths (s):  {r['lengths']}")
-        for t in advice(r):
-            print("  * " + t)
+        for r in reps:
+            print(f"\n{r['file']}  note {r.get('note', '?')}  {r['hits']} hits  {r['bits']}{'' if isinstance(r['bits'], str) else '-bit'} {r['sr']} Hz")
+            print(f"  peak {r['peak_dbfs']:.1f} dBFS, noise {r['noise_dbfs']:.0f} dBFS, hum {r.get('hum_dbfs', float('nan')):.0f} dBFS, clipped samples {r['clipped']}")
+            if r["hits"]:
+                print(f"  tuning {r.get('cents', float('nan')):+.1f} cents, touch range {r['touch_range_db']:.0f} dB, biggest gap {r['biggest_gap_db']:.1f} dB")
+                print(f"  hit levels (dBFS): {r['levels']}")
+                print(f"  ring lengths (s):  {r['lengths']}")
+            for t in advice(r):
+                print("  * " + t)
 
 
 if __name__ == "__main__":
