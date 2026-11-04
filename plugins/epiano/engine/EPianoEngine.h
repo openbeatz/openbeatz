@@ -259,8 +259,10 @@ namespace openbeat::epiano
             // preamp: quiet notes pass almost clean, loud ones pick up a little even-harmonic
             // warmth. Drive turns it up from there. A gentle low-pass after it removes fizz.
             const float drv      = p[Drive];
-            const float drvGain  = 1.6f + drv * drv * 14.f;
-            const float drvBias  = 0.1f + 0.1f * drv;
+            // The reed piano's own transistor preamp is a bigger part of its sound (its grit on loud
+            // chords), so it starts hotter there.
+            const float drvGain  = ( reed ? 2.8f : 1.6f ) + drv * drv * 14.f;
+            const float drvBias  = ( reed ? 0.22f : 0.1f ) + 0.1f * drv;
             const float drvTb    = fastTanh( drvBias );
             const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
             const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
@@ -676,12 +678,15 @@ namespace openbeat::epiano
             // "clangy" edge at the front of a hard-played tine. It dies within a few hundredths of a
             // second, so it never becomes a lasting metallic ring.
             {
-                const float ratio = 6.27f + 0.15f * ( kBar - 1.f ); // about 6.2 to 6.3x, as measured on a real tine
+                // Tine: about 6.2 to 6.3x, as measured on a real tine. Reed: a cantilever with a solder
+                // tip mass, 6.3x in the bass, up to 6.8x in the middle, back to 6.3x in the treble.
+                const float mid   = 1.f - std::clamp( std::fabs( (float)Note - 56.f ) / 20.f, 0.f, 1.f );
+                const float ratio = reed ? 6.3f + 0.5f * mid + 0.1f * ( kBar - 1.f ) : 6.27f + 0.15f * ( kBar - 1.f );
                 v.modePhase       = 0.f;
                 v.modeInc         = 6.2831853f * f0 * ratio / fs;
                 const float fade  = std::clamp( ( 0.42f * fs - f0 * ratio ) / ( 0.1f * fs ), 0.f, 1.f );
-                v.modeAmp         = reed ? 0.f : 0.13f * vel * vel * vel * fade * ( 1.f - 0.5f * std::clamp( ( (float)Note - 60.f ) / 24.f, 0.f, 1.f ) );
-                v.kMode           = perSample( 0.025f + 0.035f * std::clamp( ( 72.f - (float)Note ) / 36.f, 0.f, 1.f ) );
+                v.modeAmp         = reed ? 0.012f * vel * vel * fade : 0.13f * vel * vel * vel * fade * ( 1.f - 0.5f * std::clamp( ( (float)Note - 60.f ) / 24.f, 0.f, 1.f ) );
+                v.kMode           = perSample( reed ? 0.02f : 0.025f + 0.035f * std::clamp( ( 72.f - (float)Note ) / 36.f, 0.f, 1.f ) );
             }
 
             // Hard hits start slightly sharp and settle within ~0.1 s (real tines do this).
@@ -694,10 +699,15 @@ namespace openbeat::epiano
             const float keyDecay = std::pow( 2.f, -( (float)Note - 40.f ) / 44.f )
                                    * std::pow( 2.f, -std::max( 0.f, (float)Note - 76.f ) / 14.f );
             float       slow     = ( 0.8f + p[Decay] * p[Decay] * 10.f ) * keyDecay * kDecay;
-            if( reed ) slow *= 0.55f;
+            if( reed )
+            { // Reeds, measured on a 200A: about 0.26 * e^(0.049 * note) dB per second
+              // (C3 ~2.7, C4 ~4.9, C5 ~8.8 dB/s) at the default Decay setting.
+                const float dBps = 0.26f * std::exp( 0.049f * (float)Note );
+                slow             = 8.686f / dBps * ( 0.8f + p[Decay] * p[Decay] * 10.f ) / 2.825f * kDecay;
+            }
             slow      = std::clamp( slow, 0.25f, 16.f );
             v.kSlow   = perSample( slow );
-            const float early = reed ? 0.45f : 0.12f + 0.25f * std::clamp( ( (float)Note - 60.f ) / 36.f, 0.f, 1.f );
+            const float early = reed ? 0.12f : 0.12f + 0.25f * std::clamp( ( (float)Note - 60.f ) / 36.f, 0.f, 1.f );
             v.kFast   = perSample( slow * ( reed ? 0.12f : 0.15f ) );
             v.envSlow = 1.f - early;
             v.envFast = early;
@@ -708,9 +718,10 @@ namespace openbeat::epiano
             v.kBell   = perSample( ( 0.025f + 0.25f * p[Bell] ) * std::pow( 2.f, -( (float)Note - 60.f ) / 30.f ) );
 
             // Hammer: a soft felt "thock" a little above the note, not a bright click.
-            v.noise  = ( reed ? 0.05f : 0.035f ) * ( 0.15f + vel * vel ) * ( 0.5f + 0.5f * p[Bell] );
-            v.kNoise = perSample( reed ? 0.006f : 0.004f );
-            const float bpHz = std::clamp( f0 * 3.f, 300.f, 2500.f );
+            // (Reed: felt on steel, centred near 4x the note, about 3 ms long.)
+            v.noise  = reed ? 0.03f * ( 0.1f + vel * vel ) * ( 0.5f + 0.5f * p[Bell] ) : 0.035f * ( 0.15f + vel * vel ) * ( 0.5f + 0.5f * p[Bell] );
+            v.kNoise = perSample( reed ? 0.003f : 0.004f );
+            const float bpHz = reed ? std::clamp( f0 * 4.f, 200.f, 2000.f ) : std::clamp( f0 * 3.f, 300.f, 2500.f );
             v.bpF   = 2.f * std::sin( 3.14159265f * std::min( bpHz, 0.2f * fs ) / fs );
             v.bpQ   = 0.7f;
 
@@ -736,24 +747,22 @@ namespace openbeat::epiano
 
         void renderVoice( Voice& v, const ParamSet& p, bool reed, float* outL, float* outR, int n )
         {
-            // Pickup drive. Tine pickups add mostly 2nd harmonic (asymmetry, "bark");
-            // reed pickups add odd harmonics and a buzzier edge.
-            const float hiKey = std::clamp( ( (float)v.note - 72.f ) / 36.f, 0.f, 1.f ); // top octaves: gentler pickup
-            // Even soft notes get some pickup colour (a real tine is never a pure sine); Bark adds more.
-            // Filter also sets how hard the pickup is driven, so bright settings have real overtones
-            // for the filter to let through, and dark settings are closer to a pure, round tone.
-            const float toneDrive = 0.6f + 0.9f * p[Tone];
-            const float drive = ( ( reed ? 1.2f : 1.7f ) + p[Bark] * ( reed ? 4.5f : 3.5f ) * ( 0.5f + 0.5f * p[VelSens] ) ) * ( 1.f - 0.4f * hiKey ) * toneDrive * v.keyDrive;
             // Filter cutoff: ~480 Hz fully down to the top of the range fully up. A little resonance
             // when bright gives the filter an audible "voice".
             const float toneHz = 480.f * std::exp2( p[Tone] * 5.5f );
             const float cutEnd = std::min( 0.4f * fs, ( toneHz * v.cutVel + v.cutKey ) * v.cutHuman );
             v.svfK             = 1.4f - 0.55f * p[Tone];
-            const float bias  = ( reed ? 0.4f + 0.25f * p[Bark] : 0.5f + 0.3f * p[Bark] ) + v.keyBias;
-            // Output gain so a strong hit (amplitude 0.8) comes out at about the same level whatever
-            // the drive: more bark adds growl and squash, not volume.
-            const float ref   = 0.8f;
-            const float rnorm = ref / ( ( ref * drive + bias ) / ( 1.f + ref * drive + bias ) - bias / ( 1.f + bias ) );
+            const float ref = 0.8f; // a strong hit's amplitude, used to level the pickups
+            // Reed pickup: the reed swings between the fingers of a charged plate, so the
+            // capacitance goes as 1 / (1 - y), with y how far the reed swings toward the plate.
+            // That is one-sided: it adds mostly 2nd harmonic (H3 about H2 squared), the warm Wurly
+            // "bark". How far the reed swings at a medium touch (rSwing) follows the measured
+            // H2 level of a 200A across the keyboard: H2 close to the fundamental in the bass,
+            // about -11 dB at middle C, -23 dB two octaves up. Harder playing swings further, so
+            // bark grows about dB for dB with loudness, with a knee near the top as the reed
+            // gets close to the plate.
+            const float rMf    = 2.f * std::pow( 10.f, ( -0.48f * (float)v.note + 17.5f ) / 20.f );
+            const float rSwing = std::min( 2.5f, rMf * ( 0.7f + 1.2f * p[Bark] ) * ( 0.8f + 0.4f * p[Tone] ) * v.keyDrive / 0.42f );
 
             // Tine pickup, after the physics of the real one: the magnetic field seen by the coil
             // peaks where the tine tip lines up with the pole piece and falls off either side,
@@ -804,8 +813,10 @@ namespace openbeat::epiano
                 float y;
                 if( reed )
                 {
-                    const float q = x * drive + bias;
-                    y             = ( q / ( 1.f + std::fabs( q ) ) - bias / ( 1.f + bias ) ) * rnorm;
+                    float u = x * rSwing;
+                    if( u > 0.f ) u = 0.88f * fastTanh( u / 0.88f ); // the reed can't reach the plate
+                    else u = 0.6f * fastTanh( u / 0.6f );             // swinging out of the plate's finger band: the pickup stops seeing it
+                    y = u / ( 1.f - u ) / rSwing;
                 }
                 else
                 {
