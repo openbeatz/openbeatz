@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include "PluginProcessor.h"
+
+class FMLook : public juce::LookAndFeel_V4
+{
+public:
+    FMLook();
+    void drawRotarySlider( juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& ) override;
+};
+
+// The patch "screen": name, algorithm number and a drawing of how the six operators connect.
+class PatchDisplay : public juce::Component
+{
+public:
+    void setPatch( const openbeat::fm::Patch& p, const juce::String& title, const juce::String& source );
+    void paint( juce::Graphics& ) override;
+
+private:
+    openbeat::fm::Patch patch;
+    juce::String        title, source;
+};
+
+class FMEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit FMEditor( FMProcessor& );
+    ~FMEditor() override;
+
+    void paint( juce::Graphics& ) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    void refreshPrograms();
+    void refreshDisplay();
+    void loadFile();
+    void saveFile();
+
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+
+    struct Knob
+    {
+        juce::Slider                      slider;
+        juce::Label                       label;
+        std::unique_ptr<SliderAttachment> attachment;
+    };
+
+    FMProcessor& proc;
+    FMLook       look;
+
+    juce::ComboBox                   programBox, modeBox;
+    std::unique_ptr<ComboAttachment> modeAttachment;
+    juce::TextButton                 loadButton{ "Load .syx" }, saveButton{ "Save bank" };
+    PatchDisplay                     display;
+    std::vector<std::unique_ptr<Knob>> knobs;
+    juce::MidiKeyboardComponent      keyboard;
+    std::unique_ptr<juce::FileChooser> chooser;
+    int                              seenProgramChange = -1;
+    juce::String                     status;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( FMEditor )
+};
