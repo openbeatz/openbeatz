@@ -40,7 +40,7 @@ namespace openbeat::epiano
 {
     enum ParamId : int
     {
-        Model = 0, // 0 = Tine, 1 = Reed
+        Model = 0, // 0 = Tine, 1 = Reed, 0.5 = Grand (see modelToParam)
         Tone,      // dark .. bright
         Bark,      // pickup drive: growl on hard hits
         Decay,     // how long notes ring
@@ -69,6 +69,24 @@ namespace openbeat::epiano
         return ( Id >= 0 && Id < NumParams ) ? labels[Id] : "";
     }
 
+    // Instrument models. The Model setting stays one 0..1 value so older projects and presets
+    // keep working: 0 = Tine and 1 = Reed as before, 0.5 = Grand (added later).
+    enum ModelType : int
+    {
+        ModelTine = 0,
+        ModelReed = 1,
+        ModelGrand = 2,
+        NumModels = 3
+    };
+
+    inline const char* modelName( int M )
+    {
+        static const char* names[NumModels] = { "Tine", "Reed", "Grand" };
+        return ( M >= 0 && M < NumModels ) ? names[M] : "";
+    }
+    inline float modelToParam( int M ) { return M == ModelReed ? 1.f : M == ModelGrand ? 0.5f : 0.f; }
+    inline int   paramToModel( float V ) { return V < 0.25f ? ModelTine : V > 0.75f ? ModelReed : ModelGrand; }
+
     using ParamSet = std::array<float, NumParams>; // every value 0..1
 
     struct Preset
@@ -80,9 +98,9 @@ namespace openbeat::epiano
     // Factory presets. Names avoid other companies' trademarks on purpose.
     // The first three are the neo-soul / R&B set; the first one is the default.
     //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus
-    inline const std::array<Preset, 11>& factoryPresets()
+    inline const std::array<Preset, 13>& factoryPresets()
     {
-        static const std::array<Preset, 11> p = { {
+        static const std::array<Preset, 13> p = { {
             { "Neo Soul", { 0.f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f } },
             { "Velvet R&B", { 0.f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f } },
             { "Dirty Neo", { 0.f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f } },
@@ -94,6 +112,8 @@ namespace openbeat::epiano
             { "Reed Classic", { 1.f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f } },
             { "Reed Vibrato", { 1.f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f } },
             { "Reed Grit", { 1.f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f } },
+            { "Electric Grand", { 0.5f, 0.55f, 0.45f, 0.55f, 0.50f, 0.00f, 0.35f, 0.70f, 0.35f, 0.50f, 0.75f, 0.05f, 0.30f } },
+            { "Ballad Grand", { 0.5f, 0.62f, 0.35f, 0.65f, 0.55f, 0.00f, 0.35f, 0.65f, 0.40f, 0.60f, 0.75f, 0.00f, 0.65f } },
         } };
         return p;
     }
@@ -225,7 +245,7 @@ namespace openbeat::epiano
                 roomLp = 1.f - std::exp( -6.2831853f * 3500.f / fs ); // walls soak up the treble
             }
             cabL = Cabinet{}, cabR = Cabinet{};
-            cabReed = getParam( Model ) >= 0.5f;
+            cabReed = paramToModel( getParam( Model ) ) == ModelReed;
             cabL.prepare( fs, cabReed ), cabR.prepare( fs, cabReed );
             trebleL = Biquad{}, trebleR = Biquad{};
             trebleTone = -1;
@@ -241,7 +261,7 @@ namespace openbeat::epiano
 
             ParamSet p;
             for( int i = 0; i < NumParams; ++i ) p[i] = params[i].load( std::memory_order_relaxed );
-            const bool reed = p[Model] >= 0.5f;
+            const bool reed = paramToModel( p[Model] ) == ModelReed;
             if( reed != cabReed )
             {
                 cabReed = reed;
@@ -442,6 +462,12 @@ namespace openbeat::epiano
             float  panL{ 1 }, panR{ 1 };
             float  keyBias{ 0 }, keyDrive{ 1 };                 // this key's own pickup voicing
 
+            // Grand model: struck piano strings, each overtone a damped resonator.
+            static constexpr int kGrandOsc = 60; // up to 3 strings x 20 overtones
+            bool  grand{ false };
+            int   gN{ 0 };
+            float gC[kGrandOsc]{}, gD[kGrandOsc]{}, gY1[kGrandOsc]{}, gY2[kGrandOsc]{};
+
             // Stealing: fade out quickly, then start the pending note.
             bool  stealing{ false };
             float stealGain{ 1 }, kSteal{ 1 };
@@ -591,7 +617,7 @@ namespace openbeat::epiano
         void releaseVoice( Voice& v, bool Damper = false )
         {
             if( !v.active || v.releasing ) return;
-            if( Damper ) damperSound( v, getParam( Model ) >= 0.5f );
+            if( Damper ) damperSound( v, paramToModel( getParam( Model ) ) == ModelReed );
             v.releasing = true;
             v.sustained = false;
             v.held      = false;
@@ -605,8 +631,9 @@ namespace openbeat::epiano
         {
             ParamSet p;
             for( int i = 0; i < NumParams; ++i ) p[i] = getParam( i );
-            const bool  reed = p[Model] >= 0.5f;
-            const float vel  = std::clamp( Velocity / 127.f, 0.f, 1.f );
+            const int   model = paramToModel( p[Model] );
+            const bool  reed  = model == ModelReed;
+            const float vel   = std::clamp( Velocity / 127.f, 0.f, 1.f );
             const float f0   = mtof( (float)Note );
 
             if( !Restrike )
@@ -743,6 +770,74 @@ namespace openbeat::epiano
             const float pan = std::clamp( p[Spread] * 0.7f * ( (float)Note - 60.f ) / 36.f, -1.f, 1.f );
             v.panL = std::cos( ( pan + 1.f ) * 0.78539816f );
             v.panR = std::sin( ( pan + 1.f ) * 0.78539816f );
+
+            v.grand = model == ModelGrand;
+            if( v.grand ) setupGrand( v, p, Note, vel, f0, kh );
+        }
+
+        // Electric grand: a short-scale piano (hammers on real strings) read by pickups under the
+        // strings instead of through a soundboard. Built from string physics:
+        // - Overtones are stretched (string stiffness): f_k = k f0 sqrt(1 + B k^2). The short bass
+        //   strings are stiff, which gives the twangy, slightly metallic low end.
+        // - 1, 2 or 3 strings per note, a hair out of tune with each other: the slow beating and
+        //   "two-stage" decay of a real piano.
+        // - The hammer: harder strikes reach higher overtones (felt gets stiffer when hit hard);
+        //   striking 1/8 of the way along leaves the 8th overtone almost silent.
+        // - Higher overtones die faster; the whole note rings shorter as you go up.
+        // - Pickups at the bridge see the string's force, so the sound is bright and direct.
+        void setupGrand( Voice& v, const ParamSet& p, int Note, float vel, float f0, uint32_t kh )
+        {
+            const float nf      = (float)Note;
+            const float B       = 0.00035f * std::exp2( ( nf - 60.f ) / 14.f ) + 0.0006f * std::clamp( ( 48.f - nf ) / 24.f, 0.f, 1.f );
+            const float stretch = 1.f / std::sqrt( 1.f + B ); // keeps the fundamental exactly in tune
+            const int   strings = Note < 41 ? 1 : Note < 53 ? 2 : 3;
+            const float spread  = ( 0.4f + 0.8f * rand01( kh ) ) * 0.000578f; // 0.4 to 1.2 cents, this key's own
+            const float fc      = ( 180.f + 2600.f * vel * vel ) * ( 0.6f + 0.8f * p[Bark] ) + 1.2f * f0; // hammer felt
+            const float dBps    = 0.3f * std::exp( 0.045f * nf ) * 2.825f / ( 0.8f + p[Decay] * p[Decay] * 10.f );
+            const float sigma1  = dBps / 8.686f;
+            const float b3      = 1.2e-6f * ( 1.6f - p[Bell] ); // Bell: lets high overtones ring longer
+            const float x0      = 0.122f;                          // hammer strike point
+            const float norm1   = std::sin( 3.14159265f * x0 );
+
+            v.gN = 0;
+            for( int st = 0; st < strings; ++st )
+            {
+                const float detune = strings == 1 ? 0.f : spread * ( strings == 2 ? ( st == 0 ? -1.f : 1.f ) : (float)( st - 1 ) );
+                // Uneven coupling gives the double decay. The longest-ringing string is the centre one, so
+                // the pitch you hear settles exactly in tune.
+                const float decayMul = strings == 3 ? ( st == 1 ? 0.8f : 1.25f ) : 1.f;
+                for( int k = 1; k <= 20 && v.gN < Voice::kGrandOsc; ++k )
+                {
+                    const float fk = f0 * (float)k * std::sqrt( 1.f + B * (float)( k * k ) ) * stretch * ( 1.f + detune );
+                    if( fk > std::min( 0.42f * fs, 12000.f ) ) break;
+                    const float rel = fk / fc;
+                    const float amp = std::fabs( std::sin( 3.14159265f * (float)k * x0 ) ) / norm1 / std::pow( (float)k, 0.7f ) / ( 1.f + rel * rel * rel ) * ( 1.f + 1.f / ( fc * fc * fc ) * f0 * f0 * f0 ) / (float)strings;
+                    if( amp < 1e-4f ) continue;
+                    const float sigma = ( sigma1 + b3 * fk * fk ) * decayMul;
+                    const float r     = std::exp( -sigma / fs );
+                    const float w     = 6.2831853f * fk / fs;
+                    const int   i     = v.gN++;
+                    v.gC[i]           = 2.f * r * std::cos( w );
+                    v.gD[i]           = r * r;
+                    v.gY2[i]          = 0.f;
+                    v.gY1[i]          = amp * r * std::sin( w );
+                }
+            }
+
+            // Keep the shared envelopes for level tracking and note-off: one slow stage at the
+            // fundamental's decay rate.
+            v.envFast = 0.f, v.envSlow = 1.f;
+            v.kSlow   = std::exp( -sigma1 / fs );
+            v.barAmp = 0.f, v.bellAmp = 0.f, v.modeAmp = 0.f, v.pitchBend = 0.f;
+
+            // Felt hammer thump, a little below the hammer's overtones.
+            v.noise  = 0.02f * ( 0.1f + vel * vel );
+            v.kNoise = perSample( 0.005f );
+            v.bpF    = 2.f * std::sin( 3.14159265f * std::clamp( f0 * 2.f, 150.f, 1500.f ) / fs );
+            v.bpQ    = 0.8f;
+
+            // The tone filter sits well above the strings so the grand stays bright and open.
+            v.cutKey = f0 * 6.f;
         }
 
         void renderVoice( Voice& v, const ParamSet& p, bool reed, float* outL, float* outR, int n )
@@ -811,7 +906,19 @@ namespace openbeat::epiano
                 const float x = v.att * v.amp * ( fund + bar + bell ) / ( 1.f + 0.45f * v.barAmp );
 
                 float y;
-                if( reed )
+                if( v.grand )
+                {
+                    float g = 0.f;
+                    for( int k = 0; k < v.gN; ++k )
+                    {
+                        const float y0 = v.gC[k] * v.gY1[k] - v.gD[k] * v.gY2[k];
+                        v.gY2[k]       = v.gY1[k];
+                        v.gY1[k]       = y0;
+                        g += y0;
+                    }
+                    y = g * v.att * v.amp * 0.65f;
+                }
+                else if( reed )
                 {
                     float u = x * rSwing;
                     if( u > 0.f ) u = 0.88f * fastTanh( u / 0.88f ); // the reed can't reach the plate
@@ -827,7 +934,7 @@ namespace openbeat::epiano
                 // A magnetic pickup outputs the *rate of change* of the field, which lifts each
                 // harmonic by its number (2nd x2, 3rd x3). Scaled so the fundamental keeps its level.
                 // This is a big part of the classic tine "speak". Reed pickups are capacitive: no lift.
-                if( !reed )
+                if( !reed && !v.grand )
                 {
                     const float d = ( y - v.pickPrev ) * v.pickNorm;
                     v.pickPrev    = y;
