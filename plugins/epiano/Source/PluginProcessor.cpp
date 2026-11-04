@@ -22,8 +22,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout EPianoProcessor::createLayou
     {
         const juce::ParameterID id{ paramId( i ), 1 };
         if( i == ep::Model )
-            layout.add( std::make_unique<juce::AudioParameterChoice>( id, ep::paramLabel( i ), juce::StringArray{ "Tine", "Reed" },
-                                                                      def[(size_t)i] >= 0.5f ? 1 : 0 ) );
+        {
+            juce::StringArray models;
+            for( int m = 0; m < ep::NumModels; ++m ) models.add( ep::modelName( m ) );
+            layout.add( std::make_unique<juce::AudioParameterChoice>( id, ep::paramLabel( i ), models, ep::paramToModel( def[(size_t)i] ) ) );
+        }
         else
             layout.add( std::make_unique<juce::AudioParameterFloat>(
                 id, ep::paramLabel( i ), juce::NormalisableRange<float>( 0.f, 1.f ), def[(size_t)i],
@@ -49,7 +52,11 @@ void EPianoProcessor::prepareToPlay( double sampleRate, int )
 void EPianoProcessor::pushParamsToEngine()
 {
     for( int i = 0; i < ep::NumParams; ++i )
-        engine.setParam( i, raw[(size_t)i]->load( std::memory_order_relaxed ) );
+    {
+        const float v = raw[(size_t)i]->load( std::memory_order_relaxed );
+        // The Model choice holds a list index (Tine, Reed, Grand); the engine wants its 0..1 code.
+        engine.setParam( i, i == ep::Model ? ep::modelToParam( juce::roundToInt( v ) ) : v );
+    }
 }
 
 // Same MIDI map as KICK: CC 70..81 = Filter..Chorus, CC 64 sustain, CC 1 mod wheel (adds tremolo),
@@ -138,7 +145,10 @@ void EPianoProcessor::setCurrentProgram( int index )
     currentPreset = index;
     for( int i = 0; i < ep::NumParams; ++i )
         if( auto* p = params.getParameter( paramId( i ) ) )
-            p->setValueNotifyingHost( p->convertTo0to1( list[(size_t)index].values[(size_t)i] ) );
+        {
+            const float v = list[(size_t)index].values[(size_t)i];
+            p->setValueNotifyingHost( p->convertTo0to1( i == ep::Model ? (float)ep::paramToModel( v ) : v ) );
+        }
     presetChangedTo.store( index );
 }
 

@@ -36,6 +36,19 @@ int main()
         failures += ok ? 0 : 1;
     }
 
+    // Each preset's model (Tine, Reed, Grand) reaches the plugin's Model choice.
+    for( int preset = 0; preset < proc.getNumPrograms(); ++preset )
+    {
+        proc.setCurrentProgram( preset );
+        const int want = openbeat::epiano::paramToModel( openbeat::epiano::factoryPresets()[(size_t)preset].values[openbeat::epiano::Model] );
+        const int got  = juce::roundToInt( proc.params.getRawParameterValue( "model" )->load() );
+        if( want != got )
+        {
+            std::printf( "model mismatch on %s: want %d got %d\n", proc.getProgramName( preset ).toRawUTF8(), want, got );
+            ++failures;
+        }
+    }
+
     // State save/restore keeps the knob settings.
     proc.setCurrentProgram( 7 );
     juce::MemoryBlock state;

@@ -9,8 +9,8 @@ shows up here on the next build, and the other way round.
 
 ## What's in it
 
-- All 11 factory presets (host preset menu, or the menu at top right).
-- Tine/Reed switch and 12 knobs: Filter, Bark, Decay, Bell, Trem Depth, Trem Rate, Vel Sens,
+- All factory presets (host preset menu, or the menu at top right).
+- Model switch (Tine, Reed, Grand) and 12 knobs: Filter, Bark, Decay, Bell, Trem Depth, Trem Rate, Vel Sens,
   Release, Spread, Level, Drive, Chorus. Double-tap a knob to reset it.
 - On-screen keys for quick testing.
 - Same MIDI map as KICK: CC 70 to 81 move the knobs, CC 64 sustain, mod wheel adds tremolo,

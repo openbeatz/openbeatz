@@ -67,7 +67,7 @@ EPianoEditor::EPianoEditor( EPianoProcessor& p )
     };
     addAndMakeVisible( presetBox );
 
-    modelBox.addItemList( { "Tine", "Reed" }, 1 );
+    for( int m = 0; m < ep::NumModels; ++m ) modelBox.addItem( ep::modelName( m ), m + 1 );
     modelAttachment = std::make_unique<ComboAttachment>( proc.params, EPianoProcessor::paramId( ep::Model ), modelBox );
     addAndMakeVisible( modelBox );
 
