@@ -281,7 +281,7 @@ namespace openbeat::epiano
             const float drv      = p[Drive];
             // The reed piano's own transistor preamp is a bigger part of its sound (its grit on loud
             // chords), so it starts hotter there.
-            const float drvGain  = ( reed ? 2.8f : 1.6f ) + drv * drv * 14.f;
+            const float drvGain  = ( reed ? 2.0f : 1.6f ) + drv * drv * 14.f;
             const float drvBias  = ( reed ? 0.22f : 0.1f ) + 0.1f * drv;
             const float drvTb    = fastTanh( drvBias );
             const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
@@ -855,9 +855,11 @@ namespace openbeat::epiano
             // H2 level of a 200A across the keyboard: H2 close to the fundamental in the bass,
             // about -11 dB at middle C, -23 dB two octaves up. Harder playing swings further, so
             // bark grows about dB for dB with loudness, with a knee near the top as the reed
-            // gets close to the plate.
+            // gets close to the plate. Touch adds to that on purpose: a light touch stays sweet
+            // and round, and only digging in brings out the growl.
             const float rMf    = 2.f * std::pow( 10.f, ( -0.48f * (float)v.note + 17.5f ) / 20.f );
-            const float rSwing = std::min( 2.5f, rMf * ( 0.7f + 1.2f * p[Bark] ) * ( 0.8f + 0.4f * p[Tone] ) * v.keyDrive / 0.42f );
+            const float rSwing = std::min( 2.5f, rMf * ( 0.7f + 1.2f * p[Bark] ) * ( 0.8f + 0.4f * p[Tone] ) * v.keyDrive / 0.42f
+                                         * 0.4f * ( 0.6f + 1.2f * v.vel * v.vel ) ); // soft: nearly clean; dig in: bark
 
             // Tine pickup, after the physics of the real one: the magnetic field seen by the coil
             // peaks where the tine tip lines up with the pole piece and falls off either side,
