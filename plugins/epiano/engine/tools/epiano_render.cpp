@@ -97,7 +97,7 @@ int main( int argc, char** argv )
         if( bad || peak < 0.05f || peak > 1.0f || e.numActiveVoices() != 0 ) ++failures;
 
         std::string file = name;
-        for( auto& c : file ) if( c == ' ' ) c = '_';
+        for( auto& c : file ) if( c == ' ' || c == '&' ) c = '_';
         writeWav( out + "/" + file + ".wav", L, R, rate );
     }
 

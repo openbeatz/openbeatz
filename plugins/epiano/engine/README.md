@@ -11,14 +11,14 @@ from a small model of a struck tine (or reed), its pickup, and the instrument's 
 ## Using it in KICK
 
 Create a new program, pick **Plugin**, put it on a track, and play pads or a MIDI keyboard.
-It starts on the "Classic Tines" preset.
+It starts on the "Neo Soul" preset. Press Edit on the program to open its sound page.
 
 ## Sound settings (all 0..1)
 
 | Setting | What it does | External MIDI CC |
 |---|---|---|
 | Model | Tine (bell-like, stereo tremolo) or Reed (buzzier, volume tremolo) | preset only |
-| Tone | dark to bright | 70 |
+| Filter | dark to bright (saved as `tone`) | 70 |
 | Bark | pickup growl on hard hits | 71 |
 | Decay | how long notes ring | 72 |
 | Bell | metallic attack overtone | 73 |
@@ -28,8 +28,9 @@ It starts on the "Classic Tines" preset.
 | Release | how quickly notes stop when released | 77 |
 | Spread | low notes left, high notes right | 78 |
 | Level | output level | 79 |
+| Drive | amp overdrive, warm crunch | 80 |
 
-CC 64 is the sustain pedal and program change picks a factory preset (0 to 7).
+CC 64 is the sustain pedal and program change picks a factory preset (0 to 10). New programs start on "Neo Soul".
 
 ## Test without KICK
 

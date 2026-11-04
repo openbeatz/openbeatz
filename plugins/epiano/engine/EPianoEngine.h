@@ -51,19 +51,20 @@ namespace openbeat::epiano
         Release, // how quickly dampers stop a released note
         Spread,  // stereo spread of low vs high notes
         Level,
+        Drive,   // amp overdrive: warm crunch on the whole instrument
         NumParams
     };
 
     // Names used as property keys in the KICK project file and on screen.
     inline const char* paramKey( int Id )
     {
-        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level" };
+        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive" };
         return ( Id >= 0 && Id < NumParams ) ? keys[Id] : "";
     }
 
     inline const char* paramLabel( int Id )
     {
-        static const char* labels[NumParams] = { "Model", "Tone", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level" };
+        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive" };
         return ( Id >= 0 && Id < NumParams ) ? labels[Id] : "";
     }
 
@@ -76,18 +77,22 @@ namespace openbeat::epiano
     };
 
     // Factory presets. Names avoid other companies' trademarks on purpose.
-    //                                             model tone  bark  decay bell  trDep trRat vel   rel   sprd  level
-    inline const std::array<Preset, 8>& factoryPresets()
+    // The first three are the modern neo-soul / R&B set; the first one is the default.
+    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive
+    inline const std::array<Preset, 11>& factoryPresets()
     {
-        static const std::array<Preset, 8> p = { {
-            { "Classic Tines", { 0.f, 0.50f, 0.35f, 0.55f, 0.40f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f } },
-            { "Suitcase Trem", { 0.f, 0.55f, 0.40f, 0.60f, 0.45f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f } },
-            { "Lofi Dusty", { 0.f, 0.22f, 0.20f, 0.45f, 0.20f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.80f } },
-            { "Bell Ballad", { 0.f, 0.70f, 0.15f, 0.75f, 0.85f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f } },
-            { "Funky Bark", { 0.f, 0.65f, 0.90f, 0.40f, 0.35f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.60f } },
-            { "Reed Classic", { 1.f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f } },
-            { "Reed Vibrato", { 1.f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f } },
-            { "Reed Grit", { 1.f, 0.70f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f } },
+        static const std::array<Preset, 11> p = { {
+            { "Neo Soul", { 0.f, 0.40f, 0.30f, 0.60f, 0.30f, 0.25f, 0.30f, 0.75f, 0.35f, 0.55f, 0.78f, 0.20f } },
+            { "Velvet R&B", { 0.f, 0.30f, 0.15f, 0.70f, 0.25f, 0.40f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.10f } },
+            { "Dirty Neo", { 0.f, 0.55f, 0.60f, 0.50f, 0.35f, 0.15f, 0.40f, 0.85f, 0.25f, 0.40f, 0.65f, 0.60f } },
+            { "Classic Tines", { 0.f, 0.50f, 0.35f, 0.55f, 0.40f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f } },
+            { "Suitcase Trem", { 0.f, 0.55f, 0.40f, 0.60f, 0.45f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f } },
+            { "Lofi Dusty", { 0.f, 0.22f, 0.20f, 0.45f, 0.20f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.80f, 0.15f } },
+            { "Bell Ballad", { 0.f, 0.70f, 0.15f, 0.75f, 0.85f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f } },
+            { "Funky Bark", { 0.f, 0.65f, 0.90f, 0.40f, 0.35f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.60f, 0.10f } },
+            { "Reed Classic", { 1.f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f } },
+            { "Reed Vibrato", { 1.f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f } },
+            { "Reed Grit", { 1.f, 0.70f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f } },
         } };
         return p;
     }
@@ -129,6 +134,7 @@ namespace openbeat::epiano
             fs = SampleRate > 0 ? (float)SampleRate : 48000.f;
             for( auto& v : voices ) v = Voice{};
             tremPhase = 0;
+            drvL = drvR = 0;
         }
 
         // Adds the instrument's output into L and R.
@@ -144,6 +150,16 @@ namespace openbeat::epiano
             const float trDepthTarget = std::min( 1.f, p[TremDepth] + modWheel.load( std::memory_order_relaxed ) );
             const float trRate        = 0.6f + p[TremRate] * p[TremRate] * 9.f; // 0.6 .. 9.6 Hz
             const float levelTarget   = p[Level] * p[Level] * 0.45f;
+
+            // Amp drive: gain into an uneven soft clipper (2nd + 3rd harmonics, like a tube amp),
+            // with the output level kept about the same. A gentle low-pass after it removes fizz.
+            const float drv      = p[Drive];
+            const float drvGain  = 1.f + drv * drv * 14.f;
+            const float drvBias  = 0.15f * drv;
+            const float drvTb    = fastTanh( drvBias );
+            const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
+            const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
+            const bool  driveOn  = drv > 0.002f;
 
             const float trStart = trDepthSmoothed, trStep = ( trDepthTarget - trStart ) / (float)std::max( 1, NumSamples );
             const float lvStart = levelSmoothed, lvStep = ( levelTarget - lvStart ) / (float)std::max( 1, NumSamples );
@@ -177,8 +193,19 @@ namespace openbeat::epiano
                         gr = 1.f - depth * 0.5f * ( 1.f - lfo );
                     }
                     const float lv = lvStart + lvStep * (float)k;
-                    L[k] += softLimit( mixL[i] * gl * lv );
-                    R[k] += softLimit( mixR[i] * gr * lv );
+                    float       l  = mixL[i] * lv, r = mixR[i] * lv;
+                    if( driveOn )
+                    {
+                        l = ( fastTanh( l * drvGain + drvBias ) - drvTb ) * drvComp;
+                        r = ( fastTanh( r * drvGain + drvBias ) - drvTb ) * drvComp;
+                        drvL += drvLp * ( l - drvL );
+                        drvR += drvLp * ( r - drvR );
+                        l = drvL, r = drvR;
+                    }
+                    else
+                        drvL = l, drvR = r; // so turning drive on does not click
+                    L[k] += softLimit( l * gl );
+                    R[k] += softLimit( r * gr );
                 }
                 done += n;
             }
@@ -536,6 +563,7 @@ namespace openbeat::epiano
         float fs{ 48000.f };
         float tremPhase{ 0 };
         float trDepthSmoothed{ 0 }, levelSmoothed{ 0 };
+        float drvL{ 0 }, drvR{ 0 }; // drive low-pass state
         float mixL[kChunk]{}, mixR[kChunk]{};
 
         std::atomic_flag        queueLock = ATOMIC_FLAG_INIT;
