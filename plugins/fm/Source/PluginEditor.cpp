@@ -31,7 +31,10 @@ FMLook::FMLook()
     setColour( juce::PopupMenu::highlightedBackgroundColourId, colours::accent );
     setColour( juce::PopupMenu::highlightedTextColourId, colours::bg );
     setColour( juce::TextButton::buttonColourId, colours::panel );
+    setColour( juce::TextButton::buttonOnColourId, colours::accent );
     setColour( juce::TextButton::textColourOffId, colours::text );
+    setColour( juce::TextButton::textColourOnId, colours::bg );
+    setColour( juce::Label::outlineColourId, juce::Colours::transparentBlack );
     setColour( juce::Label::textColourId, colours::text );
 }
 
@@ -197,9 +200,44 @@ FMEditor::FMEditor( FMProcessor& p )
     };
     addAndMakeVisible( programBox );
 
+    // Playing options: voice mode, pitch bend range, what the mod wheel does.
     for( int m = 0; m < fm::NumVoiceModes; ++m ) modeBox.addItem( fm::voiceModeName( m ), m + 1 );
-    modeAttachment = std::make_unique<ComboAttachment>( proc.params, FMProcessor::voiceModeId, modeBox );
+    for( int b = 0; b < fm::kNumBendRanges; ++b ) bendBox.addItem( "+/- " + juce::String( fm::kBendRanges[b] ), b + 1 );
+    for( int w = 0; w < fm::NumWheelModes; ++w ) wheelBox.addItem( fm::wheelModeName( w ), w + 1 );
+    modeAttachment  = std::make_unique<ComboAttachment>( proc.params, FMProcessor::voiceModeId, modeBox );
+    bendAttachment  = std::make_unique<ComboAttachment>( proc.params, FMProcessor::bendRangeId, bendBox );
+    wheelAttachment = std::make_unique<ComboAttachment>( proc.params, FMProcessor::wheelModeId, wheelBox );
+    for( auto* l : { &modeLabel, &bendLabel, &wheelLabel } )
+    {
+        l->setFont( juce::FontOptions( 13.f, juce::Font::bold ) );
+        l->setJustificationType( juce::Justification::centredRight );
+        l->setInterceptsMouseClicks( false, false );
+        addAndMakeVisible( *l );
+    }
+    modeLabel.setText( "Voice", juce::dontSendNotification );
+    bendLabel.setText( "Bend", juce::dontSendNotification );
+    wheelLabel.setText( "Mod wheel", juce::dontSendNotification );
     addAndMakeVisible( modeBox );
+    addAndMakeVisible( bendBox );
+    addAndMakeVisible( wheelBox );
+
+    learnButton.setClickingTogglesState( true );
+    learnButton.onClick = [this] { setLearnMode( learnButton.getToggleState() ); };
+    clearButton.onClick = [this] {
+        proc.clearCC( proc.getLearnTarget() );
+        proc.setLearnTarget( -1 );
+    };
+    resetButton.onClick = [this] {
+        proc.setLearnTarget( -1 );
+        proc.resetCCs();
+    };
+    learnHint.setFont( juce::FontOptions( 13.f ) );
+    learnHint.setColour( juce::Label::textColourId, colours::accent );
+    learnHint.setInterceptsMouseClicks( false, false );
+    addAndMakeVisible( learnButton );
+    addChildComponent( clearButton );
+    addChildComponent( resetButton );
+    addChildComponent( learnHint );
 
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
@@ -211,6 +249,7 @@ FMEditor::FMEditor( FMProcessor& p )
     for( int i = 0; i < fm::NumMacros; ++i )
     {
         auto k = std::make_unique<Knob>();
+        k->param = i;
         addAndMakeVisible( k->slider ); // first, so the value box picks up this look
         addAndMakeVisible( k->label );
         k->slider.setSliderStyle( juce::Slider::RotaryVerticalDrag );
@@ -220,6 +259,7 @@ FMEditor::FMEditor( FMProcessor& p )
         k->label.setText( fm::macroLabel( i ), juce::dontSendNotification );
         k->label.setJustificationType( juce::Justification::centred );
         k->label.setFont( juce::FontOptions( 13.f, juce::Font::bold ) );
+        k->label.setInterceptsMouseClicks( false, false );
         knobs.push_back( std::move( k ) );
     }
 
@@ -233,12 +273,89 @@ FMEditor::FMEditor( FMProcessor& p )
     refreshDisplay();
 
     setResizable( true, true );
-    setResizeLimits( 520, 380, 1600, 1100 );
-    setSize( 820, 520 );
+    setResizeLimits( 560, 420, 1600, 1100 );
+    setSize( 860, 580 );
     startTimerHz( 10 );
 }
 
-FMEditor::~FMEditor() { setLookAndFeel( nullptr ); }
+FMEditor::~FMEditor()
+{
+    proc.setLearnTarget( -1 ); // closing the screen mid-learn must not grab the next control moved
+    setLookAndFeel( nullptr );
+}
+
+juce::Component* FMEditor::learnableFor( int param )
+{
+    if( param == FMProcessor::VoiceModeParam ) return &modeBox;
+    if( param == FMProcessor::BendRangeParam ) return &bendBox;
+    if( param == FMProcessor::WheelModeParam ) return &wheelBox;
+    return nullptr;
+}
+
+void FMEditor::setLearnMode( bool on )
+{
+    learning = on;
+    learnButton.setToggleState( on, juce::dontSendNotification );
+    proc.setLearnTarget( -1 );
+
+    // While learning, a tap picks a setting instead of moving it.
+    for( auto& k : knobs ) k->slider.setInterceptsMouseClicks( !on, !on );
+    for( auto* c : { &modeBox, &bendBox, &wheelBox } ) c->setInterceptsMouseClicks( !on, !on );
+    clearButton.setVisible( on );
+    resetButton.setVisible( on );
+    learnHint.setVisible( on );
+
+    if( on )
+        refreshLearnLabels();
+    else
+    {
+        for( auto& k : knobs ) k->label.setText( FMProcessor::paramLabel( k->param ), juce::dontSendNotification );
+        modeLabel.setText( "Voice", juce::dontSendNotification );
+        bendLabel.setText( "Bend", juce::dontSendNotification );
+        wheelLabel.setText( "Mod wheel", juce::dontSendNotification );
+    }
+    resized();
+    repaint();
+}
+
+void FMEditor::refreshLearnLabels()
+{
+    const int target = proc.getLearnTarget();
+    shownTarget      = target;
+    shownVersion     = proc.mapVersion.load();
+
+    auto ccText = [this]( int i ) {
+        const int cc = proc.getCC( i );
+        return cc >= 0 ? "CC " + juce::String( cc ) : juce::String( "none" );
+    };
+    auto text = [&]( int i, const juce::String& name ) {
+        return i == target ? juce::String( "Move..." ) : name + "  " + ccText( i );
+    };
+    for( auto& k : knobs ) k->label.setText( text( k->param, FMProcessor::paramLabel( k->param ) ), juce::dontSendNotification );
+    modeLabel.setText( text( FMProcessor::VoiceModeParam, "Voice" ), juce::dontSendNotification );
+    bendLabel.setText( text( FMProcessor::BendRangeParam, "Bend" ), juce::dontSendNotification );
+    wheelLabel.setText( text( FMProcessor::WheelModeParam, "Wheel" ), juce::dontSendNotification );
+
+    learnHint.setText( target < 0 ? "Tap a setting, then move a knob, fader or pad on your keyboard."
+                                  : "Now move a control for " + FMProcessor::paramLabel( target ) + ".",
+                       juce::dontSendNotification );
+    clearButton.setEnabled( target >= 0 );
+    repaint();
+}
+
+void FMEditor::mouseDown( const juce::MouseEvent& e )
+{
+    if( !learning ) return;
+    const auto pos = e.getEventRelativeTo( this ).getPosition();
+    int        hit = -1;
+    for( auto& k : knobs )
+        if( k->cell.contains( pos ) ) hit = k->param;
+    for( int i = FMProcessor::VoiceModeParam; i < FMProcessor::NumParams; ++i )
+        if( learnableFor( i )->getBounds().expanded( 4 ).contains( pos ) ) hit = i;
+    if( hit < 0 ) return;
+    proc.setLearnTarget( proc.getLearnTarget() == hit ? -1 : hit ); // tap again to cancel
+    refreshLearnLabels();
+}
 
 void FMEditor::refreshPrograms()
 {
@@ -276,6 +393,9 @@ void FMEditor::timerCallback()
         changed = true;
     }
     if( changed ) refreshDisplay();
+
+    if( learning && ( proc.getLearnTarget() != shownTarget || proc.mapVersion.load() != shownVersion ) )
+        refreshLearnLabels();
 }
 
 void FMEditor::loadFile()
@@ -335,6 +455,21 @@ void FMEditor::paint( juce::Graphics& g )
     g.setColour( colours::accent );
     g.setFont( juce::FontOptions( 15.f ) );
     g.drawText( "FM", top.withTrimmedLeft( 118 ), juce::Justification::centredLeft );
+
+    if( learning )
+    {
+        const int target = proc.getLearnTarget();
+        for( auto& k : knobs )
+        {
+            g.setColour( colours::accent.withAlpha( k->param == target ? 0.9f : 0.25f ) );
+            g.drawRoundedRectangle( k->cell.toFloat().reduced( 1.f ), 8.f, k->param == target ? 2.5f : 1.f );
+        }
+        for( int i = FMProcessor::VoiceModeParam; i < FMProcessor::NumParams; ++i )
+        {
+            g.setColour( colours::accent.withAlpha( i == target ? 0.9f : 0.25f ) );
+            g.drawRoundedRectangle( learnableFor( i )->getBounds().toFloat().expanded( 3.f ), 6.f, i == target ? 2.5f : 1.f );
+        }
+    }
 }
 
 void FMEditor::resized()
@@ -346,8 +481,6 @@ void FMEditor::resized()
     top.removeFromRight( 6 );
     loadButton.setBounds( top.removeFromRight( 90 ) );
     top.removeFromRight( 6 );
-    modeBox.setBounds( top.removeFromRight( 84 ) );
-    top.removeFromRight( 6 );
     programBox.setBounds( top );
 
     keyboard.setBounds( area.removeFromBottom( juce::jmax( 70, area.getHeight() / 5 ) ) );
@@ -356,12 +489,36 @@ void FMEditor::resized()
 
     display.setBounds( area.removeFromTop( juce::jmax( 90, area.getHeight() * 2 / 7 ) ).reduced( 16, 6 ) );
 
+    // Playing options row: Voice, Bend, Mod wheel ... MIDI Learn.
+    auto opts = area.removeFromTop( 34 ).reduced( 16, 4 );
+    learnButton.setBounds( opts.removeFromRight( 100 ) );
+    auto option = [&]( juce::Label& l, juce::ComboBox& c, int labelW, int boxW ) {
+        l.setBounds( opts.removeFromLeft( labelW ) );
+        opts.removeFromLeft( 6 );
+        c.setBounds( opts.removeFromLeft( boxW ) );
+        opts.removeFromLeft( 14 );
+    };
+    const int lw = learning ? 96 : 70;
+    option( modeLabel, modeBox, lw - 20, 84 );
+    option( bendLabel, bendBox, lw - 20, 76 );
+    option( wheelLabel, wheelBox, lw + 4, 104 );
+
+    if( learning )
+    {
+        auto row = area.removeFromTop( 28 ).reduced( 16, 2 );
+        resetButton.setBounds( row.removeFromRight( 84 ) );
+        row.removeFromRight( 6 );
+        clearButton.setBounds( row.removeFromRight( 64 ) );
+        learnHint.setBounds( row );
+    }
+
     auto      grid = area.reduced( 12, 4 );
     const int cols = 6, rows = 2;
     const int cw = grid.getWidth() / cols, rh = grid.getHeight() / rows;
     for( size_t i = 0; i < knobs.size(); ++i )
     {
         auto cell = juce::Rectangle<int>( grid.getX() + (int)( i % cols ) * cw, grid.getY() + (int)( i / cols ) * rh, cw, rh ).reduced( 4 );
+        knobs[i]->cell = cell;
         knobs[i]->label.setBounds( cell.removeFromTop( 18 ) );
         knobs[i]->slider.setBounds( cell );
     }

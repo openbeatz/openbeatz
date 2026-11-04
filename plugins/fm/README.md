@@ -23,8 +23,14 @@ The engine (`engine/`) is our own code, plain C++ with no JUCE, so it can move t
   you can set up "dusty" once and browse a whole bank through it.
 - Poly, Mono and Legato voice modes (16 voices).
 - A screen that shows the patch name and draws its algorithm (pink = operators you hear).
-- MIDI: CC 70 to 81 move the 12 knobs, CC 1 mod wheel = vibrato, aftertouch = vibrato,
-  pitch bend +/- 2, CC 64 sustain, program change picks a sound.
+- Expressive playing: pitch bend with a selectable range (+/- 1, 2, 3, 5, 7, 12 or 24 semitones),
+  mod wheel set to Vibrato, Brightness (opens up the FM bite) or Tremolo, aftertouch adds vibrato,
+  CC 64 sustain, program change picks a sound.
+- Same MIDI map as the e-piano and KICK: CC 70 to 81 move the 12 knobs.
+- MIDI learn (same as the e-piano): tap **MIDI Learn**, tap a knob (or Voice, Bend, Mod wheel),
+  then move a knob, fader or pad on your keyboard. Tap it again to cancel, **Clear** to unassign,
+  **Reset all** to go back to the default map. Tap **MIDI Learn** again when done. The map is saved
+  with your session. If you learn CC 1 onto a knob, the wheel moves that knob instead.
 - Everything (knobs, chosen sound, loaded bank) is saved with your host's session.
 
 ## Put it on your iPad

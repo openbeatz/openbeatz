@@ -56,6 +56,18 @@ using Macros = std::array<float, NumMacros>;
 inline Macros neutralMacros() { return { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.f, 0.f, 0.f, 0.f, 0.2f, 0.f, 0.5f }; }
 
 enum VoiceMode { Poly = 0, Mono, Legato, NumVoiceModes };
+
+// What the mod wheel does (aftertouch always adds vibrato).
+enum WheelMode { WheelVibrato = 0, WheelBrightness, WheelTremolo, NumWheelModes };
+inline const char* wheelModeName( int m )
+{
+    static const char* n[] = { "Vibrato", "Brightness", "Tremolo" };
+    return ( m >= 0 && m < NumWheelModes ) ? n[m] : "";
+}
+
+// Pitch bend ranges offered, in semitones.
+constexpr int kBendRanges[] = { 1, 2, 3, 5, 7, 12, 24 };
+constexpr int kNumBendRanges = 7;
 inline const char* voiceModeName( int m )
 {
     static const char* n[] = { "Poly", "Mono", "Legato" };
@@ -332,6 +344,7 @@ public:
     void setPitchBendRange( float semis ) { bendRange = semis; }
     void setPitchBend( int value14 ) { bend = ( value14 - 8192 ) / 8192.f; }   // 0..16383
     void setModWheel( int v ) { modWheel = std::clamp( v, 0, 127 ) / 127.f; }
+    void setWheelMode( int m ) { wheelMode = std::clamp( m, 0, NumWheelModes - 1 ); }
     void setAftertouch( int v ) { aftertouch = std::clamp( v, 0, 127 ) / 127.f; }
 
     void setSustain( bool on )
@@ -612,10 +625,19 @@ private:
         const float delaySec = patch.lfoDelay * 0.055f;
         const float delayGain = patch.lfoDelay == 0 ? 1.f : std::clamp( ( lfoDelayTime - delaySec * 0.5f ) / ( delaySec * 0.5f + 1e-3f ), 0.f, 1.f );
 
-        const float pmDepth = std::min( 1.f, patch.lfoPitchDepth / 99.f * delayGain + modWheel * 0.6f + aftertouch * 0.3f );
-        const int   pms     = patch.pitchModSens > 0 ? patch.pitchModSens : 3; // wheel still gives vibrato
-        const float pitchLfo = lfo * pmDepth * curves::pitchModSemis( patch.pitchModSens > 0 || modWheel > 0 || aftertouch > 0 ? pms : 0 );
-        const float ampLfo   = ( 1.f - lfo ) * 0.5f * patch.lfoAmpDepth / 99.f * delayGain; // 0..1
+        const float pmDepth  = patch.lfoPitchDepth / 99.f * delayGain;
+        float       pitchLfo = lfo * pmDepth * curves::pitchModSemis( patch.pitchModSens );
+        float       ampLfo   = ( 1.f - lfo ) * 0.5f * patch.lfoAmpDepth / 99.f * delayGain; // 0..1
+
+        // Player expression: a steady 5.5 Hz wobble for the wheel and aftertouch, whatever the patch's LFO.
+        expPhase += 5.5f * dt; expPhase -= std::floor( expPhase );
+        const float expSine = std::sin( 6.2831853f * expPhase );
+        const float wheel   = modWheel * modWheel; // gentle at the bottom of the wheel's travel
+        float vibDepth = aftertouch * aftertouch * 0.45f;
+        if( wheelMode == WheelVibrato ) vibDepth += wheel * 0.6f;    // up to +/- 60 cents
+        pitchLfo += expSine * std::min( 1.f, vibDepth );
+        float wheelTrem  = wheelMode == WheelTremolo ? wheel * ( 1.f - expSine ) * 0.5f : 0.f; // 0..1
+        float wheelBright = wheelMode == WheelBrightness ? modWheel * 20.f : 0.f;           // level units on modulators
 
         // Tape wobble: slow wow plus a little flutter, applied to every voice.
         const float wob = macros[Wobble];
@@ -664,7 +686,8 @@ private:
                 v.inc[i] = (uint32_t)std::min( 2147483647.0, (double)hzOp / sr * 4294967296.0 );
 
                 const bool carrier = ( alg.carriers >> i ) & 1;
-                float units = e.level - curves::ampModUnits( o.ampModSens ) * ampLfo + ( carrier ? 0.f : toneUnits );
+                float units = e.level - curves::ampModUnits( o.ampModSens ) * ampLfo
+                              + ( carrier ? -wheelTrem * 24.f : toneUnits + wheelBright );
                 const float target = units <= 0.f ? 0.f : std::exp2( units / 8.f - 14.f ); // modulation in cycles
                 v.gainStep[i] = ( target - v.gain[i] ) / (float)kCtrlBlock;
                 if( carrier && ( e.stage < 4 || e.level > 24.f ) ) audible = true;
@@ -797,7 +820,8 @@ private:
     int    ctrlLeft = 0;
 
     bool  sustain = false;
-    float bend = 0.f, bendRange = 2.f, modWheel = 0.f, aftertouch = 0.f;
+    float bend = 0.f, bendRange = 2.f, modWheel = 0.f, aftertouch = 0.f, expPhase = 0.f;
+    int   wheelMode = WheelVibrato;
     float lastNote = -1.f;
     std::array<int, 16> noteStack{};
     int   noteStackSize = 0, monoVel = 100;

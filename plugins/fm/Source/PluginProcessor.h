@@ -12,8 +12,26 @@ class FMProcessor : public juce::AudioProcessor
 public:
     FMProcessor();
 
-    static juce::String paramId( int macro ) { return openbeat::fm::macroKey( macro ); }
     static constexpr const char* voiceModeId = "voicemode";
+    static constexpr const char* bendRangeId = "bendrange";
+    static constexpr const char* wheelModeId = "wheel";
+
+    // Every setting, in screen order: the 12 knobs, then voice mode, bend range, wheel mode.
+    enum { VoiceModeParam = openbeat::fm::NumMacros, BendRangeParam, WheelModeParam, NumParams };
+    static juce::String paramId( int i )
+    {
+        if( i == VoiceModeParam ) return voiceModeId;
+        if( i == BendRangeParam ) return bendRangeId;
+        if( i == WheelModeParam ) return wheelModeId;
+        return openbeat::fm::macroKey( i );
+    }
+    static juce::String paramLabel( int i )
+    {
+        if( i == VoiceModeParam ) return "Voice";
+        if( i == BendRangeParam ) return "Bend";
+        if( i == WheelModeParam ) return "Wheel";
+        return openbeat::fm::macroLabel( i );
+    }
 
     void prepareToPlay( double sampleRate, int samplesPerBlock ) override;
     void releaseResources() override {}
@@ -56,6 +74,15 @@ public:
     std::atomic<int>  programChanged{ 0 }; // bumped when the program changes, so the screen can follow
     std::atomic<bool> programListChanged{ false };
 
+    // ---- MIDI learn: which controller (CC) moves which setting (same as the e-piano) ----
+    static int defaultCC( int i ) { return i < openbeat::fm::NumMacros ? 70 + i : -1; } // CC 70..81 = the knobs
+    int  getCC( int i ) const { return ccForParam[(size_t)i].load(); }
+    void setLearnTarget( int i ) { learnTarget.store( i ); } // -1 = not learning
+    int  getLearnTarget() const { return learnTarget.load(); }
+    void clearCC( int i );
+    void resetCCs();
+    std::atomic<int> mapVersion{ 0 }; // bumps whenever the map changes, so the screen can refresh
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void handleMidi( const juce::MidiMessage& m );
@@ -65,6 +92,11 @@ private:
     openbeat::fm::Engine engine;
     std::array<std::atomic<float>*, openbeat::fm::NumMacros> raw{};
     std::atomic<float>* rawVoiceMode = nullptr;
+    std::atomic<float>* rawBendRange = nullptr;
+    std::atomic<float>* rawWheelMode = nullptr;
+    void assignCC( int i, int cc );
+    std::array<std::atomic<int>, NumParams> ccForParam{};
+    std::atomic<int> learnTarget{ -1 };
 
     // Patch hand-over to the audio thread, and the user bank. Both guarded by the lock.
     mutable juce::SpinLock              lock;

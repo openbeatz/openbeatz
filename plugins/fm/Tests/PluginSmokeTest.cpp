@@ -57,6 +57,65 @@ int main()
     const char junk[] = "not a patch file";
     if( proc.loadBank( junk, sizeof junk, "junk" ) != 0 ) { std::printf( "junk accepted: FAIL\n" ); ++failures; }
 
+    // Pitch bend: with the range at +/-12, full bend up plays an octave higher.
+    {
+        proc.setCurrentProgram( 19 ); // Sine Whistle Lead
+        auto* bendParam = proc.params.getParameter( FMProcessor::bendRangeId );
+        bendParam->setValueNotifyingHost( bendParam->convertTo0to1( 5.f ) ); // index 5 = +/-12
+        auto crossings = [&]( int bendValue ) {
+            juce::AudioBuffer<float> buf( 2, 256 );
+            juce::MidiBuffer         midi;
+            midi.addEvent( juce::MidiMessage::pitchWheel( 1, bendValue ), 0 );
+            midi.addEvent( juce::MidiMessage::noteOn( 1, 57, (juce::uint8)100 ), 0 );
+            int   zc = 0;
+            float prev = 0;
+            for( int b = 0; b < 60; ++b )
+            {
+                proc.processBlock( buf, midi );
+                midi.clear();
+                if( b >= 20 )
+                    for( int i = 0; i < 256; ++i ) { const float x = buf.getSample( 0, i ); zc += ( x > 0 ) != ( prev > 0 ); prev = x; }
+            }
+            midi.addEvent( juce::MidiMessage::noteOff( 1, 57 ), 0 );
+            proc.processBlock( buf, midi );
+            for( int b = 0; b < 400; ++b ) { juce::MidiBuffer none; proc.processBlock( buf, none ); }
+            return zc;
+        };
+        const int flat = crossings( 8192 ), up = crossings( 16383 );
+        const bool ok = up > flat * 1.8 && up < flat * 2.2;
+        std::printf( "pitch bend %s (%d -> %d crossings)\n", ok ? "ok" : "FAIL", flat, up );
+        failures += ok ? 0 : 1;
+    }
+
+    // MIDI learn: pick Tone, move CC 20, then CC 20 drives Tone (and no longer its old CC 70).
+    auto sendCC = [&]( int cc, int v ) {
+        juce::AudioBuffer<float> buf( 2, 256 );
+        juce::MidiBuffer         midi;
+        midi.addEvent( juce::MidiMessage::controllerEvent( 1, cc, v ), 0 );
+        proc.processBlock( buf, midi );
+    };
+    {
+        proc.setLearnTarget( fm::Tone );
+        sendCC( 20, 10 );
+        sendCC( 20, 127 );
+        const float tone = proc.params.getRawParameterValue( "tone" )->load();
+        sendCC( 70, 0 );
+        const float toneAfterOld = proc.params.getRawParameterValue( "tone" )->load();
+        const bool  ok = proc.getCC( fm::Tone ) == 20 && proc.getLearnTarget() == -1 && tone > 0.99f && toneAfterOld > 0.99f;
+        std::printf( "midi learn %s\n", ok ? "ok" : "FAIL" );
+        failures += ok ? 0 : 1;
+
+        // Learning a CC already in use moves it: CC 71 (Attack) onto the mod wheel mode.
+        proc.setLearnTarget( FMProcessor::WheelModeParam );
+        sendCC( 71, 127 );
+        const bool moveOk = proc.getCC( FMProcessor::WheelModeParam ) == 71 && proc.getCC( fm::Attack ) == -1
+                            && juce::roundToInt( proc.params.getRawParameterValue( "wheel" )->load() ) == 0;
+        sendCC( 71, 127 );
+        const bool driveOk = juce::roundToInt( proc.params.getRawParameterValue( "wheel" )->load() ) == fm::NumWheelModes - 1;
+        std::printf( "midi learn move %s\n", moveOk && driveOk ? "ok" : "FAIL" );
+        failures += moveOk && driveOk ? 0 : 1;
+    }
+
     // Save/restore keeps the knobs, the chosen sound and the loaded bank.
     proc.setCurrentProgram( proc.numFactoryPrograms() + 3 );
     proc.params.getParameter( "wobble" )->setValueNotifyingHost( 0.8f );
@@ -68,7 +127,9 @@ int main()
     const bool restored = other.getCurrentProgram() == proc.numFactoryPrograms() + 3
                           && other.getNumPrograms() == proc.getNumPrograms()
                           && std::abs( other.params.getRawParameterValue( "wobble" )->load() - 0.8f ) < 1e-4f
-                          && other.currentPatch().displayName() == proc.currentPatch().displayName();
+                          && other.currentPatch().displayName() == proc.currentPatch().displayName()
+                          && other.getCC( fm::Tone ) == 20 && other.getCC( FMProcessor::WheelModeParam ) == 71
+                          && other.getCC( fm::Decay ) == 72;
     std::printf( "state restore %s\n", restored ? "ok" : "FAIL" );
     failures += restored ? 0 : 1;
 

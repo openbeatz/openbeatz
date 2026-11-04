@@ -11,10 +11,34 @@ FMProcessor::FMProcessor()
 {
     for( int i = 0; i < fm::NumMacros; ++i ) raw[(size_t)i] = params.getRawParameterValue( paramId( i ) );
     rawVoiceMode = params.getRawParameterValue( voiceModeId );
+    rawBendRange = params.getRawParameterValue( bendRangeId );
+    rawWheelMode = params.getRawParameterValue( wheelModeId );
+    resetCCs();
 
     const auto& first = fm::factoryPresets()[0];
     pendingPatch = shownPatch = first.patch;
     hasPending   = true;
+}
+
+void FMProcessor::assignCC( int i, int cc )
+{
+    // One control drives one setting: take this CC away from any other setting first.
+    for( auto& c : ccForParam )
+        if( c.load() == cc ) c.store( -1 );
+    ccForParam[(size_t)i].store( cc );
+    ++mapVersion;
+}
+
+void FMProcessor::clearCC( int i )
+{
+    if( juce::isPositiveAndBelow( i, (int)NumParams ) ) ccForParam[(size_t)i].store( -1 );
+    ++mapVersion;
+}
+
+void FMProcessor::resetCCs()
+{
+    for( int i = 0; i < NumParams; ++i ) ccForParam[(size_t)i].store( defaultCC( i ) );
+    ++mapVersion;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout FMProcessor::createLayout()
@@ -31,6 +55,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FMProcessor::createLayout()
     juce::StringArray modes;
     for( int m = 0; m < fm::NumVoiceModes; ++m ) modes.add( fm::voiceModeName( m ) );
     layout.add( std::make_unique<juce::AudioParameterChoice>( juce::ParameterID{ voiceModeId, 1 }, "Voice Mode", modes, first.voiceMode ) );
+
+    juce::StringArray bends;
+    for( int b : fm::kBendRanges ) bends.add( "+/-" + juce::String( b ) );
+    layout.add( std::make_unique<juce::AudioParameterChoice>( juce::ParameterID{ bendRangeId, 1 }, "Bend Range", bends, 1 ) );
+
+    juce::StringArray wheels;
+    for( int w = 0; w < fm::NumWheelModes; ++w ) wheels.add( fm::wheelModeName( w ) );
+    layout.add( std::make_unique<juce::AudioParameterChoice>( juce::ParameterID{ wheelModeId, 1 }, "Mod Wheel", wheels, 0 ) );
     return layout;
 }
 
@@ -56,6 +88,9 @@ void FMProcessor::pushParamsToEngine()
 {
     for( int i = 0; i < fm::NumMacros; ++i ) engine.setMacro( i, raw[(size_t)i]->load( std::memory_order_relaxed ) );
     engine.setVoiceMode( juce::roundToInt( rawVoiceMode->load( std::memory_order_relaxed ) ) );
+    const int bendIndex = juce::jlimit( 0, fm::kNumBendRanges - 1, juce::roundToInt( rawBendRange->load( std::memory_order_relaxed ) ) );
+    engine.setPitchBendRange( (float)fm::kBendRanges[bendIndex] );
+    engine.setWheelMode( juce::roundToInt( rawWheelMode->load( std::memory_order_relaxed ) ) );
 }
 
 void FMProcessor::selectPatch( const fm::Patch& p )
@@ -72,8 +107,9 @@ fm::Patch FMProcessor::currentPatch() const
     return shownPatch;
 }
 
-// MIDI: notes, sustain (CC64), mod wheel (CC1, vibrato), aftertouch, pitch bend (+/- 2),
-// CC 70..81 = the 12 knobs in screen order, program change = sound.
+// MIDI: notes, sustain (CC64), mod wheel (CC1: vibrato, brightness or tremolo), aftertouch (vibrato),
+// pitch bend (range on screen), program change = sound. Default map CC 70..81 = the 12 knobs
+// (same as the e-piano and KICK); MIDI learn can move any setting to any other CC.
 void FMProcessor::handleMidi( const juce::MidiMessage& m )
 {
     if( m.isNoteOn() )
@@ -92,12 +128,27 @@ void FMProcessor::handleMidi( const juce::MidiMessage& m )
         engine.setAftertouch( m.getChannelPressureValue() );
     else if( m.isController() )
     {
-        const int cc = m.getControllerNumber();
-        if( cc == 1 )
-            engine.setModWheel( m.getControllerValue() );
-        else if( cc >= 70 && cc < 70 + fm::NumMacros )
-            if( auto* p = params.getParameter( paramId( cc - 70 ) ) )
-                p->setValueNotifyingHost( m.getControllerValue() / 127.f );
+        const int cc = m.getControllerNumber(), value = m.getControllerValue();
+
+        // Learning: the first control moved (except sustain and channel-mode messages) gets the setting.
+        const int target = learnTarget.load();
+        if( target >= 0 && cc != 64 && cc < 120 )
+        {
+            assignCC( target, cc );
+            learnTarget.store( -1 );
+            return;
+        }
+
+        bool mapped = false;
+        for( int i = 0; i < NumParams; ++i )
+            if( ccForParam[(size_t)i].load( std::memory_order_relaxed ) == cc )
+                if( auto* p = params.getParameter( paramId( i ) ) )
+                {
+                    p->setValueNotifyingHost( value / 127.f );
+                    mapped = true;
+                }
+        if( !mapped && cc == 1 )
+            engine.setModWheel( value );
     }
     else if( m.isProgramChange() )
         setCurrentProgram( m.getProgramChangeNumber() );
@@ -244,6 +295,7 @@ void FMProcessor::getStateInformation( juce::MemoryBlock& destData )
 {
     auto state = params.copyState();
     state.setProperty( "program", currentProgram.load(), nullptr );
+    for( int i = 0; i < NumParams; ++i ) state.setProperty( "cc_" + paramId( i ), ccForParam[(size_t)i].load(), nullptr );
     {
         const juce::SpinLock::ScopedLockType sl( lock );
         const auto v = fm::writeVoiceSysex( shownPatch );
@@ -282,6 +334,9 @@ void FMProcessor::setStateInformation( const void* data, int sizeInBytes )
         userBank.swap( bank );
         userBankName = state.getProperty( "bankName" ).toString();
     }
+    for( int i = 0; i < NumParams; ++i )
+        ccForParam[(size_t)i].store( (int)state.getProperty( "cc_" + paramId( i ), defaultCC( i ) ) );
+    ++mapVersion;
     params.replaceState( state );
     currentProgram.store( state.getProperty( "program", 0 ) );
     if( !patch.empty() ) selectPatch( patch[0] );

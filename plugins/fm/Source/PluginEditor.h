@@ -31,6 +31,7 @@ public:
 
     void paint( juce::Graphics& ) override;
     void resized() override;
+    void mouseDown( const juce::MouseEvent& ) override;
 
 private:
     void timerCallback() override;
@@ -38,12 +39,17 @@ private:
     void refreshDisplay();
     void loadFile();
     void saveFile();
+    void setLearnMode( bool on );
+    void refreshLearnLabels();
+    juce::Component* learnableFor( int param ); // what you tap to pick a setting while learning
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboAttachment  = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
 
     struct Knob
     {
+        int                               param = 0;
+        juce::Rectangle<int>              cell;
         juce::Slider                      slider;
         juce::Label                       label;
         std::unique_ptr<SliderAttachment> attachment;
@@ -52,8 +58,9 @@ private:
     FMProcessor& proc;
     FMLook       look;
 
-    juce::ComboBox                   programBox, modeBox;
-    std::unique_ptr<ComboAttachment> modeAttachment;
+    juce::ComboBox                   programBox, modeBox, bendBox, wheelBox;
+    std::unique_ptr<ComboAttachment> modeAttachment, bendAttachment, wheelAttachment;
+    juce::Label                      modeLabel, bendLabel, wheelLabel;
     juce::TextButton                 loadButton{ "Load .syx" }, saveButton{ "Save bank" };
     PatchDisplay                     display;
     std::vector<std::unique_ptr<Knob>> knobs;
@@ -61,6 +68,12 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     int                              seenProgramChange = -1;
     juce::String                     status;
+
+    // MIDI learn: tap "MIDI Learn", tap a setting, move a control on the keyboard.
+    juce::TextButton learnButton{ "MIDI Learn" }, clearButton{ "Clear" }, resetButton{ "Reset all" };
+    juce::Label      learnHint;
+    bool             learning    = false;
+    int              shownTarget = -2, shownVersion = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( FMEditor )
 };
