@@ -40,7 +40,7 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "build/poly/OpenBeatzPoly_artefacts/Release/AU/OpenBeatz Poly.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar 2>/dev/null || true
-          auval -v aumu ObPl Obtz
+          auval -v aumu ObPy Obtz
       - name: Package
         run: |
           cd build/poly/OpenBeatzPoly_artefacts/Release

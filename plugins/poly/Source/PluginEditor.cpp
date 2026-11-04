@@ -6,33 +6,25 @@ namespace poly = openbeat::poly;
 
 namespace colours
 {
-    const juce::Colour bg{ 0xff1c1b1a };      // charcoal panel
-    const juce::Colour panel{ 0xff262523 };
-    const juce::Colour line{ 0xff3c3a36 };
+    const juce::Colour bg{ 0xff1d1d1f };      // charcoal panel
+    const juce::Colour panel{ 0xff2a2a2d };
+    const juce::Colour line{ 0xff414146 };
     const juce::Colour text{ 0xfff3ede2 };    // cream lettering
-    const juce::Colour dim{ 0xff9d968b };
-    const juce::Colour accent{ 0xffff8a5c };  // warm coral
-
-    // one colour per section, like the colour-coded panels of the era (our own palette)
-    const juce::Colour lfo{ 0xffff8a5c };     // coral
-    const juce::Colour dco{ 0xffffc15e };     // amber
-    const juce::Colour hpf{ 0xff6fd3c4 };     // teal
-    const juce::Colour vcf{ 0xff7fb4ff };     // sky
-    const juce::Colour vca{ 0xffc79bff };     // lilac
-    const juce::Colour env{ 0xff9be38a };     // mint
-    const juce::Colour chorus{ 0xffff9fc4 };  // rose
-    const juce::Colour play{ 0xffe8d3a6 };    // sand
-    const juce::Colour wheel{ 0xffd0c8bc };   // cream grey
-    const juce::Colour wood{ 0xff4a4643 };    // dark metal end caps
+    const juce::Colour dim{ 0xffa39d94 };
+    const juce::Colour accent{ 0xffff7b54 };  // warm coral
+    const juce::Colour amber{ 0xffffb347 };
+    const juce::Colour teal{ 0xff63c5b5 };
+    const juce::Colour lilac{ 0xffb9a3ff };
+    const juce::Colour wood{ 0xff3c3e42 };    // end caps (dark metal)
 }
 
 static juce::String shortLabel( int p )
 {
     switch( p )
     {
-        case poly::LfoPitch: return "LFO";
-        case poly::LfoFilter: return "LFO";
-        case poly::EnvPolarity: return "Polarity";
+        case poly::PwmMode: return "PWM Src";
+        case poly::WheelMode: return "Wheel";
+        case poly::VoiceMode: return "Mode";
         default: return PolyProcessor::paramLabel( p );
     }
 }
@@ -106,50 +98,55 @@ void PolyLook::drawComboBox( juce::Graphics& g, int w, int h, bool, int, int, in
     g.strokePath( arrow, juce::PathStrokeType( 1.6f ) );
 }
 
-// Faders: a thin black slot with tick marks and a square cap with a coloured line.
-// The two wheels next to the keys: a dark slot with a ridged wheel.
+// Faders (black slot, tick marks, grey cap with a coloured line) and the two wheels next to the keys.
 void PolyLook::drawLinearSlider( juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
                                  juce::Slider::SliderStyle, juce::Slider& s )
 {
     auto r = juce::Rectangle<int>( x, y, w, h ).toFloat();
-    if( dynamic_cast<WheelSlider*>( &s ) == nullptr )
+    if( dynamic_cast<WheelSlider*>( &s ) != nullptr )
     {
-        const auto  col  = juce::Colour( (juce::uint32)(juce::int64)s.getProperties().getWithDefault( "col", (juce::int64)0xffff8a5c ) );
-        const float cx   = r.getCentreX();
-        const float capH = juce::jlimit( 10.f, 18.f, r.getHeight() * 0.13f );
-        const float capW = juce::jmin( 26.f, r.getWidth() * 0.62f );
-        g.setColour( colours::dim.withAlpha( 0.35f ) );
-        for( int t = 0; t <= 10; ++t )
-        {
-            const float ty = r.getY() + capH / 2 + ( r.getHeight() - capH ) * t / 10.f;
-            g.drawHorizontalLine( (int)ty, cx - capW * 0.75f, cx - capW * 0.55f );
-            g.drawHorizontalLine( (int)ty, cx + capW * 0.55f, cx + capW * 0.75f );
-        }
         g.setColour( juce::Colours::black );
-        g.fillRoundedRectangle( cx - 2.5f, r.getY() + capH / 2, 5.f, r.getHeight() - capH, 2.5f );
-        // the part below the cap lights up in the section colour
-        g.setColour( col.withAlpha( 0.5f ) );
-        g.fillRoundedRectangle( cx - 1.5f, pos, 3.f, juce::jmax( 0.f, r.getBottom() - capH / 2 - pos ), 1.5f );
-        auto cap = juce::Rectangle<float>( cx - capW / 2, pos - capH / 2, capW, capH );
-        g.setGradientFill( juce::ColourGradient( juce::Colour( 0xff4a4744 ), cap.getX(), cap.getY(), juce::Colour( 0xff1a1918 ),
-                                                 cap.getX(), cap.getBottom(), false ) );
-        g.fillRoundedRectangle( cap, 2.5f );
-        g.setColour( juce::Colours::black.withAlpha( 0.7f ) );
-        g.drawRoundedRectangle( cap, 2.5f, 1.f );
-        g.setColour( col );
-        g.fillRect( cap.getX() + 3, cap.getCentreY() - 1.f, cap.getWidth() - 6, 2.f );
+        g.fillRoundedRectangle( r, 6.f );
+        const float wh = juce::jmin( 44.f, r.getHeight() * 0.35f );
+        auto wheel = juce::Rectangle<float>( r.getX() + 3, pos - wh / 2, r.getWidth() - 6, wh );
+        g.setGradientFill( juce::ColourGradient( juce::Colour( 0xff4a4a4e ), wheel.getX(), wheel.getY(), juce::Colour( 0xff151517 ), wheel.getX(), wheel.getBottom(), false ) );
+        g.fillRoundedRectangle( wheel, 4.f );
+        g.setColour( juce::Colours::black.withAlpha( 0.6f ) );
+        for( float yy = wheel.getY() + 4; yy < wheel.getBottom() - 2; yy += 4 ) g.drawHorizontalLine( (int)yy, wheel.getX() + 2, wheel.getRight() - 2 );
+        g.setColour( colours::accent );
+        g.fillRect( wheel.getX() + 2, wheel.getCentreY() - 1.f, wheel.getWidth() - 4, 2.f );
         return;
     }
+
+    const auto  colour = s.getProperties().contains( "colour" ) ? juce::Colour( (juce::uint32)(juce::int64)s.getProperties()["colour"] ) : colours::accent;
+    const float cx     = r.getCentreX();
+    const float capH   = juce::jlimit( 8.f, 16.f, r.getHeight() * 0.14f );
+    const float capW   = juce::jlimit( 14.f, 30.f, r.getWidth() * 0.62f );
+    const float top = r.getY() + capH * 0.5f, bottom = r.getBottom() - capH * 0.5f;
+
+    // tick marks
+    g.setColour( colours::dim.withAlpha( 0.35f ) );
+    for( int i = 0; i <= 10; ++i )
+    {
+        const float yy = bottom - ( bottom - top ) * (float)i / 10.f;
+        const float len = ( i % 5 == 0 ) ? capW * 0.5f : capW * 0.32f;
+        g.drawHorizontalLine( (int)yy, cx - len - 4.f, cx - 4.f );
+        g.drawHorizontalLine( (int)yy, cx + 4.f, cx + len + 4.f );
+    }
+    // slot, lit below the cap
     g.setColour( juce::Colours::black );
-    g.fillRoundedRectangle( r, 6.f );
-    const float wh = juce::jmin( 44.f, r.getHeight() * 0.35f );
-    auto wheel = juce::Rectangle<float>( r.getX() + 3, pos - wh / 2, r.getWidth() - 6, wh );
-    g.setGradientFill( juce::ColourGradient( juce::Colour( 0xff4a4642 ), wheel.getX(), wheel.getY(), juce::Colour( 0xff151413 ), wheel.getX(), wheel.getBottom(), false ) );
-    g.fillRoundedRectangle( wheel, 4.f );
-    g.setColour( juce::Colours::black.withAlpha( 0.6f ) );
-    for( float yy = wheel.getY() + 4; yy < wheel.getBottom() - 2; yy += 4 ) g.drawHorizontalLine( (int)yy, wheel.getX() + 2, wheel.getRight() - 2 );
-    g.setColour( colours::accent );
-    g.fillRect( wheel.getX() + 2, wheel.getCentreY() - 1.f, wheel.getWidth() - 4, 2.f );
+    g.fillRoundedRectangle( cx - 2.5f, top, 5.f, bottom - top, 2.5f );
+    g.setColour( colour.withAlpha( 0.55f ) );
+    g.fillRoundedRectangle( cx - 1.5f, pos, 3.f, juce::jmax( 0.f, bottom - pos ), 1.5f );
+
+    // cap
+    auto cap = juce::Rectangle<float>( cx - capW / 2, pos - capH / 2, capW, capH );
+    g.setColour( juce::Colours::black.withAlpha( 0.45f ) );
+    g.fillRoundedRectangle( cap.translated( 0, 2 ), 2.5f );
+    g.setGradientFill( juce::ColourGradient( juce::Colour( 0xffd8d6d2 ), cap.getX(), cap.getY(), juce::Colour( 0xff6f6d69 ), cap.getX(), cap.getBottom(), false ) );
+    g.fillRoundedRectangle( cap, 2.5f );
+    g.setColour( colour );
+    g.fillRect( cap.getX() + 2, cap.getCentreY() - 1.f, cap.getWidth() - 4, 2.f );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -198,8 +195,8 @@ PolyEditor::PolyEditor( PolyProcessor& p )
             c->knob = std::make_unique<juce::Slider>();
             addAndMakeVisible( *c->knob ); // first, so the value box picks up this look
             c->knob->setSliderStyle( juce::Slider::LinearVertical );
+            c->knob->setSliderSnapsToMousePosition( false ); // drag from where it is, good for fingers
             c->knob->setTextBoxStyle( juce::Slider::TextBoxBelow, true, 64, 14 );
-            c->knob->setSliderSnapsToMousePosition( false ); // drag the cap, it never jumps
             c->knob->setDoubleClickReturnValue( true, defaults[(size_t)i] );
             c->knobAttachment = std::make_unique<SliderAttachment>( proc.params, PolyProcessor::paramId( i ), *c->knob );
         }
@@ -212,24 +209,26 @@ PolyEditor::PolyEditor( PolyProcessor& p )
         controls.push_back( std::move( c ) );
     }
 
-    // The panel, laid out like the classic 80s polys: LFO and oscillator on top, filter, amp and
-    // envelope in the middle, chorus, character and playing at the bottom.
+    // The panel, laid out like the classic 80s polys: LFO and oscillator, then filters and contour,
+    // then the effects, then how it plays.
     rows = {
-        { { "LFO", { poly::LfoRate, poly::LfoDelay, poly::LfoShape, poly::LfoSync }, colours::lfo },
-          { "OSCILLATOR", { poly::Range, poly::SawOn, poly::PulseOn, poly::PulseWidth, poly::PwmSource, poly::SubLevel,
-                            poly::NoiseLevel, poly::LfoPitch }, colours::dco },
-          { "HPF", { poly::Hpf }, colours::hpf } },
-        { { "FILTER", { poly::Cutoff, poly::Resonance, poly::EnvAmount, poly::EnvPolarity, poly::LfoFilter, poly::KeyTrack }, colours::vcf },
-          { "AMP", { poly::VcaMode, poly::Volume }, colours::vca },
-          { "ENVELOPE", { poly::Attack, poly::Decay, poly::Sustain, poly::Release }, colours::env } },
-        { { "CHORUS & CHARACTER", { poly::Chorus, poly::Age, poly::Warmth, poly::Wow }, colours::chorus },
-          { "PLAYING", { poly::VoiceMode, poly::Detune, poly::Glide, poly::Velocity, poly::BendRange }, colours::play },
-          { "MOD WHEEL", { poly::WheelMode, poly::ModDepth }, colours::wheel } },
+        { { "LFO", { poly::LfoRate, poly::LfoDelay, poly::LfoShape, poly::LfoSync }, colours::lilac },
+          { "DCO", { poly::Range, poly::DcoLfo, poly::Pwm, poly::PwmMode, poly::SawLevel, poly::PulseLevel, poly::SubLevel,
+                     poly::NoiseLevel }, colours::accent } },
+        { { "HPF", { poly::Hpf }, colours::amber },
+          { "VCF", { poly::Cutoff, poly::Resonance, poly::EnvAmount, poly::EnvPolarity, poly::VcfLfo, poly::KeyTrack }, colours::amber },
+          { "ENV & VCA", { poly::Attack, poly::Decay, poly::Sustain, poly::Release, poly::VcaMode }, colours::amber } },
+        { { "CHORUS", { poly::ChorusMode, poly::ChorusDepth }, colours::teal },
+          { "TAPE", { poly::Wow, poly::Saturate, poly::Tone, poly::Hiss, poly::Crush }, colours::teal },
+          { "SPACE", { poly::SpaceMix, poly::SpaceSize }, colours::teal } },
+        { { "VOICES", { poly::Voices, poly::VoiceMode, poly::Detune, poly::Glide }, colours::lilac },
+          { "PLAYING", { poly::Velocity, poly::Analog, poly::WheelMode, poly::WheelDepth, poly::BendRange }, colours::lilac },
+          { "OUTPUT", { poly::Volume }, colours::accent } },
     };
     for( auto& row : rows )
         for( auto& sec : row )
-            for( int pi : sec.params )
-                if( auto& k = controls[(size_t)pi]->knob ) k->getProperties().set( "col", (juce::int64)sec.colour.getARGB() );
+            for( int p : sec.params )
+                if( auto& k = controls[(size_t)p]->knob ) k->getProperties().set( "colour", (juce::int64)sec.colour.getARGB() );
 
     // Wheels next to the keys.
     for( auto* w : { &bendWheel, &modWheel } )
@@ -285,8 +284,8 @@ PolyEditor::PolyEditor( PolyProcessor& p )
     programBox.setSelectedId( proc.getCurrentProgram() + 1, juce::dontSendNotification );
 
     setResizable( true, true );
-    setResizeLimits( 640, 440, 1800, 1200 );
-    setSize( 1024, 700 );
+    setResizeLimits( 700, 520, 1800, 1300 );
+    setSize( 1024, 740 );
     startTimerHz( 15 );
 }
 
@@ -369,13 +368,13 @@ void PolyEditor::paint( juce::Graphics& g )
 {
     g.fillAll( colours::bg );
 
-    // metal end caps
+    // wooden end cheeks
     auto drawWood = [&]( juce::Rectangle<int> r ) {
         g.setGradientFill( juce::ColourGradient( colours::wood.brighter( 0.25f ), (float)r.getX(), 0.f, colours::wood.darker( 0.5f ),
                                                  (float)r.getRight(), 0.f, false ) );
         g.fillRect( r );
-        g.setColour( juce::Colours::black.withAlpha( 0.18f ) );
-        for( int y = r.getY() + 7; y < r.getBottom(); y += 13 ) g.drawHorizontalLine( y, (float)r.getX(), (float)r.getRight() );
+        g.setColour( juce::Colours::white.withAlpha( 0.05f ) );
+        for( int y = r.getY() + 3; y < r.getBottom(); y += 3 ) g.drawHorizontalLine( y, (float)r.getX(), (float)r.getRight() );
     };
     drawWood( getLocalBounds().removeFromLeft( 12 ) );
     drawWood( getLocalBounds().removeFromRight( 12 ) );
@@ -396,13 +395,11 @@ void PolyEditor::paint( juce::Graphics& g )
             g.fillRoundedRectangle( b, 6.f );
             g.setColour( colours::line );
             g.drawRoundedRectangle( b.reduced( 0.5f ), 6.f, 1.f );
-            // colour stripe with the section name
-            auto stripe = s.bounds.withHeight( 16 ).toFloat().reduced( 1.f, 1.f );
-            g.setColour( s.colour.withAlpha( 0.9f ) );
-            g.fillRoundedRectangle( stripe.withHeight( 3.f ), 1.5f );
-            g.setColour( s.colour );
+            g.setColour( s.colour.withAlpha( 0.8f ) );
+            g.fillRect( b.reduced( 6.f, 0.f ).withHeight( 2.f ).translated( 0.f, 1.f ) );
+            g.setColour( s.colour.withAlpha( 0.95f ) );
             g.setFont( juce::FontOptions( 10.5f, juce::Font::bold ) );
-            g.drawText( s.title, s.bounds.withHeight( 15 ).translated( 0, 3 ), juce::Justification::centred );
+            g.drawText( s.title, s.bounds.withHeight( 15 ).translated( 0, 2 ), juce::Justification::centred );
         }
 
     if( learning )
@@ -439,7 +436,7 @@ void PolyEditor::resized()
     }
 
     // keys with the two wheels on the left
-    auto keys   = area.removeFromBottom( juce::jmax( 80, area.getHeight() / 5 ) );
+    auto keys   = area.removeFromBottom( juce::jmax( 80, area.getHeight() / 6 ) );
     auto wheels = keys.removeFromLeft( 92 ).reduced( 10, 6 );
     auto wl     = wheels.removeFromBottom( 14 );
     bendLabel.setBounds( wl.removeFromLeft( wheels.getWidth() / 2 ) );

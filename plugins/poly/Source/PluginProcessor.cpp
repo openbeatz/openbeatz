@@ -16,8 +16,8 @@ PolyProcessor::PolyProcessor()
 // Default map: CC 70..81 = the 12 knobs you reach for most (same CC block as the e-piano and FM).
 int PolyProcessor::defaultCC( int i )
 {
-    static const int order[] = { poly::Cutoff, poly::Resonance, poly::EnvAmount, poly::LfoRate, poly::Attack, poly::Decay,
-                                 poly::Sustain, poly::Release, poly::Chorus, poly::Warmth, poly::Wow, poly::Volume };
+    static const int order[] = { poly::Cutoff, poly::Resonance, poly::EnvAmount, poly::VcfLfo, poly::Attack, poly::Decay,
+                                 poly::Sustain, poly::Release, poly::Wow, poly::Saturate, poly::SpaceMix, poly::Volume };
     for( int k = 0; k < 12; ++k )
         if( order[k] == i ) return 70 + k;
     return -1;
@@ -190,7 +190,7 @@ void PolyProcessor::setCurrentProgram( int index )
     const auto& v = list[(size_t)index].values;
     for( int i = 0; i < NumParams; ++i )
     {
-        if( i == poly::BendRange ) continue; // your bend range stays as you set it
+        if( i == poly::BendRange || i == poly::Voices ) continue; // your bend range and voice count stay as you set them
         if( auto* p = params.getParameter( paramId( i ) ) ) p->setValueNotifyingHost( p->convertTo0to1( v[(size_t)i] ) );
     }
     currentProgram.store( index );

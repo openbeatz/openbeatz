@@ -1,17 +1,18 @@
-// OpenBeatz Poly: a warm 80s-style polysynth in the classic one-oscillator-per-voice layout:
-// a rock-steady oscillator (saw, pulse with PWM, sub one octave down, noise) into a smooth
-// 4-pole resonant low-pass, one envelope shared by filter and amp, one LFO with delay, a
-// high-pass after the voices and the famous stereo bucket-brigade chorus (I, II, I+II).
-// Extras for lofi, neo soul and jazz: Age (each voice slightly different and drifting, like an
-// old analog synth), Warmth (soft tape-style saturation and a gentle top roll-off), Wow (tape
-// pitch wobble), velocity, glide, unison and mod wheel modes.
+// OpenBeatz Poly: a warm analog-style polysynth in the classic 80s one-oscillator layout.
+// Each voice: one oscillator (saw + pulse with PWM + sub one octave down + noise), a 4-pole
+// OTA-style low-pass filter, one envelope for filter and loudness (or gate). After the voices:
+// a high-pass/bass-boost switch, the bucket-brigade style stereo chorus (I, II, I+II) that makes
+// this kind of synth sound the way it does, then a lofi tape stage (wow, warmth, tone, hiss,
+// crush) and a small reverb ("Space").
 //
-// Written from scratch for OpenBeatz. The filter is a zero-delay-feedback 4-pole (the method in
-// Vadim Zavalishin's free book "The Art of VA Filter Design") with saturating stages, like the
-// OTA filter chips of the era. Oscillators use polyBLEP anti-aliasing and the voices run at 2x
-// the sample rate. The chorus timings follow published measurements of the classic units.
+// Warmth comes from small differences: every voice is slightly different (tuning, filter,
+// envelope, pulse width) and drifts a little, scaled by the Analog fader.
 //
-// Plain C++17, no JUCE, real-time safe (no allocation or locks in render()).
+// Written from scratch for OpenBeatz. Filter: zero-delay-feedback 4-pole cascade (the method in
+// Vadim Zavalishin's free book "The Art of VA Filter Design") with soft saturation in each stage.
+// Oscillators use polyBLEP anti-aliasing. Voices run at 2x the sample rate.
+//
+// Plain C++17, no JUCE. render() is real-time safe: buffers are made in prepare().
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #pragma once
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
 namespace openbeat::poly
 {
@@ -55,9 +57,10 @@ namespace detail
             s ^= s << 13; s ^= s >> 17; s ^= s << 5;
             return (float)( (int32_t)s ) * ( 1.0f / 2147483648.0f );
         }
+        float uni() { return 0.5f + 0.5f * next(); } // 0..1
     };
 
-    // Analog-style contour: exponential segments, attack aims past 1 like a capacitor charging.
+    // Analog-style envelope: exponential segments, the attack aims past 1 like a capacitor charging.
     struct Env
     {
         enum Stage { Idle, Attack, Decay, Release };
@@ -92,10 +95,10 @@ namespace detail
         }
     };
 
-    // 4-pole resonant low-pass, zero-delay feedback. The input and each stage saturate softly,
-    // like the transconductance (OTA) filter chips in 80s polys: smooth, round, never harsh.
-    // k = 0..~4.3 (4 = self-oscillation).
-    struct OtaFilter
+    // 4-pole low-pass made of four one-pole stages with feedback, zero-delay solved, with gentle
+    // OTA-like saturation in every stage. Softer and rounder than a transistor ladder; the bass
+    // thins out a little as the resonance goes up, as on the real thing. k = 0..~4.3.
+    struct Cascade
     {
         double s[4] = { 0, 0, 0, 0 };
         void   reset() { s[0] = s[1] = s[2] = s[3] = 0; }
@@ -106,13 +109,13 @@ namespace detail
             const double S  = G * G * G * s[0] * ig + G * G * s[1] * ig + G * s[2] * ig + s[3] * ig;
             const double G4 = G * G * G * G;
             const double y4 = ( G4 * x + S ) / ( 1.0 + k * G4 );
-            double u = sat( x - k * y4 );
+            double u = sat( 0.8 * ( x - k * y4 ) ) * 1.25;
             for( int i = 0; i < 4; ++i )
             {
                 const double v = ( u - s[i] ) * G;
                 const double y = v + s[i];
                 s[i] = y + v;
-                u    = i < 3 ? y - 0.04 * y * y * y / ( 1.0 + 0.04 * y * y ) : y; // gentle stage saturation
+                u    = i < 3 ? sat( y * 0.9 ) * 1.111 : y;
             }
             return u;
         }
@@ -130,9 +133,9 @@ namespace detail
             double sum = 0;
             for( int i = 0; i < N; ++i )
             {
-                const double m    = i - ( N - 1 ) / 2.0;
+                const double m = i - ( N - 1 ) / 2.0;
                 const double sinc = m == 0 ? 0.5 : std::sin( kPi * 0.5 * m ) / ( kPi * m );
-                const double w    = 0.42 - 0.5 * std::cos( 2 * kPi * i / ( N - 1 ) ) + 0.08 * std::cos( 4 * kPi * i / ( N - 1 ) );
+                const double w = 0.42 - 0.5 * std::cos( 2 * kPi * i / ( N - 1 ) ) + 0.08 * std::cos( 4 * kPi * i / ( N - 1 ) );
                 taps[i] = sinc * w;
                 sum += taps[i];
             }
@@ -153,89 +156,274 @@ namespace detail
         void reset() { std::fill( std::begin( buf ), std::end( buf ), 0.0 ); }
     };
 
-    // Plain 2-pole low-pass (RBJ cookbook).
-    struct LowPass2
+    // State-variable filter (zero-delay), used for the HPF switch and the tape tone.
+    struct Svf
     {
-        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        double ic1 = 0, ic2 = 0, a1 = 0, a2 = 0, a3 = 0, k = 1.4;
         void set( double hz, double q, double rate )
         {
-            const double w = 2 * kPi * clamp( hz, 20.0, rate * 0.45 ) / rate, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
-            const double a0 = 1 + al;
-            b0 = b2 = ( 1 - c ) / 2 / a0;
-            b1 = ( 1 - c ) / a0;
-            a1 = -2 * c / a0;
-            a2 = ( 1 - al ) / a0;
+            const double g = std::tan( kPi * clamp( hz, 10.0, rate * 0.45 ) / rate );
+            k  = 1.0 / q;
+            a1 = 1.0 / ( 1.0 + g * ( g + k ) );
+            a2 = g * a1;
+            a3 = g * a2;
         }
-        double tick( double x )
+        // returns low-pass; high-pass via hp()
+        double lp = 0, bp = 0, hpv = 0;
+        void tick( double v0 )
         {
-            const double y = b0 * x + z1;
-            z1 = b1 * x - a1 * y + z2;
-            z2 = b2 * x - a2 * y;
-            return y;
+            const double v3 = v0 - ic2;
+            const double v1 = a1 * ic1 + a2 * v3;
+            const double v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2 * v1 - ic1;
+            ic2 = 2 * v2 - ic2;
+            lp  = v2;
+            bp  = v1;
+            hpv = v0 - k * v1 - v2;
         }
-        void reset() { z1 = z2 = 0; }
+        void reset() { ic1 = ic2 = 0; }
     };
 
-    // The stereo bucket-brigade chorus: one delay line, read twice with opposite LFO phases,
-    // dark like the real chips, with a touch of their hiss. Mode I slow and wide, II faster and
-    // deeper-sounding, I+II a fast shimmer.
+    // Delay line with cubic (Hermite) reading, for the chorus, wow and reverb.
+    struct DelayLine
+    {
+        std::vector<float> buf;
+        int mask = 0, w = 0;
+        void prepare( int minSize )
+        {
+            int n = 1;
+            while( n < minSize ) n <<= 1;
+            buf.assign( (size_t)n, 0.f );
+            mask = n - 1;
+            w    = 0;
+        }
+        void clear() { std::fill( buf.begin(), buf.end(), 0.f ); }
+        void push( double x ) { buf[(size_t)w] = (float)x; w = ( w + 1 ) & mask; }
+        double at( int d ) const { return buf[(size_t)( ( w - 1 - d ) & mask )]; }
+        double read( double d ) const // d in samples, >= 1
+        {
+            const int    i = (int)d;
+            const double f = d - i;
+            const double y0 = at( i - 1 ), y1 = at( i ), y2 = at( i + 1 ), y3 = at( i + 2 );
+            const double c1 = 0.5 * ( y2 - y0 );
+            const double c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+            const double c3 = 0.5 * ( y3 - y0 ) + 1.5 * ( y1 - y2 );
+            return ( ( c3 * f + c2 ) * f + c1 ) * f + y1;
+        }
+    };
+
+    // Bucket-brigade style stereo chorus: one delay, swept by a triangle in opposite directions
+    // for left and right, dulled and slightly gritty like the analog chips, mixed with the dry.
     struct Chorus
     {
-        static constexpr int Size = 8192;
-        float    buf[Size]{};
-        int      pos = 0;
-        double   rate = 48000, phase = 0, wet = 0;
-        LowPass2 inLp, outL, outR;
-        Rng      rng{ 0x51ed270bu };
+        DelayLine line;
+        Svf       pre, postL, postR;
+        double    phase = 0, rate = 0, centre = 0, half = 0, wet = 0;
+        double    tRate = 0.5, tCentre = 0, tHalf = 0, tWet = 0;
+        double    sr = 48000;
+        Rng       rng{ 0x51ed27u };
 
-        void prepare( double r )
+        void prepare( double rate_ )
         {
-            rate = r;
-            inLp.set( 9000, 0.6, r );
-            outL.set( 8000, 0.7, r );
-            outR.set( 8000, 0.7, r );
-            reset();
+            sr = rate_;
+            line.prepare( (int)( 0.03 * sr ) + 8 );
+            pre.set( 9000, 0.7, sr );
+            postL.set( 8500, 0.7, sr );
+            postR.set( 8500, 0.7, sr );
+            centre = tCentre = 0.0035 * sr;
+        }
+        void reset() { line.clear(); pre.reset(); postL.reset(); postR.reset(); }
+        void setMode( int mode, double depth )
+        {
+            // rate, shortest and longest delay (ms)
+            static const double m[4][3] = { { 0.5, 1.66, 5.35 }, { 0.513, 1.66, 5.35 }, { 0.863, 1.66, 5.35 }, { 9.75, 3.25, 3.75 } };
+            const auto&  c  = m[clamp( mode, 0, 3 )];
+            const double lo = c[1] * 0.001 * sr, hi = c[2] * 0.001 * sr;
+            tRate   = c[0];
+            tCentre = 0.5 * ( lo + hi );
+            tHalf   = 0.5 * ( hi - lo ) * clamp( depth, 0.0, 1.0 );
+            tWet    = mode == ChorusOff ? 0.0 : 1.0;
+        }
+        void tick( double x, double noiseAmt, double& L, double& R )
+        {
+            const double sm = 0.0005;
+            rate += ( tRate - rate ) * 0.002;
+            centre += ( tCentre - centre ) * sm;
+            half += ( tHalf - half ) * sm;
+            wet += ( tWet - wet ) * 0.0007;
+
+            pre.tick( x );
+            line.push( sat( pre.lp * 0.9 ) * 1.111 + rng.next() * noiseAmt );
+            if( wet < 1e-4 ) { L = R = x; return; }
+
+            phase += rate / sr;
+            if( phase >= 1.0 ) phase -= 1.0;
+            const double tri = 1.0 - 4.0 * std::fabs( phase - 0.5 ); // -1..1
+            postL.tick( line.read( centre + half * tri ) );
+            postR.tick( line.read( centre - half * tri ) );
+            const double g = 1.0 / ( 1.0 + 0.55 * wet );
+            L = ( x + wet * postL.lp ) * g;
+            R = ( x + wet * postR.lp ) * g;
+        }
+    };
+
+    // Lofi tape: wow and flutter, warm saturation, tone, hiss with a little vinyl crackle, and
+    // a sample-rate / bit crusher. Each part is off at zero.
+    struct Tape
+    {
+        DelayLine dl[2];
+        Svf       tone[2];
+        double    sr = 48000, wowPh = 0, flutPh = 0, walk = 0, walkTarget = 0, depth = 0, tDepth = 0;
+        double    hold[2]{}, holdCount = 0, hissLp = 0, hissHp = 0, crackle = 0, toneHz = 20000;
+        int       walkCount = 0;
+        Rng       rng{ 0x7a9e11u };
+
+        void prepare( double rate_ )
+        {
+            sr = rate_;
+            for( auto& d : dl ) d.prepare( (int)( 0.02 * sr ) + 8 );
+            for( auto& t : tone ) t.set( 20000, 0.6, sr );
         }
         void reset()
         {
-            std::fill( std::begin( buf ), std::end( buf ), 0.f );
-            inLp.reset(); outL.reset(); outR.reset();
+            for( auto& d : dl ) d.clear();
+            for( auto& t : tone ) t.reset();
+            hold[0] = hold[1] = 0;
         }
-        double read( double delaySamples ) const
+
+        // wow, warmth, tone, hiss, crush: the faders (0..1). activity: 0..1, how much is playing.
+        void process( double& L, double& R, double wow, double warmth, double toneN, double hiss, double crush, double activity )
         {
-            double rp = pos - delaySamples;
-            while( rp < 0 ) rp += Size;
-            const int    i = (int)rp;
-            const double f = rp - i;
-            const double y0 = buf[( i - 1 + Size ) % Size], y1 = buf[i % Size], y2 = buf[( i + 1 ) % Size],
-                         y3 = buf[( i + 2 ) % Size];
-            // 4-point Hermite
-            const double c1 = 0.5 * ( y2 - y0 ), c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3, c3 = 0.5 * ( y3 - y0 ) + 1.5 * ( y1 - y2 );
-            return ( ( c3 * f + c2 ) * f + c1 ) * f + y1;
+            // wow and flutter: a slowly moving delay (pitch wobble)
+            tDepth = 0.0026 * sr * std::pow( wow, 1.5 );
+            depth += ( tDepth - depth ) * 0.0002;
+            if( depth > 0.5 || tDepth > 0 )
+            {
+                wowPh += 0.55 / sr;
+                if( wowPh >= 1 ) wowPh -= 1;
+                flutPh += 6.3 / sr;
+                if( flutPh >= 1 ) flutPh -= 1;
+                if( ++walkCount >= 2400 ) { walkCount = 0; walkTarget = rng.next(); }
+                walk += ( walkTarget - walk ) * 0.00006;
+                const double mod = 0.65 * std::sin( 2 * kPi * wowPh ) + 0.35 * walk + 0.08 * std::sin( 2 * kPi * flutPh );
+                const double d   = 2.0 + depth * ( 1.15 + mod );
+                dl[0].push( L );
+                dl[1].push( R );
+                L = dl[0].read( d );
+                R = dl[1].read( d );
+            }
+
+            // warmth: soft, slightly uneven saturation (adds low even harmonics), level kept similar
+            if( warmth > 0.001 )
+            {
+                const double g = 1.0 + 5.0 * warmth * warmth, bias = 0.12 * warmth, comp = 1.0 / ( 0.75 + 0.25 * g );
+                const double off = sat( bias );
+                L = ( sat( g * L + bias ) - off ) * comp;
+                R = ( sat( g * R + bias ) - off ) * comp;
+            }
+
+            // crush: hold samples (lower sample rate) and fewer bits
+            if( crush > 0.001 )
+            {
+                const double len = std::exp2( crush * 2.6 );
+                holdCount += 1.0;
+                if( holdCount >= len )
+                {
+                    holdCount -= len;
+                    const double steps = std::exp2( 15.0 - crush * 10.0 );
+                    hold[0] = std::round( L * steps ) / steps;
+                    hold[1] = std::round( R * steps ) / steps;
+                }
+                L = hold[0];
+                R = hold[1];
+            }
+
+            // tone: darkens the top end
+            const double want = toneN > 0.99 ? 20000.0 : 1200.0 * std::exp2( toneN * 4.1 );
+            if( std::fabs( want - toneHz ) > 1.0 )
+            {
+                toneHz += ( want - toneHz ) * 0.02;
+                for( auto& t : tone ) t.set( toneHz, 0.6, sr );
+            }
+            if( toneHz < 19000.0 )
+            {
+                tone[0].tick( L ); tone[1].tick( R );
+                L = tone[0].lp; R = tone[1].lp;
+            }
+
+            // hiss and crackle, only while something is playing (fades out after)
+            if( hiss > 0.001 && activity > 1e-4 )
+            {
+                const double n = rng.next();
+                hissLp += ( n - hissLp ) * 0.35;
+                hissHp += ( hissLp - hissHp ) * 0.01;
+                double h = ( hissLp - hissHp ) * 0.03 * hiss * hiss;
+                if( rng.uni() < hiss * 4.0 / sr ) crackle = rng.next() * 0.12 * hiss;
+                h += crackle;
+                crackle *= 0.6;
+                h *= activity;
+                L += h;
+                R += h * 0.9 + rng.next() * 0.002 * hiss * hiss * activity;
+            }
         }
-        // Writes into newest slot and reads the two taps. hiss = noise level of the wet path.
-        void tick( double x, int mode, double hiss, double& L, double& R )
+    };
+
+    // Small stereo reverb: 8 delay lines mixed through a Householder matrix, damped.
+    struct Space
+    {
+        static constexpr int N = 8;
+        DelayLine lines[N], preL, preR;
+        double    len[N]{}, gain[N]{}, lp[N]{}, damp = 0.3, sr = 48000, lastT = -1;
+
+        void prepare( double rate_ )
         {
-            double hz = 0.513, lo = 1.66, hi = 5.35; // ms
-            if( mode == ChorusII ) hz = 0.863;
-            else if( mode == ChorusBoth ) { hz = 9.75; lo = 3.3; hi = 3.7; }
-            wet += ( ( mode == ChorusOff ? 0.0 : 1.0 ) - wet ) * 0.0005; // fade in or out, no click
-
-            buf[pos] = (float)inLp.tick( x );
-            phase += hz / rate;
-            if( phase >= 1.0 ) phase -= 1.0;
-            const double tri = 1.0 - 4.0 * std::fabs( phase - 0.5 ); // -1..1
-            const double mid = 0.5 * ( lo + hi ), dep = 0.5 * ( hi - lo );
-            const double ms  = rate / 1000.0;
-            double wl = read( ( mid + dep * tri ) * ms ), wr = read( ( mid - dep * tri ) * ms );
-            pos = ( pos + 1 ) % Size;
-
-            // the chips squash big peaks a little and hiss quietly
-            wl = outL.tick( sat( wl * 1.15 ) / 1.15 + hiss * rng.next() );
-            wr = outR.tick( sat( wr * 1.15 ) / 1.15 + hiss * rng.next() );
-            const double dryG = 1.0 - 0.3 * wet; // keep the level about the same with chorus on or off
-            L = x * dryG + wl * 0.85 * wet;
-            R = x * dryG + wr * 0.85 * wet;
+            sr = rate_;
+            static const double ms[N] = { 31.7, 37.1, 41.3, 47.9, 53.3, 59.9, 67.1, 73.7 };
+            for( int i = 0; i < N; ++i )
+            {
+                len[i] = ms[i] * 0.001 * sr;
+                lines[i].prepare( (int)len[i] + 8 );
+            }
+            preL.prepare( (int)( 0.05 * sr ) );
+            preR.prepare( (int)( 0.05 * sr ) );
+            lastT = -1;
+        }
+        void reset()
+        {
+            for( auto& l : lines ) l.clear();
+            preL.clear(); preR.clear();
+            std::fill( std::begin( lp ), std::end( lp ), 0.0 );
+        }
+        void set( double t60 )
+        {
+            if( std::fabs( t60 - lastT ) < 1e-3 ) return;
+            lastT = t60;
+            for( int i = 0; i < N; ++i ) gain[i] = std::pow( 10.0, -3.0 * len[i] / ( t60 * sr ) );
+            damp = clamp( 0.55 - 0.05 * t60, 0.15, 0.5 ); // longer rooms a bit darker
+        }
+        void tick( double inL, double inR, double& outL, double& outR )
+        {
+            preL.push( inL );
+            preR.push( inR );
+            const double a = preL.at( (int)( 0.012 * sr ) ), b = preR.at( (int)( 0.017 * sr ) );
+            double y[N], sum = 0;
+            for( int i = 0; i < N; ++i )
+            {
+                double v = lines[i].at( (int)len[i] );
+                lp[i] += ( v - lp[i] ) * ( 1.0 - damp );
+                y[i] = lp[i] * gain[i];
+                sum += y[i];
+            }
+            sum *= 2.0 / N;
+            outL = outR = 0;
+            for( int i = 0; i < N; ++i )
+            {
+                const double in = ( i & 1 ) ? b : a;
+                lines[i].push( y[i] - sum + in * 0.35 );
+                if( i & 1 ) outR += y[i]; else outL += y[i];
+            }
+            outL *= 0.5;
+            outR *= 0.5;
         }
     };
 } // namespace detail
@@ -246,16 +434,12 @@ public:
     Engine()
     {
         values = defaultValues();
-        // Each voice gets its own small differences, the way no two analog voice cards matched.
-        detail::Rng r( 0x2545f491u );
+        detail::Rng r( 0x2468aceu ); // fixed, so every voice keeps its own character
         for( auto& v : voices )
         {
-            v.pitchOff = r.next();
-            v.cutOff   = r.next();
-            v.envScale = r.next();
-            v.ampOff   = r.next();
-            v.phase    = 0.5 + 0.5 * r.next();
-            v.rng      = detail::Rng( (uint32_t)( 1 + 7919 * ( &v - voices ) ) );
+            v.tuneOff = r.next(); v.cutOff = r.next(); v.envOff = r.next(); v.pwOff = r.next();
+            v.rng = detail::Rng( (uint32_t)( r.uni() * 4e9 ) + 1u );
+            v.subPhase = r.uni();
         }
     }
 
@@ -264,24 +448,22 @@ public:
         sr  = sampleRate > 0 ? sampleRate : 48000.0;
         osr = sr * 2.0;
         chorus.prepare( sr );
+        tape.prepare( sr );
+        space.prepare( sr );
         reset();
     }
 
     void reset()
     {
-        for( auto& v : voices )
-        {
-            v.env = v.gate = detail::Env{};
-            v.filt.reset();
-            v.keyDown = v.sustained = false;
-            v.note = -1;
-        }
+        for( auto& v : voices ) { v.env = detail::Env{}; v.vcf.reset(); v.gate = false; v.held = false; v.note = -1; v.gateLvl = 0; }
         dec.reset();
+        hpf.reset();
         chorus.reset();
-        held.n = 0;
-        sustainPedal = false;
-        dcX = dcY = hpZ = shelfZ = 0;
-        warmLp.reset();
+        tape.reset();
+        space.reset();
+        keys.n = 0;
+        dcX[0] = dcX[1] = dcY[0] = dcY[1] = 0;
+        activity = 0;
         firstSmooth = true;
     }
 
@@ -293,66 +475,55 @@ public:
     void noteOn( int note, int velocity )
     {
         if( velocity <= 0 ) { noteOff( note ); return; }
-        if( !anyKeyDown() ) lfoDelayLevel = 0; // the LFO delay starts again from silence
         const int mode = v_i( VoiceMode );
-        const double vel = velocity / 127.0;
-        if( mode == ModePoly )
-        {
-            Voice& v = pickVoice( note );
-            v.uniOff = 0;
-            startVoice( v, note, vel, lastNote );
-        }
+        if( mode != lastMode ) { releaseAll(); lastMode = mode; }
+        if( mode == ModePoly ) polyOn( note, velocity / 127.0 );
         else
         {
-            held.remove( note );
-            held.add( note, velocity );
-            playMono( note, vel );
+            keys.remove( note );
+            keys.add( note, velocity );
+            monoUpdate( true );
         }
-        lastNote = note;
     }
-
     void noteOff( int note )
     {
-        const int mode = v_i( VoiceMode );
-        if( mode == ModePoly )
+        if( v_i( VoiceMode ) == ModePoly )
         {
             for( auto& v : voices )
-                if( v.keyDown && v.note == note )
+                if( v.note == note && v.held )
                 {
-                    v.keyDown = false;
-                    if( sustainPedal ) v.sustained = true;
-                    else releaseVoice( v );
+                    v.held = false;
+                    if( !sustainPedal ) release( v );
                 }
-            return;
         }
-        if( sustainPedal ) { held.markUp( note ); return; }
-        held.remove( note );
-        if( held.n > 0 ) { const int top = held.n - 1; if( held.note[top] != monoNote ) playMono( held.note[top], held.vel[top] / 127.0 ); }
         else
-            for( auto& v : voices ) if( v.keyDown ) { v.keyDown = false; releaseVoice( v ); }
+        {
+            if( sustainPedal ) { keys.markUp( note ); return; }
+            keys.remove( note );
+            monoUpdate( false );
+        }
     }
-
     void setSustain( bool down )
     {
         sustainPedal = down;
         if( down ) return;
-        for( auto& v : voices )
-            if( v.sustained ) { v.sustained = false; releaseVoice( v ); }
-        if( v_i( VoiceMode ) != ModePoly )
+        if( v_i( VoiceMode ) == ModePoly )
         {
-            held.removeUp();
-            if( held.n == 0 )
-                for( auto& v : voices ) if( v.keyDown ) { v.keyDown = false; releaseVoice( v ); }
+            for( auto& v : voices )
+                if( v.gate && !v.held ) release( v );
+        }
+        else
+        {
+            keys.removeUp();
+            monoUpdate( false );
         }
     }
-
     void allNotesOff()
     {
-        held.n = 0;
+        keys.n = 0;
         sustainPedal = false;
-        for( auto& v : voices ) { v.keyDown = v.sustained = false; releaseVoice( v ); }
+        releaseAll();
     }
-
     void setPitchBend( int value14 ) { bend = detail::clamp( ( value14 - 8192 ) / 8192.0, -1.0, 1.0 ); }
     void setModWheel( int v ) { wheel = detail::clamp( v / 127.0, 0.0, 1.0 ); }
     void setAftertouch( int v ) { touch = detail::clamp( v / 127.0, 0.0, 1.0 ); }
@@ -363,15 +534,10 @@ public:
         hostPpq     = ppq;
     }
 
-    bool isSounding() const
-    {
-        for( auto& v : voices ) if( v.active() ) return true;
-        return false;
-    }
     int activeVoices() const
     {
         int n = 0;
-        for( auto& v : voices ) n += v.active() ? 1 : 0;
+        for( const auto& v : voices ) n += v.active() ? 1 : 0;
         return n;
     }
 
@@ -380,47 +546,71 @@ public:
         prepareBlock();
         for( int i = 0; i < n; ++i )
         {
-            dec.push( tick2x() );
-            dec.push( tick2x() );
-            double y = dec.out();
+            dec.push( tickVoices() );
+            dec.push( tickVoices() );
+            double x = dec.out();
 
-            // high-pass section (0 = bass boost, 1 = flat, 2 and 3 = thinner), always DC-free
-            const double hp = y - dcX + 0.9995 * dcY;
-            dcX = y; dcY = hp; y = hp;
-            if( hpfPos == 0 ) { shelfZ += ( y - shelfZ ) * shelfCoef; y += 0.7 * shelfZ; }
-            else if( hpfPos >= 2 ) { hpZ += ( y - hpZ ) * hpCoef; y -= hpZ; }
+            // HPF switch: bass boost, flat, or two high-pass settings
+            if( hpfMode != 1 )
+            {
+                hpf.tick( x );
+                x = hpfMode == 0 ? x + 0.55 * hpf.lp : hpf.hpv;
+            }
 
-            // Warmth: soft tape-style saturation and a gentle top roll-off
-            curWarm += ( warmDrive - curWarm ) * 0.002;
-            y = detail::sat( y * curWarm ) / std::sqrt( curWarm );
-            y = warmLp.tick( y );
+            // how much is playing (for the hiss): follows the signal, lets go over ~2 s
+            activity = std::max( std::fabs( x ) * 40.0 > 1.0 ? 1.0 : std::fabs( x ) * 40.0, activity * actDecay );
 
             double l, r;
-            chorus.tick( y, chorusMode, hiss, l, r );
-            l *= outGain; r *= outGain;
-            L[i] = (float)ceiling( l );
-            if( R ) R[i] = (float)ceiling( r );
+            chorus.tick( x, 0.0004 * activity, l, r );
+
+            if( spaceMix > 0.001 )
+            {
+                double wl, wr;
+                space.tick( l, r, wl, wr );
+                const double dry = 1.0 - 0.35 * spaceMix;
+                l = l * dry + wl * spaceMix * 0.9;
+                r = r * dry + wr * spaceMix * 0.9;
+            }
+
+            tape.process( l, r, wow, warmth, toneN, hissN, crushN, activity );
+
+            double out[2] = { l * outGain, r * outGain };
+            for( int c = 0; c < 2; ++c )
+            {
+                const double hp = out[c] - dcX[c] + 0.9995 * dcY[c];
+                dcX[c] = out[c];
+                dcY[c] = hp;
+                double y = hp;
+                const double a = std::fabs( y );
+                if( a > 0.7 ) y = ( y > 0 ? 1 : -1 ) * ( 0.7 + 0.3 * detail::sat( ( a - 0.7 ) / 0.3 ) );
+                out[c] = y;
+            }
+            if( R )
+            {
+                L[i] = (float)out[0];
+                R[i] = (float)out[1];
+            }
+            else
+                L[i] = (float)( 0.5 * ( out[0] + out[1] ) );
         }
     }
 
 private:
     struct Voice
     {
-        int         note = -1;
-        bool        keyDown = false, sustained = false;
-        double      vel = 1, pitch = 60, targetPitch = 60, glideCoef = 1;
-        double      phase = 0, uniOff = 0;
-        bool        subUp = true;
-        detail::Env env, gate;
-        detail::OtaFilter filt;
-        double      pitchOff = 0, cutOff = 0, envScale = 0, ampOff = 0; // fixed per-voice character
-        double      drift = 0, driftTarget = 0;
-        detail::Rng rng;
-        uint64_t    startedAt = 0, releasedAt = 0;
-        bool        active() const { return env.stage != detail::Env::Idle || gate.stage != detail::Env::Idle; }
+        int    note = -1;
+        bool   gate = false, held = false;
+        uint32_t age = 0;
+        double vel = 1, pitch = 60, target = 60, uni = 0;
+        double subPhase = 0, gateLvl = 0;
+        double tuneOff = 0, cutOff = 0, envOff = 0, pwOff = 0, drift = 0, driftTarget = 0;
+        detail::Env     env;
+        detail::Cascade vcf;
+        detail::Rng     rng;
+        bool active() const { return gate || env.stage != detail::Env::Idle || gateLvl > 1e-5; }
     };
 
-    struct Held
+    struct Keys // held keys for Unison and Mono
     {
         int  note[32]{}, vel[32]{};
         bool up[32]{};
@@ -452,117 +642,157 @@ private:
 
     int   v_i( int p ) const { return (int)std::lround( values[(size_t)p] ); }
     float v_f( int p ) const { return values[(size_t)p]; }
+    int   voiceLimit() const { return kVoiceCounts[detail::clamp( v_i( Voices ), 0, 3 )]; }
 
-    bool anyKeyDown() const
+    bool anyGate() const
     {
-        for( auto& v : voices ) if( v.keyDown || v.sustained ) return true;
-        return held.n > 0;
-    }
-
-    static double ceiling( double y )
-    {
-        const double a = std::fabs( y );
-        if( a > 0.7 ) y = ( y > 0 ? 1 : -1 ) * ( 0.7 + 0.3 * detail::sat( ( a - 0.7 ) / 0.3 ) );
-        return y;
-    }
-
-    // Poly: same key again uses its own voice; otherwise the voice that has been quiet longest,
-    // then the one released longest ago, and only then steals the oldest held note.
-    Voice& pickVoice( int note )
-    {
-        for( auto& v : voices ) if( v.note == note && v.active() ) return v;
-        Voice* best = nullptr;
-        for( auto& v : voices )
-            if( !v.active() && ( !best || v.releasedAt < best->releasedAt ) ) best = &v;
-        if( best ) return *best;
-        for( auto& v : voices )
-            if( !v.keyDown && !v.sustained && ( !best || v.releasedAt < best->releasedAt ) ) best = &v;
-        if( best ) return *best;
-        for( auto& v : voices )
-            if( !best || v.startedAt < best->startedAt ) best = &v;
-        return *best;
-    }
-
-    void startVoice( Voice& v, int note, double vel, double fromPitch )
-    {
-        const double gs = glideSec( v_f( Glide ) );
-        v.pitch = gs > 0 && fromPitch >= 0 ? fromPitch : (double)note;
-        v.targetPitch = note;
-        v.glideCoef   = gs > 0 ? 1.0 - std::exp( -2.3 / ( gs * osr ) ) : 1.0;
-        if( !v.active() ) v.filt.reset();
-        v.note      = note;
-        v.vel       = vel;
-        v.keyDown   = true;
-        v.sustained = false;
-        v.startedAt = ++clock;
-        v.env.trigger();
-        v.gate.trigger();
-    }
-
-    void releaseVoice( Voice& v )
-    {
-        v.env.release();
-        v.gate.release();
-        v.releasedAt = ++clock;
-    }
-
-    // Unison and Mono: the newest key plays; unison stacks six detuned voices on it.
-    void playMono( int note, double vel )
-    {
-        const int  mode = v_i( VoiceMode );
-        const int  n    = mode == ModeUnison ? kUnison : 1;
-        const bool legato = monoGate();
-        for( int i = 0; i < kNumVoices; ++i )
-        {
-            Voice& v = voices[i];
-            if( i >= n ) { if( v.keyDown ) { v.keyDown = false; releaseVoice( v ); } continue; }
-            v.uniOff = n > 1 ? ( 2.0 * i / ( n - 1 ) - 1.0 ) : 0.0;
-            // glide from the note before; slurred notes keep the voice going, so it slides smoothly
-            const double from = legato && v.active() ? v.pitch : (double)monoNote;
-            startVoice( v, note, vel, monoNote >= 0 ? from : -1.0 );
-        }
-        monoNote = note;
-    }
-    bool monoGate() const
-    {
-        for( auto& v : voices ) if( v.keyDown ) return true;
+        for( const auto& v : voices ) if( v.gate ) return true;
         return false;
+    }
+
+    void release( Voice& v )
+    {
+        v.gate = false;
+        v.env.release();
+    }
+    void releaseAll()
+    {
+        for( auto& v : voices ) { v.held = false; release( v ); }
+    }
+
+    void start( Voice& v, int note, double vel, double fromPitch, bool glide )
+    {
+        if( !anyGate() ) lfoDelayT = 0; // the LFO delay starts again once all keys were up
+        if( !v.active() || v.env.level < 1e-4 ) v.vcf.reset();
+        v.note   = note;
+        v.target = note;
+        v.pitch  = glide ? fromPitch : note;
+        v.vel    = vel;
+        v.gate   = true;
+        v.held   = true;
+        v.age    = ++ageCounter;
+        v.env.trigger();
+    }
+
+    void polyOn( int note, double vel )
+    {
+        const int  lim   = voiceLimit();
+        const bool glide = glideSec( v_f( Glide ) ) > 0 && lastNote >= 0;
+        const double from = lastNote >= 0 ? lastNote : note;
+        lastNote = note;
+
+        // same key again: play it on the voice that already has it
+        for( int i = 0; i < lim; ++i )
+            if( voices[(size_t)i].note == note && voices[(size_t)i].active() )
+            {
+                start( voices[(size_t)i], note, vel, voices[(size_t)i].pitch, false );
+                return;
+            }
+        // a free voice, the one that rested longest (spreads notes over all voices, like the hardware)
+        int best = -1;
+        for( int i = 0; i < lim; ++i )
+            if( !voices[(size_t)i].active() && ( best < 0 || voices[(size_t)i].age < voices[(size_t)best].age ) ) best = i;
+        // else the oldest released voice, else the oldest held one
+        if( best < 0 )
+            for( int i = 0; i < lim; ++i )
+                if( !voices[(size_t)i].gate && ( best < 0 || voices[(size_t)i].age < voices[(size_t)best].age ) ) best = i;
+        if( best < 0 )
+            for( int i = 0; i < lim; ++i )
+                if( best < 0 || voices[(size_t)i].age < voices[(size_t)best].age ) best = i;
+        start( voices[(size_t)best], note, vel, from, glide );
+    }
+
+    // Unison (stacked, detuned voices) and Mono (one voice): last key wins.
+    void monoUpdate( bool newKey )
+    {
+        const bool unison = v_i( VoiceMode ) == ModeUnison;
+        const int  count  = unison ? std::min( voiceLimit(), 8 ) : 1;
+        if( keys.n == 0 )
+        {
+            for( int i = 0; i < count; ++i ) if( voices[(size_t)i].gate ) release( voices[(size_t)i] );
+            for( auto& v : voices ) v.held = false;
+            return;
+        }
+        const int    note    = keys.note[keys.n - 1];
+        const double vel     = keys.vel[keys.n - 1] / 127.0;
+        const bool   wasGate = voices[0].gate;
+        if( wasGate && note == voices[0].note ) return;
+        const bool glide = glideSec( v_f( Glide ) ) > 0 && voices[0].note >= 0;
+        lastNote = note;
+        for( int i = 0; i < count; ++i )
+        {
+            auto& v = voices[(size_t)i];
+            v.uni = count > 1 ? ( 2.0 * i / ( count - 1 ) - 1.0 ) : 0.0;
+            if( wasGate && !( unison && newKey ) )
+            {   // legato: slide to the new note, envelope keeps going
+                v.note   = note;
+                v.target = note;
+                if( !glide ) v.pitch = note;
+            }
+            else
+                start( v, note, vel, v.note >= 0 ? v.pitch : note, glide );
+        }
     }
 
     // Per block: read the faders into the numbers the voice loop uses.
     void prepareBlock()
     {
-        const double a = attackSec( v_f( Attack ) ), d = decaySec( v_f( Decay ) ), r = decaySec( v_f( Release ) );
-        const double age = v_f( Age );
+        const double a = attackSec( v_f( Attack ) ), d = decaySec( v_f( Decay ) ), s = v_f( Sustain ), r = decaySec( v_f( Release ) );
+        const double an = v_f( Analog );
         for( auto& v : voices )
         {
-            const double sc = 1.0 + 0.14 * age * v.envScale; // envelopes a little different per voice
-            v.env.set( a * sc, d * sc, v_f( Sustain ), r * sc, osr );
-            v.gate.set( 0.0015, 0.01, 1.0, 0.006, osr );
+            const double k = 1.0 + 0.12 * an * v.envOff;
+            v.env.set( a * k, d * k, s, r * k, osr );
         }
+        const double gs = glideSec( v_f( Glide ) );
+        glideCoef = gs > 0 ? 1.0 - std::exp( -2.3 / ( gs * osr ) ) : 1.0;
 
-        static const double rangeOct[3] = { -1, 0, 1 };
-        rangeSemi = 12.0 * rangeOct[detail::clamp( v_i( Range ), 0, 2 )];
-        target.saw   = v_i( SawOn ) ? 0.75 : 0.0;
-        target.pulse = v_i( PulseOn ) ? 0.75 : 0.0;
-        target.sub   = 0.8 * v_f( SubLevel );
-        target.noise = 0.6 * v_f( NoiseLevel ) * v_f( NoiseLevel );
-        target.pw    = v_f( PulseWidth );
-        target.cutOct = v_f( Cutoff ) * 10.3;
-        target.k      = 4.25 * std::pow( v_f( Resonance ), 0.9 );
-        pwmSrc   = v_i( PwmSource );
-        envOct   = ( v_i( EnvPolarity ) == PolInverted ? -1.0 : 1.0 ) * v_f( EnvAmount ) * 8.0;
-        lfoFiltOct  = 3.0 * std::pow( v_f( LfoFilter ), 1.5 );
-        lfoPitchSt  = lfoPitchSemis( v_f( LfoPitch ) );
-        keyTrack = v_f( KeyTrack );
-        gateMode = v_i( VcaMode ) == VcaGate;
-        velAmt   = v_f( Velocity );
-        ageAmt   = age;
-        detuneSt = detuneCents( v_f( Detune ) ) / 100.0;
-        bendSemi = kBendRanges[detail::clamp( v_i( BendRange ), 0, kNumBendRanges - 1 )];
+        static const double ranges[3] = { -12, 0, 12 };
+        rangeSemi = ranges[detail::clamp( v_i( Range ), 0, 2 )];
+        analog    = an;
+        pwmMode   = v_i( PwmMode );
+        vcaGate   = v_i( VcaMode ) == VcaGate;
+        envSign   = v_i( EnvPolarity ) == PolNegative ? -1.0 : 1.0;
+        keyTrack  = v_f( KeyTrack );
+        velAmt    = v_f( Velocity );
+        bendSemi  = kBendRanges[detail::clamp( v_i( BendRange ), 0, kNumBendRanges - 1 )];
         wheelMode = v_i( WheelMode );
         lfoShape  = v_i( LfoShape );
-        unisonGain = v_i( VoiceMode ) == ModeUnison ? 0.5 : 1.0;
+        uniCents  = v_i( VoiceMode ) == ModeUnison ? detuneCents( v_f( Detune ) ) : 0.0;
+        uniGain   = v_i( VoiceMode ) == ModeUnison ? 2.0 / std::sqrt( (double)std::min( voiceLimit(), 8 ) ) : 1.0;
+        dcoLfo    = 0.9 * std::pow( v_f( DcoLfo ), 1.6 ); // up to ~ +/-0.9 semitone
+        vcfLfo    = 3.0 * v_f( VcfLfo );                  // up to +/-3 octaves
+        envOct    = 8.0 * v_f( EnvAmount );
+
+        target.lvl[0] = 0.6 * v_f( SawLevel );
+        target.lvl[1] = 0.6 * v_f( PulseLevel );
+        target.lvl[2] = 0.6 * v_f( SubLevel );
+        target.lvl[3] = 0.5 * v_f( NoiseLevel ) * v_f( NoiseLevel );
+        target.pwm    = v_f( Pwm );
+        target.cutOct = v_f( Cutoff ) * 10.0;
+        target.k      = 4.3 * std::pow( v_f( Resonance ), 0.8 );
+
+        const int hm = detail::clamp( v_i( Hpf ), 0, 3 );
+        if( hm != hpfMode || firstSmooth )
+        {
+            hpfMode = hm;
+            if( hm == 0 ) hpf.set( 110.0, 0.7, sr );
+            if( hm == 2 ) hpf.set( 190.0, 0.65, sr );
+            if( hm == 3 ) hpf.set( 560.0, 0.65, sr );
+        }
+
+        chorus.setMode( v_i( ChorusMode ), v_f( ChorusDepth ) );
+        wow      = v_f( Wow );
+        warmth   = v_f( Saturate );
+        toneN    = v_f( Tone );
+        hissN    = v_f( Hiss );
+        crushN   = v_f( Crush );
+        spaceMix = v_f( SpaceMix );
+        space.set( spaceSec( v_f( SpaceSize ) ) );
+        actDecay = std::exp( -1.0 / ( 1.5 * sr ) );
+
+        const double vol = v_f( Volume );
+        outGain = 1.4 * vol * vol;
 
         const int    sync  = detail::clamp( v_i( LfoSync ), 0, 6 );
         const double beats = kSyncBeats[sync];
@@ -577,43 +807,24 @@ private:
         }
         else
             lfoInc = lfoHz( v_f( LfoRate ) ) / osr;
-        const double ds = lfoDelaySec( v_f( LfoDelay ) );
-        lfoDelayInc = ds > 0.001 ? 1.0 / ( ds * osr ) : 1.0;
-        modAmt = detail::clamp( wheel + touch, 0.0, 1.0 ) * v_f( ModDepth );
+        lfoDelay = lfoDelaySec( v_f( LfoDelay ) );
+        wheelAmt = detail::clamp( wheel + touch, 0.0, 1.0 ) * v_f( WheelDepth );
 
-        const double w = v_f( Wow );
-        wowSemi = 0.4 * std::pow( w, 1.5 );
-
-        // after the voices
-        hpfPos    = detail::clamp( v_i( Hpf ), 0, 3 );
-        shelfCoef = 1.0 - std::exp( -2 * detail::kPi * 90.0 / sr );
-        hpCoef    = 1.0 - std::exp( -2 * detail::kPi * ( hpfPos == 2 ? 240.0 : 720.0 ) / sr );
-        const double wm = v_f( Warmth );
-        warmDrive = 1.0 + 3.5 * wm * wm;
-        warmLp.set( 19000.0 * std::pow( 6000.0 / 19000.0, wm ), 0.6, sr );
-        chorusMode = detail::clamp( v_i( Chorus ), 0, 3 );
-        hiss       = 0.0004 * ( 0.3 + age );
-        const double vol = v_f( Volume );
-        outGain    = 1.1 * vol * vol;
-
-        if( firstSmooth ) { cur = target; curWarm = warmDrive; firstSmooth = false; }
+        if( firstSmooth ) { cur = target; firstSmooth = false; }
         smoothCoef = 1.0 - std::exp( -1.0 / ( 0.004 * osr ) );
+        gateCoef   = 1.0 - std::exp( -1.0 / ( 0.002 * osr ) );
     }
 
-    // One sample at 2x: the LFO and wow, then every sounding voice.
-    double tick2x()
+    double tickVoices()
     {
-        cur.saw += ( target.saw - cur.saw ) * smoothCoef;
-        cur.pulse += ( target.pulse - cur.pulse ) * smoothCoef;
-        cur.sub += ( target.sub - cur.sub ) * smoothCoef;
-        cur.noise += ( target.noise - cur.noise ) * smoothCoef;
-        cur.pw += ( target.pw - cur.pw ) * smoothCoef;
+        for( int o = 0; o < 4; ++o ) cur.lvl[o] += ( target.lvl[o] - cur.lvl[o] ) * smoothCoef;
+        cur.pwm += ( target.pwm - cur.pwm ) * smoothCoef;
         cur.cutOct += ( target.cutOct - cur.cutOct ) * smoothCoef;
         cur.k += ( target.k - cur.k ) * smoothCoef;
 
-        // LFO with delay (fades in after you start playing)
+        // one LFO for all voices (like the hardware), faded in after the delay
         lfoPhase += lfoInc;
-        if( lfoPhase >= 1.0 ) { lfoPhase -= 1.0; shValue = rng.next(); }
+        if( lfoPhase >= 1.0 ) { lfoPhase -= 1.0; shValue = lfoRng.next(); }
         double lfo;
         switch( lfoShape )
         {
@@ -622,28 +833,20 @@ private:
             case LfoSampleHold: lfo = shValue; break;
             default: lfo = 1.0 - 4.0 * std::fabs( lfoPhase - 0.5 ); break;
         }
-        lfoSmooth += ( lfo - lfoSmooth ) * 0.02;
-        lfoDelayLevel = std::min( 1.0, lfoDelayLevel + lfoDelayInc );
-        const double lfoD = lfoSmooth * lfoDelayLevel;
+        lfoSmooth += ( lfo - lfoSmooth ) * 0.01;
+        lfoDelayT += 1.0 / osr;
+        const double fade = lfoDelay <= 0.0 ? 1.0 : detail::clamp( ( lfoDelayT - 0.4 * lfoDelay ) / ( 0.6 * lfoDelay ), 0.0, 1.0 );
+        const double lfoD = lfoSmooth * fade;
 
-        // tape wow (slow, a little uneven) and flutter (fast, tiny)
-        wowPhase += 0.55 / osr;
-        if( wowPhase >= 1.0 ) { wowPhase -= 1.0; wowWander = rng.next(); }
-        flutPhase += 6.3 / osr;
-        if( flutPhase >= 1.0 ) flutPhase -= 1.0;
-        wowSmooth += ( wowWander - wowSmooth ) * 0.00001;
-        const double wow = wowSemi * ( 0.7 * std::sin( 2 * detail::kPi * wowPhase ) + 0.3 * wowSmooth
-                                       + 0.08 * std::sin( 2 * detail::kPi * flutPhase ) );
-
-        double globalPitch = bend * bendSemi + lfoD * lfoPitchSt + wow + rangeSemi;
-        double globalOct   = cur.cutOct + lfoD * lfoFiltOct;
-        double trem        = 1.0;
+        // the mod wheel's own LFO move (no delay, so it answers the hand at once)
+        double wheelPitch = 0, wheelOct = 0, wheelAmp = 1;
         switch( wheelMode )
         {
-            case WheelWah: globalOct += ( 0.5 + 0.5 * lfoSmooth ) * modAmt * 3.0; break;
-            case WheelTremolo: trem = 1.0 - modAmt * 0.7 * ( 0.5 + 0.5 * lfoSmooth ); break;
-            case WheelOpen: globalOct += modAmt * 4.0; break;
-            default: globalPitch += lfoSmooth * modAmt * 0.6; break;
+            case WheelVibrato: wheelPitch = lfoSmooth * wheelAmt * 0.6; break;
+            case WheelWah: wheelOct = ( 0.5 + 0.5 * lfoSmooth ) * wheelAmt * 3.5; break;
+            case WheelOpen: wheelOct = wheelAmt * 4.0; break;
+            case WheelTremolo: wheelAmp = 1.0 - 0.85 * wheelAmt * ( 0.5 + 0.5 * lfoSmooth ); break;
+            default: break;
         }
 
         if( ++driftCount >= 1024 )
@@ -652,106 +855,102 @@ private:
             for( auto& v : voices ) v.driftTarget = v.rng.next();
         }
 
-        double sum = 0;
+        const double pitchMod = rangeSemi + bend * bendSemi + lfoD * dcoLfo + wheelPitch;
+        const double pwBase   = pwmMode == PwmManual ? cur.pwm : 0.0;
+
+        double mix = 0;
         for( auto& v : voices )
         {
             if( !v.active() ) continue;
-            v.pitch += ( v.targetPitch - v.pitch ) * v.glideCoef;
-            v.drift += ( v.driftTarget - v.drift ) * 0.00002;
+            v.pitch += ( v.target - v.pitch ) * glideCoef;
+            v.drift += ( v.driftTarget - v.drift ) * 0.00003;
 
-            const double p  = v.pitch + globalPitch + v.uniOff * detuneSt
-                             + ageAmt * ( 0.07 * v.pitchOff + 0.05 * v.drift );
-            const double hz = std::min( 440.0 * std::exp2( ( p - 69.0 ) / 12.0 ), osr * 0.45 );
-            const double dt = hz / osr;
+            const double cents = analog * ( 4.0 * v.tuneOff + 3.0 * v.drift ) + uniCents * v.uni;
+            const double p     = v.pitch + pitchMod + cents * 0.01;
+            const double hz    = std::min( 440.0 * std::exp2( ( p - 69.0 ) / 12.0 ), osr * 0.22 );
+            const double dsub  = hz / osr * 0.5;
 
-            // oscillator: saw, pulse from the same ramp, sub square one octave down
-            const double ph = v.phase;
-            v.phase += dt;
-            const bool wrapped = v.phase >= 1.0;
-            if( wrapped ) v.phase -= 1.0;
+            // sub runs at half speed; the main oscillator is locked to it (always in tune together)
+            v.subPhase += dsub;
+            if( v.subPhase >= 1.0 ) v.subPhase -= 1.0;
+            double ph = v.subPhase * 2.0;
+            if( ph >= 1.0 ) ph -= 1.0;
+            const double dt = dsub * 2.0;
 
-            const double eLevel = v.env.tick();
-            const double gLevel = v.gate.tick();
+            const double fe = v.env.tick();
 
-            double mix = 0;
-            if( cur.saw > 1e-4 ) mix += cur.saw * ( 2.0 * ph - 1.0 - detail::polyBlep( ph, dt ) );
-            if( cur.pulse > 1e-4 )
-            {
-                double depth = cur.pw;
-                if( pwmSrc == PwmLfo ) depth *= 0.5 + 0.5 * lfoD;
-                else if( pwmSrc == PwmEnv ) depth *= eLevel;
-                const double pw = detail::clamp( 0.5 - 0.45 * depth, 2.0 * dt + 0.01, 0.98 );
-                double y = ph < pw ? 1.0 : -1.0;
-                y += detail::polyBlep( ph, dt );
-                double q = ph - pw;
-                if( q < 0 ) q += 1.0;
-                y -= detail::polyBlep( q, dt );
-                mix += cur.pulse * ( y - ( 2.0 * pw - 1.0 ) );
-            }
-            if( cur.sub > 1e-4 )
-            {
-                const double s = v.subUp ? 1.0 : -1.0;
-                double y = s;
-                if( ph < dt ) y += s * detail::polyBlep( ph, dt );
-                else if( ph > 1.0 - dt ) y -= s * detail::polyBlep( ph, dt );
-                mix += cur.sub * y;
-            }
-            if( wrapped ) v.subUp = !v.subUp;
-            if( cur.noise > 1e-5 ) mix += cur.noise * v.rng.next();
+            double pwAmt;
+            if( pwmMode == PwmLfo ) pwAmt = cur.pwm * ( 0.5 + 0.5 * lfoD );
+            else if( pwmMode == PwmEnv ) pwAmt = cur.pwm * fe;
+            else pwAmt = pwBase;
+            const double pw = detail::clamp( 0.5 - 0.45 * pwAmt + 0.015 * analog * v.pwOff, 0.04, 0.96 );
+
+            const double saw = 2.0 * ph - 1.0 - detail::polyBlep( ph, dt );
+            double pulse = ph < pw ? 1.0 : -1.0;
+            pulse += detail::polyBlep( ph, dt );
+            double q = ph - pw;
+            if( q < 0 ) q += 1.0;
+            pulse -= detail::polyBlep( q, dt );
+            pulse -= 2.0 * pw - 1.0; // no DC
+            double sub = v.subPhase < 0.5 ? 1.0 : -1.0;
+            sub += detail::polyBlep( v.subPhase, dsub );
+            double qs = v.subPhase - 0.5;
+            if( qs < 0 ) qs += 1.0;
+            sub -= detail::polyBlep( qs, dsub );
+
+            const double x = saw * cur.lvl[0] + pulse * cur.lvl[1] + sub * cur.lvl[2] + v.rng.next() * cur.lvl[3];
 
             const double velF = 1.0 - velAmt * ( 1.0 - v.vel );
-            double oct = globalOct + envOct * eLevel * velF + keyTrack * ( v.pitch - 60.0 ) / 12.0
-                         + velAmt * ( v.vel - 0.75 ) * 1.2 + ageAmt * ( 0.22 * v.cutOff + 0.1 * v.drift );
-            const double fc = detail::clamp( 16.0 * std::exp2( oct ), 12.0, osr * 0.42 );
+            const double oct  = cur.cutOct + envSign * envOct * fe * velF + vcfLfo * lfoD + keyTrack * ( v.pitch - 60.0 ) / 12.0
+                               + wheelOct + analog * ( 0.12 * v.cutOff + 0.05 * v.drift );
+            const double fc = detail::clamp( 20.0 * std::exp2( oct ), 15.0, osr * 0.42 );
             const double g  = std::tan( detail::kPi * fc / osr );
-            // a 4-pole loses bass as resonance goes up; give some of it back
-            const double y = v.filt.tick( mix * 0.85 * ( 1.0 + 0.3 * cur.k ), g, cur.k );
+            const double y  = v.vcf.tick( x * ( 1.0 + 0.25 * cur.k ), g, cur.k );
 
-            const double amp  = gateMode ? gLevel : eLevel;
-            const double velA = 1.0 - velAmt * 0.8 * ( 1.0 - v.vel );
-            sum += y * amp * velA * ( 1.0 + 0.06 * ageAmt * v.ampOff );
+            v.gateLvl += ( ( v.gate ? 1.0 : 0.0 ) - v.gateLvl ) * gateCoef;
+            if( v.gateLvl < 1e-6 && !v.gate ) v.gateLvl = 0;
+            const double amp  = vcaGate ? ( v.env.stage == detail::Env::Idle && !v.gate ? 0.0 : v.gateLvl ) : fe;
+            const double velA = 1.0 - velAmt * 0.7 * ( 1.0 - v.vel );
+            mix += detail::sat( y * amp * velA * 1.1 ) * 0.9;
+            if( vcaGate && !v.gate && v.gateLvl < 1e-5 ) v.env = detail::Env{}; // gate closed: voice is free
         }
-        return sum * 0.75 * trem * unisonGain;
+        return mix * 0.8 * wheelAmp * uniGain;
     }
 
     struct Smoothed
     {
-        double saw = 0, pulse = 0, sub = 0, noise = 0, pw = 0, cutOct = 5, k = 0;
+        double lvl[4]{}, pwm = 0, cutOct = 5, k = 0;
     };
-
-    static constexpr int kUnison = 6;
 
     Values values;
     double sr = 48000, osr = 96000;
 
-    Voice             voices[kNumVoices];
+    Voice             voices[kMaxVoices];
+    Keys              keys;
     detail::Decimator dec;
+    detail::Svf       hpf;
     detail::Chorus    chorus;
-    detail::LowPass2  warmLp;
-    detail::Rng       rng{ 0x1234567u };
-    Held              held;
-    bool              sustainPedal = false;
-    int               monoNote = -1, lastNote = -1;
-    uint64_t          clock = 0;
+    detail::Tape      tape;
+    detail::Space     space;
+    detail::Rng       lfoRng{ 0x1357bdfu };
 
-    double bend = 0, wheel = 0, touch = 0;
-    double bpm = 120, hostPpq = 0;
-    bool   hostPlaying = false;
+    bool     sustainPedal = false;
+    int      lastNote = -1, lastMode = ModePoly;
+    uint32_t ageCounter = 0;
+    double   bend = 0, wheel = 0, touch = 0;
+    double   bpm = 120, hostPpq = 0;
+    bool     hostPlaying = false;
 
     Smoothed cur, target;
     bool     firstSmooth = true;
-    double   smoothCoef = 0.01;
-    double   rangeSemi = 0, envOct = 0, lfoFiltOct = 0, lfoPitchSt = 0, keyTrack = 0.5, velAmt = 0, ageAmt = 0;
-    double   detuneSt = 0, bendSemi = 2, modAmt = 0, unisonGain = 1, wowSemi = 0;
-    int      pwmSrc = 0, wheelMode = 0, lfoShape = 0;
-    bool     gateMode = false;
-    double   lfoPhase = 0, lfoInc = 0, lfoSmooth = 0, shValue = 0, lfoDelayLevel = 1, lfoDelayInc = 1;
-    double   wowPhase = 0, flutPhase = 0, wowWander = 0, wowSmooth = 0;
-    int      driftCount = 0;
-
-    int    hpfPos = 1, chorusMode = 1;
-    double shelfCoef = 0, hpCoef = 0, shelfZ = 0, hpZ = 0;
-    double warmDrive = 1, curWarm = 1, hiss = 0, outGain = 0.5, dcX = 0, dcY = 0;
+    double   smoothCoef = 0.01, gateCoef = 0.01, glideCoef = 1;
+    double   rangeSemi = 0, analog = 0, envSign = 1, keyTrack = 0, velAmt = 0, bendSemi = 2, uniCents = 0;
+    double   dcoLfo = 0, vcfLfo = 0, envOct = 0, wheelAmt = 0, uniGain = 1;
+    int      pwmMode = 0, wheelMode = 0, lfoShape = 0, hpfMode = 1, driftCount = 0;
+    bool     vcaGate = false;
+    double   lfoPhase = 0, lfoInc = 0, lfoSmooth = 0, shValue = 0, lfoDelay = 0, lfoDelayT = 0;
+    double   wow = 0, warmth = 0, toneN = 1, hissN = 0, crushN = 0, spaceMix = 0, actDecay = 0.9999, activity = 0;
+    double   outGain = 0.5, dcX[2]{}, dcY[2]{};
 };
 
 } // namespace openbeat::poly

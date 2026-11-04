@@ -10,7 +10,7 @@ OUT="$SRC/../../build/poly-ios"
 # Your Apple team id, if Xcode already knows it (otherwise pick the team in Xcode's Signing tab).
 TEAM="${OBZ_TEAM_ID:-$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null | grep -m1 -o 'teamID = [A-Z0-9]*' | awk '{print $3}' || true)}"
 
-cmake -S "$SRC" -B "$OUT" -G Xcode \
+cmake -S "$SRC" -B "$OUT" -G Xcode ${OBZ_JUCE_DIR:+-DOBZ_JUCE_DIR="$OBZ_JUCE_DIR"} \
     -DCMAKE_SYSTEM_NAME=iOS \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
     -DOBZ_TEAM_ID="$TEAM"

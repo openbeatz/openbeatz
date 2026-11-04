@@ -1,4 +1,4 @@
-# OpenBeatz Poly (warm 80s-style polysynth) as a plugin: AUv3 for iPad/iPhone, AU + standalone app on Mac
+# OpenBeatz Poly (warm analog-style polysynth) as a plugin: AUv3 for iPad/iPhone, AU + standalone app on Mac
 # (VST3 + standalone elsewhere, only for testing). The sound engine is plain C++ in engine/
 # (no JUCE), so it can move to KICK later unchanged.
 #
@@ -47,7 +47,7 @@ juce_add_plugin(OpenBeatzPoly
     COMPANY_NAME                "OpenBeatz"
     BUNDLE_ID                   "com.openbeatz.poly"
     PLUGIN_MANUFACTURER_CODE    Obtz
-    PLUGIN_CODE                 ObPl
+    PLUGIN_CODE                 ObPy
     FORMATS                     ${OBZ_FORMATS}
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
@@ -56,7 +56,7 @@ juce_add_plugin(OpenBeatzPoly
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     AU_MAIN_TYPE                kAudioUnitType_MusicDevice
     VST3_CATEGORIES             Instrument Synth
-    DESCRIPTION                 "Warm 80s-style polysynth with stereo chorus"
+    DESCRIPTION                 "Warm analog-style polysynth for keys, pads and chords"
     ICON_BIG                    "${CMAKE_CURRENT_LIST_DIR}/icon/OpenBeatzPoly.png"
     MICROPHONE_PERMISSION_ENABLED FALSE
     BACKGROUND_AUDIO_ENABLED    TRUE

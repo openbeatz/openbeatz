@@ -1,55 +1,68 @@
 # OpenBeatz Poly (AUv3 for iPad, AU for Mac)
 
-A warm 80s-style polysynth in the classic one-oscillator-per-voice layout, voiced for lofi, neo
-soul and jazz: soft keys, velvet pads, round basses and smooth leads, all through the famous
-stereo chorus. 10 voices.
+A warm analog-style polysynth in the classic 80s one-oscillator layout, made for lofi, neo soul
+and jazz chords: soft keys, dusty pads, round basses and brass stabs. The famous stereo chorus is
+built in, with a lofi tape stage and a small reverb after it.
 
 The engine (`engine/`) is our own code, plain C++ with no JUCE, so it can move to KICK later.
 
+## Where the warmth comes from
+
+- Every voice is a little different (tuning, filter, envelope times, pulse width) and drifts
+  slowly, like real hardware where no two voice cards match. The **Analog** fader sets how much.
+- A soft 4-pole filter that saturates gently in every stage, and loses a little bass as the
+  resonance goes up, like the originals.
+- The bucket-brigade style chorus: dulled, slightly gritty, swept left and right in opposite
+  directions. Mode I is slow and wide, II is deeper, I+II is the fast shimmer.
+- Voices are spread over all the voice cards in turn, so repeated chords never sound the same twice.
+
 ## What's on the panel
 
-- **LFO**: Rate, Delay (the wobble fades in after you start playing), Shape (Triangle, Sine,
+- **LFO**: Rate, Delay (the LFO fades in after you start playing), Shape (Triangle, Sine,
   Square, S&H), Sync to the host tempo (1 bar to 1/16).
-- **OSCILLATOR**: Range 16' / 8' / 4'; Saw and Pulse on or off (both together = fatter);
-  PW (pulse width) with PWM source LFO (moving, chorus-like), Manual (fixed width) or Env;
-  Sub (square one octave down); Noise; LFO (vibrato amount).
-- **HPF**: 0 = extra bass, 1 = flat, 2 and 3 = thinner (great for keys that sit above a bass line).
-- **FILTER**: Freq (cutoff), Res (resonance, sings and self-oscillates near the top), Env (how
-  far the envelope opens it), Polarity (Normal or Inverted), LFO, Kybd (higher notes brighter).
-- **AMP**: Mode (Env = follows the envelope, Gate = organ-style on/off), Level.
-- **ENVELOPE**: A, D, S, R, shared by filter and amp like the classic polys.
-- **CHORUS & CHARACTER**: Chorus Off / I / II / I+II. **Age**: every voice slightly different
-  and drifting, plus a touch of chorus hiss, like an old synth. **Warmth**: soft tape-style
-  saturation and a gentle top roll-off. **Wow**: tape pitch wobble for that lofi seasick feel.
-- **PLAYING**: Voices (Poly, Unison = 6 detuned voices on one note, Mono), Detune (unison
-  spread), Glide, Velocity (how much playing harder opens the filter and gets louder), Bend range.
-- **MOD WHEEL**: what the wheel does (Vibrato, Wah, Tremolo, Open filter) and how much.
-- Pitch and mod wheels on screen, Oct - / Oct + for the on-screen keys. Double-tap a fader to reset it.
+- **DCO**: Range 16' / 8' / 4', LFO (vibrato), PWM amount and what moves it (LFO, Manual = fixed
+  width, Env), then levels for Saw, Pulse, Sub (one octave down) and Noise.
+- **HPF**: Boost (extra low end), Flat, Thin, Thinner.
+- **VCF**: Freq, Res (self-oscillates at the top), Env amount and +/- direction, LFO, Key follow.
+- **ENV & VCA**: one A D S R for filter and loudness, like the originals. VCA Gate = organ-style
+  on/off loudness while the envelope still moves the filter.
+- **CHORUS**: Off, I, II, I+II, and Depth.
+- **TAPE** (lofi): Wow (tape wobble), Warmth (tape saturation), Tone (darker to the left),
+  Hiss (tape hiss and a little vinyl crackle, only while you play), Crush (lower sample rate
+  and bits, sampler style). All off at zero.
+- **SPACE**: a small reverb, Mix and Size.
+- **VOICES**: 6, 8, 12 or 16 voices; Mode Poly, Unison (all voices on one note, spread by
+  Detune) or Mono; Glide.
+- **PLAYING**: Velocity (playing harder opens the filter and gets louder), Analog, what the
+  mod wheel does (Vibrato, Wah, Open = brighter, Tremolo) and how much, Bend range.
+- **OUTPUT**: Volume.
+- Pitch and mod wheels on screen, Oct - / Oct + for the on-screen keys.
+- Double-tap any fader to reset it.
 
 ## Playing it from a keyboard
 
-- Pitch bend and mod wheel work out of the box. Aftertouch adds to the mod wheel. CC 64 sustain
-  pedal holds chords. Program change picks a sound.
-- Same CC block as the e-piano, FM and Mono: CC 70 Freq, 71 Res, 72 Env, 73 LFO Rate, 74 Attack,
-  75 Decay, 76 Sustain, 77 Release, 78 Chorus, 79 Warmth, 80 Wow, 81 Level.
-- **MIDI Learn**: tap **MIDI Learn**, tap any fader or switch, then move a knob, fader or pad on
-  your keyboard. Tap it again to cancel, **Clear** to unassign, **Reset all** for the default
+- Pitch bend and mod wheel work out of the box. Aftertouch adds to the mod wheel. The sustain
+  pedal (CC 64) holds chords. Program change picks a sound.
+- Same CC block as the other OpenBeatz synths: CC 70 Freq, 71 Res, 72 Env, 73 VCF LFO,
+  74 Attack, 75 Decay, 76 Sustain, 77 Release, 78 Wow, 79 Warmth, 80 Space Mix, 81 Volume.
+- **MIDI Learn**: tap **MIDI Learn**, tap any fader or switch, then move a knob, fader or pad
+  on your keyboard. Tap it again to cancel, **Clear** to unassign, **Reset all** for the default
   map. Tap **MIDI Learn** again when done. Saved with your session.
 
-## Sounds (24, all original)
+## Sounds (32, all original)
 
-- Keys: Velvet Keys, Lofi Poly Keys, Neo Soul Stab, Glass Ballad Keys, Funk Pluck, Soft Clav
-  Pulse, Organ Haze, Jazz Bell Keys, Tremolo Keys (move the wheel).
-- Pads: Warm Blanket, Haze Strings, Sunset PWM Pad, Midnight Brass, Tape Choir, Dream Sweep,
-  Vinyl Night Pad.
-- Bass: Round Sub Bass, Funk Unison Bass, Lofi Pluck Bass.
-- Leads: Soul Unison Lead, Smooth Square Lead, Soft Flute Lead.
-- Textures: Dusty Arp, Wah Keys (move the wheel).
+- Keys: Velvet Keys, Sunday Chords, Lofi Study Keys, Mellow Square Keys, Dusty Tines, Tremolo Keys (move the wheel), Wah Keys (move the wheel),
+  Jazz Organ, Smoky Clav (wheel = wah).
+- Pad: Warm Blanket, Late Night Strings, Cassette Pad, Hazy Choir, Sunset Swell, Dream Sweep.
+- Bass: Round Poly Bass, Neo Soul Bass, Plucky Sub, Funk Unison Bass.
+- Lead: Soul Sine Lead, Fat Unison Lead, Soft Flute Lead.
+- Brass: Soul Brass, Soul Stab, Deep Chord.
+- Pluck: Glass Pluck, Kalimba Dream, Lofi Bell, Funk Pluck.
+- Lofi: Worn Tape Keys, Bitcrushed Chords, Vinyl Dreams.
 
 ## Put it on your iPad
 
-Same steps as the other OpenBeatz apps. You need your Mac with Xcode, your iPad and a cable.
-A free Apple account works (the app then needs reinstalling every 7 days).
+Same steps as the other OpenBeatz synths. You need your Mac with Xcode, your iPad and a cable.
 
 1. Plug in the iPad and unlock it.
 2. On the Mac, run `plugins/poly/ios/open-in-xcode.sh`. Xcode opens the project.
@@ -57,8 +70,7 @@ A free Apple account works (the app then needs reinstalling every 7 days).
 4. If Xcode shows a signing error: click the project, then each target ending in `_Standalone`
    and `_AUv3` > Signing & Capabilities > Team > your name.
 5. Press **Run**. The "OpenBeatz Poly" app appears on the iPad.
-6. If the iPad blocks it: Settings > General > VPN & Device Management > your Apple ID > **Trust**.
-7. Open the app once. After that the AUv3 shows up in AUM, Loopy Pro, Cubasis, GarageBand and
+6. Open the app once. After that the AUv3 shows up in AUM, Loopy Pro, Cubasis, GarageBand and
    Logic for iPad under OpenBeatz.
 
 ## Build on a Mac (AU)
@@ -76,15 +88,13 @@ cmake -S plugins/poly -B build/poly -DOBZ_BUILD_TESTS=ON
 cmake --build build/poly --target OpenBeatzPolyTest
 ```
 
-The test plays every sound and checks chords, voice stealing, the sustain pedal, pitch bend,
-MIDI learn and that a saved session restores. `OpenBeatzPolyTest --screenshot screen.png` draws
-the screen to a picture. `tools/poly_render.cpp` renders a demo WAV of every sound.
+The test plays every sound and checks the voice limit, pitch bend, mod wheel, MIDI learn and
+that a saved session restores. `OpenBeatzPolyTest --screenshot screen.png` draws the screen.
+`tools/poly_render.cpp` renders a demo WAV of every sound (chords, bass lines, leads).
 
 ## Names and licence
 
 No trademarks in names: the plugin and its sounds use OpenBeatz names only. The engine is written
 from scratch: polyBLEP oscillators, a zero-delay-feedback 4-pole filter built from the method in
-Vadim Zavalishin's free book "The Art of VA Filter Design" (a description, not code), and a
-chorus whose timings follow published measurements of the classic units. No GPL code is used, so
-OpenBeatz can relicense its own code later (for example for the App Store). Like the rest of this
-repository it is AGPL-3.0 for now.
+Vadim Zavalishin's free book "The Art of VA Filter Design" (a description, not code), and our own
+chorus, tape and reverb. No GPL code is used. Like the rest of this repository it is AGPL-3.0 for now.

@@ -14,39 +14,35 @@ namespace openbeat::poly
 
 enum Param
 {
-    // LFO (one for the whole synth, like the classic 80s polys)
+    // LFO
     LfoRate = 0, LfoDelay, LfoShape, LfoSync,
-    // Oscillator (one stable digital-controlled oscillator per voice, plus sub and noise)
-    Range, SawOn, PulseOn, PulseWidth, PwmSource, SubLevel, NoiseLevel, LfoPitch,
-    // High-pass
-    Hpf,
-    // Filter
-    Cutoff, Resonance, EnvAmount, EnvPolarity, LfoFilter, KeyTrack,
-    // Amp
-    VcaMode, Volume,
-    // Envelope (shared by filter and amp)
-    Attack, Decay, Sustain, Release,
-    // Chorus and character
-    Chorus, Age, Warmth, Wow,
+    // Oscillator (one per voice, with sub and noise)
+    Range, DcoLfo, Pwm, PwmMode, SawLevel, PulseLevel, SubLevel, NoiseLevel,
+    // Filters
+    Hpf, Cutoff, Resonance, EnvAmount, EnvPolarity, VcfLfo, KeyTrack,
+    // Contour (one envelope for filter and loudness, like the classic 80s polys)
+    Attack, Decay, Sustain, Release, VcaMode,
+    // Effects
+    ChorusMode, ChorusDepth,
+    Wow, Saturate, Tone, Hiss, Crush,
+    SpaceMix, SpaceSize,
     // Playing
-    VoiceMode, Detune, Glide, Velocity, BendRange,
-    // Wheel
-    WheelMode, ModDepth,
+    Voices, VoiceMode, Detune, Glide, Velocity, Analog, WheelMode, WheelDepth, BendRange, Volume,
     NumParams
 };
 
 enum LfoShapes { LfoTriangle = 0, LfoSine, LfoSquare, LfoSampleHold };
-enum Ranges { Range16 = 0, Range8, Range4 };
-enum PwmSources { PwmLfo = 0, PwmManual, PwmEnv };
-enum Polarity { PolNormal = 0, PolInverted };
+enum PwmModes { PwmLfo = 0, PwmManual, PwmEnv };
+enum Polarities { PolPositive = 0, PolNegative };
 enum VcaModes { VcaEnv = 0, VcaGate };
-enum ChorusModes { ChorusOff = 0, ChorusI, ChorusII, ChorusBoth };
+enum ChorusModes { ChorusOff = 0, Chorus1, Chorus2, Chorus12 };
 enum VoiceModes { ModePoly = 0, ModeUnison, ModeMono };
-enum WheelModes { WheelVibrato = 0, WheelWah, WheelTremolo, WheelOpen };
+enum WheelModes { WheelVibrato = 0, WheelWah, WheelOpen, WheelTremolo };
 
-inline constexpr int kNumVoices = 10;
-inline constexpr int kBendRanges[] = { 1, 2, 3, 5, 7, 12, 24 };
-inline constexpr int kNumBendRanges = 7;
+inline constexpr int    kVoiceCounts[] = { 6, 8, 12, 16 };
+inline constexpr int    kMaxVoices     = 16;
+inline constexpr int    kBendRanges[]  = { 1, 2, 3, 5, 7, 12, 24 };
+inline constexpr int    kNumBendRanges = 7;
 // LFO sync: Free, then lengths in beats.
 inline constexpr double kSyncBeats[] = { 0.0, 4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25 };
 
@@ -80,42 +76,49 @@ struct ParamInfo
 inline const ParamInfo& paramInfo( int p )
 {
     static const ParamInfo info[NumParams] = {
-        { "lforate", "Rate", nullptr, 0.45f },
-        { "lfodelay", "Delay", nullptr, 0.0f },
+        { "lforate", "Rate", nullptr, 0.42f },
+        { "lfodelay", "Delay", nullptr, 0.3f },
         { "lfoshape", "Shape", "Triangle|Sine|Square|S&H", LfoTriangle },
         { "lfosync", "Sync", "Free|1 bar|1/2|1/4|1/8|1/8T|1/16", 0 },
-        { "range", "Range", "16'|8'|4'", Range8 },
-        { "saw", "Saw", "Off|On", 1 },
-        { "pulse", "Pulse", "Off|On", 0 },
-        { "pw", "PW", nullptr, 0.4f },
-        { "pwmsrc", "PWM", "LFO|Manual|Env", PwmLfo },
+        { "range", "Range", "16'|8'|4'", 1 },
+        { "dcolfo", "LFO", nullptr, 0.0f },
+        { "pwm", "PWM", nullptr, 0.35f },
+        { "pwmmode", "PWM Mode", "LFO|Manual|Env", PwmLfo },
+        { "saw", "Saw", nullptr, 0.8f },
+        { "pulse", "Pulse", nullptr, 0.0f },
         { "sub", "Sub", nullptr, 0.35f },
         { "noise", "Noise", nullptr, 0.0f },
-        { "lfopitch", "LFO", nullptr, 0.0f },
-        { "hpf", "HPF", "0|1|2|3", 1 },
+        { "hpf", "HPF", "Boost|Flat|Thin|Thinner", 1 },
         { "cutoff", "Freq", nullptr, 0.55f },
-        { "resonance", "Res", nullptr, 0.1f },
+        { "resonance", "Res", nullptr, 0.12f },
         { "envamount", "Env", nullptr, 0.3f },
-        { "envpolarity", "Env Pol", "Normal|Inverted", PolNormal },
-        { "lfofilter", "LFO", nullptr, 0.0f },
-        { "keytrack", "Kybd", nullptr, 0.5f },
-        { "vcamode", "Mode", "Env|Gate", VcaEnv },
-        { "volume", "Level", nullptr, 0.7f },
-        { "attack", "A", nullptr, 0.0f },
+        { "envpolarity", "Env +/-", "+|-", PolPositive },
+        { "vcflfo", "LFO", nullptr, 0.0f },
+        { "keytrack", "Key", nullptr, 0.5f },
+        { "attack", "A", nullptr, 0.05f },
         { "decay", "D", nullptr, 0.5f },
-        { "sustain", "S", nullptr, 0.7f },
-        { "release", "R", nullptr, 0.4f },
-        { "chorus", "Chorus", "Off|I|II|I+II", ChorusI },
-        { "age", "Age", nullptr, 0.35f },
-        { "warmth", "Warmth", nullptr, 0.3f },
+        { "sustain", "S", nullptr, 0.6f },
+        { "release", "R", nullptr, 0.42f },
+        { "vcamode", "VCA", "Env|Gate", VcaEnv },
+        { "chorus", "Chorus", "Off|I|II|I+II", Chorus1 },
+        { "chorusdepth", "Depth", nullptr, 1.0f },
         { "wow", "Wow", nullptr, 0.0f },
-        { "voicemode", "Voices", "Poly|Unison|Mono", ModePoly },
+        { "saturate", "Warmth", nullptr, 0.25f },
+        { "tone", "Tone", nullptr, 0.9f },
+        { "hiss", "Hiss", nullptr, 0.0f },
+        { "crush", "Crush", nullptr, 0.0f },
+        { "spacemix", "Mix", nullptr, 0.15f },
+        { "spacesize", "Size", nullptr, 0.45f },
+        { "voices", "Voices", "6|8|12|16", 1 },
+        { "voicemode", "Mode", "Poly|Unison|Mono", ModePoly },
         { "detune", "Detune", nullptr, 0.3f },
         { "glide", "Glide", nullptr, 0.0f },
-        { "velocity", "Velocity", nullptr, 0.4f },
+        { "velocity", "Velocity", nullptr, 0.45f },
+        { "analog", "Analog", nullptr, 0.35f },
+        { "wheel", "Mod Wheel", "Vibrato|Wah|Open|Tremolo", WheelVibrato },
+        { "wheeldepth", "Wheel Amt", nullptr, 0.5f },
         { "bendrange", "Bend", "+/-1|+/-2|+/-3|+/-5|+/-7|+/-12|+/-24", 1 },
-        { "wheel", "Wheel", "Vibrato|Wah|Tremolo|Open", WheelVibrato },
-        { "moddepth", "Depth", nullptr, 0.5f },
+        { "volume", "Volume", nullptr, 0.7f },
     };
     return info[( p >= 0 && p < NumParams ) ? p : 0];
 }
@@ -131,14 +134,14 @@ inline Values defaultValues()
 }
 
 // ---- fader curves: 0..1 on the fader -> real units ----
-inline double cutoffHz( float n ) { return 16.0 * std::exp2( n * 10.3 ); }       // 16 Hz .. ~20 kHz
-inline double attackSec( float n ) { return 0.001 * std::pow( 3000.0, n ); }     // 1 ms .. 3 s
+inline double cutoffHz( float n ) { return 20.0 * std::exp2( n * 10.0 ); }       // 20 Hz .. 20 kHz
+inline double attackSec( float n ) { return 0.0015 * std::pow( 2000.0, n ); }    // 1.5 ms .. 3 s
 inline double decaySec( float n ) { return 0.002 * std::pow( 6000.0, n ); }      // 2 ms .. 12 s
 inline double lfoHz( float n ) { return 0.1 * std::pow( 300.0, n ); }            // 0.1 .. 30 Hz
-inline double lfoDelaySec( float n ) { return 3.0 * n * n; }                     // 0 .. 3 s fade-in
-inline double glideSec( float n ) { return n < 0.005f ? 0.0 : 1.5 * std::pow( n, 2.2 ); }
-inline double lfoPitchSemis( float n ) { return 4.0 * n * n * n; }               // up to +/- 4 semitones
-inline double detuneCents( float n ) { return 40.0 * n * n; }                    // unison spread
+inline double lfoDelaySec( float n ) { return 4.0 * n * n; }                     // 0 .. 4 s
+inline double glideSec( float n ) { return n < 0.005f ? 0.0 : 2.0 * std::pow( n, 2.2 ); }
+inline double detuneCents( float n ) { return 40.0 * std::pow( n, 1.5 ); }       // unison spread, 0 .. 40 ct
+inline double spaceSec( float n ) { return 0.4 * std::pow( 20.0, n ); }          // reverb time 0.4 .. 8 s
 
 inline std::string valueText( int p, float v )
 {
@@ -160,17 +163,21 @@ inline std::string valueText( int p, float v )
         }
         case Attack: time( attackSec( v ) ); break;
         case Decay: case Release: time( decaySec( v ) ); break;
+        case LfoRate: std::snprintf( buf, sizeof buf, "%.2f Hz", lfoHz( v ) ); break;
         case LfoDelay:
-            if( v < 0.005f ) std::snprintf( buf, sizeof buf, "off" );
+            if( v < 0.01f ) std::snprintf( buf, sizeof buf, "off" );
             else time( lfoDelaySec( v ) );
             break;
         case Glide:
             if( v < 0.005f ) std::snprintf( buf, sizeof buf, "off" );
             else time( glideSec( v ) );
             break;
-        case LfoRate: std::snprintf( buf, sizeof buf, "%.2f Hz", lfoHz( v ) ); break;
         case Detune: std::snprintf( buf, sizeof buf, "%d ct", (int)std::lround( detuneCents( v ) ) ); break;
-        case PulseWidth: std::snprintf( buf, sizeof buf, "%d%%", (int)std::lround( 50.0 - 45.0 * v ) ); break;
+        case SpaceSize: time( spaceSec( v ) ); break;
+        case Tone:
+            if( v > 0.99f ) std::snprintf( buf, sizeof buf, "open" );
+            else std::snprintf( buf, sizeof buf, "%.1f kHz", 1.2 * std::exp2( v * 4.1 ) );
+            break;
         default: std::snprintf( buf, sizeof buf, "%d", (int)std::lround( v * 100.0f ) ); break;
     }
     return buf;
