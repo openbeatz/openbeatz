@@ -209,6 +209,21 @@ namespace openbeat::epiano
             for( auto& v : voices ) v = Voice{};
             tremPhase = 0;
             drvL = drvR = 0;
+            compEnv = 0, trGl = trGr = 1;
+            std::memset( roomBufL, 0, sizeof( roomBufL ) ), std::memset( roomBufR, 0, sizeof( roomBufR ) );
+            roomPos = 0, roomLpL = roomLpR = 0;
+            {
+                const float msL[kRoomTaps] = { 7.1f, 11.3f, 17.9f, 23.7f, 31.3f, 43.1f };
+                const float msR[kRoomTaps] = { 8.3f, 13.1f, 16.7f, 26.9f, 34.1f, 41.3f };
+                const float g[kRoomTaps]   = { 0.42f, 0.34f, 0.28f, 0.22f, 0.17f, 0.12f };
+                for( int t = 0; t < kRoomTaps; ++t )
+                {
+                    roomTapL[t] = std::min( kRoomLen - 1, (int)( msL[t] * 0.001f * fs ) );
+                    roomTapR[t] = std::min( kRoomLen - 1, (int)( msR[t] * 0.001f * fs ) );
+                    roomGain[t] = g[t];
+                }
+                roomLp = 1.f - std::exp( -6.2831853f * 3500.f / fs ); // walls soak up the treble
+            }
             cabL = Cabinet{}, cabR = Cabinet{};
             cabReed = getParam( Model ) >= 0.5f;
             cabL.prepare( fs, cabReed ), cabR.prepare( fs, cabReed );
@@ -216,6 +231,7 @@ namespace openbeat::epiano
             trebleTone = -1;
             std::memset( chBufL, 0, sizeof( chBufL ) ), std::memset( chBufR, 0, sizeof( chBufR ) );
             chPos = 0, chPhase = 0;
+            chLp = 1.f - std::exp( -6.2831853f * 5000.f / fs ), chLpL = chLpR = 0;
         }
 
         // Adds the instrument's output into L and R.
@@ -238,15 +254,26 @@ namespace openbeat::epiano
             // Filter adds or removes overtones; this keeps the overall loudness about the same.
             const float levelTarget   = p[Level] * p[Level] * 0.38f * ( 1.2f - 0.5f * p[Tone] );
 
-            // Amp drive: gain into an uneven soft clipper (2nd + 3rd harmonics, like a tube amp),
-            // with the output level kept about the same. A gentle low-pass after it removes fizz.
+            // Amp: an uneven soft clipper (2nd + 3rd harmonics, like a tube preamp), with the output
+            // level kept about the same. It is always slightly on, as in a real instrument's
+            // preamp: quiet notes pass almost clean, loud ones pick up a little even-harmonic
+            // warmth. Drive turns it up from there. A gentle low-pass after it removes fizz.
             const float drv      = p[Drive];
-            const float drvGain  = 1.f + drv * drv * 14.f;
-            const float drvBias  = 0.15f * drv;
+            const float drvGain  = 1.6f + drv * drv * 14.f;
+            const float drvBias  = 0.1f + 0.1f * drv;
             const float drvTb    = fastTanh( drvBias );
             const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
             const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
-            const bool  driveOn  = drv > 0.002f;
+
+            // Glue: a slow, gentle (about 1.5:1) opto-style compressor before the amp, the way a
+            // tube preamp and speaker squeeze loud chords together. Soft playing is untouched.
+            const float compAtt = 1.f - std::exp( -1.f / ( 0.012f * fs ) );
+            const float compRel = 1.f - std::exp( -1.f / ( 0.30f * fs ) );
+
+            // Opto tremolo: a lamp and light cell, so the volume swells in quickly and fades out
+            // more slowly, a rounder pulse than a pure sine.
+            const float optoUp   = 1.f - std::exp( -1.f / ( 0.004f * fs ) );
+            const float optoDown = 1.f - std::exp( -1.f / ( 0.018f * fs ) );
 
             // Chorus: two short delays swept slowly in opposite directions, blended with the dry
             // sound. Mix and sweep width both follow the knob.
@@ -297,18 +324,23 @@ namespace openbeat::epiano
                         gl = 1.f - depth * 0.5f * ( 1.f + lfo );
                         gr = 1.f - depth * 0.5f * ( 1.f - lfo );
                     }
+                    trGl += ( gl - trGl ) * ( gl > trGl ? optoUp : optoDown );
+                    trGr += ( gr - trGr ) * ( gr > trGr ? optoUp : optoDown );
+                    gl = trGl, gr = trGr;
+
                     const float lv = lvStart + lvStep * (float)k;
                     float       l  = mixL[i] * lv, r = mixR[i] * lv;
-                    if( driveOn )
-                    {
-                        l = ( fastTanh( l * drvGain + drvBias ) - drvTb ) * drvComp;
-                        r = ( fastTanh( r * drvGain + drvBias ) - drvTb ) * drvComp;
-                        drvL += drvLp * ( l - drvL );
-                        drvR += drvLp * ( r - drvR );
-                        l = drvL, r = drvR;
-                    }
-                    else
-                        drvL = l, drvR = r; // so turning drive on does not click
+
+                    const float peakNow = std::max( std::fabs( l ), std::fabs( r ) );
+                    compEnv += ( peakNow - compEnv ) * ( peakNow > compEnv ? compAtt : compRel );
+                    const float squeeze = compEnv > 0.22f ? std::pow( 0.22f / compEnv, 0.33f ) : 1.f;
+                    l *= squeeze, r *= squeeze;
+
+                    l = ( fastTanh( l * drvGain + drvBias ) - drvTb ) * drvComp;
+                    r = ( fastTanh( r * drvGain + drvBias ) - drvTb ) * drvComp;
+                    drvL += drvLp * ( l - drvL );
+                    drvR += drvLp * ( r - drvR );
+                    l = drvL, r = drvR;
 
                     // Chorus (always running, so turning it up never clicks).
                     {
@@ -322,15 +354,37 @@ namespace openbeat::epiano
                         // what makes a chorus audible. The dry sound is untouched, so the pitch you hear
                         // stays centred.
                         const float base  = 0.008f * fs, width = ( 0.0004f + 0.0018f * mix ) * fs;
-                        const float wl    = readDelay( chBufL, chPos, base + width * lfo );
-                        const float wr    = readDelay( chBufR, chPos, base - width * lfo );
+                        // Bucket-brigade style: the wet copy is a little darker, like the analog chorus
+                        // chips of the era, so it shimmers without sounding glassy.
+                        chLpL += chLp * ( readDelay( chBufL, chPos, base + width * lfo ) - chLpL );
+                        chLpR += chLp * ( readDelay( chBufR, chPos, base - width * lfo ) - chLpR );
+                        const float wl = chLpL, wr = chLpR;
                         chPos             = ( chPos + 1 ) & ( kChorusLen - 1 );
                         const float wet   = 0.75f * mix, dry = 1.f - 0.35f * mix;
                         l                 = l * dry + wl * wet;
                         r                 = r * dry + wr * wet;
                     }
-                    L[k] += softLimit( cabL.process( trebleL.process( l * gl ) ) );
-                    R[k] += softLimit( cabR.process( trebleR.process( r * gr ) ) );
+                    l = cabL.process( trebleL.process( l * gl ) );
+                    r = cabR.process( trebleR.process( r * gr ) );
+
+                    // Room: a real electric piano is heard through a speaker in a room, never
+                    // straight from the circuit. A handful of soft early reflections, different on
+                    // each side, give it depth and a natural stereo image without sounding like reverb.
+                    roomBufL[roomPos] = l, roomBufR[roomPos] = r;
+                    float el = 0, er = 0;
+                    for( int t = 0; t < kRoomTaps; ++t )
+                    {
+                        el += roomGain[t] * roomBufL[( roomPos - roomTapL[t] ) & ( kRoomLen - 1 )];
+                        er += roomGain[t] * roomBufR[( roomPos - roomTapR[t] ) & ( kRoomLen - 1 )];
+                    }
+                    roomPos = ( roomPos + 1 ) & ( kRoomLen - 1 );
+                    roomLpL += roomLp * ( er - roomLpL ); // cross-fed: each side hears the other's walls
+                    roomLpR += roomLp * ( el - roomLpR );
+                    l = l * 0.94f + roomLpL * 0.16f;
+                    r = r * 0.94f + roomLpR * 0.16f;
+
+                    L[k] += softLimit( l );
+                    R[k] += softLimit( r );
                 }
                 done += n;
             }
@@ -383,6 +437,7 @@ namespace openbeat::epiano
             float  hpX{ 0 }, hpY{ 0 }, hpCoef{ 0 };             // pickup DC block
             float  pickPrev{ 0 }, pickNorm{ 1 };                // pickup rate-of-change
             float  panL{ 1 }, panR{ 1 };
+            float  keyBias{ 0 }, keyDrive{ 1 };                 // this key's own pickup voicing
 
             // Stealing: fade out quickly, then start the pending note.
             bool  stealing{ false };
@@ -577,18 +632,31 @@ namespace openbeat::epiano
             v.age       = ++ageCounter;
             v.vel       = vel;
 
+            // Every key of a real instrument is a little different: its tine or reed, pickup
+            // distance and hammer felt. These small, fixed per-key quirks (the same every time
+            // you play that key) are much of what makes it feel like one physical instrument
+            // instead of one perfect sound copied across the keyboard.
+            uint32_t    kh       = 0x2545F491u * (uint32_t)( Note + 1 ) ^ ( reed ? 0x9E3779B9u : 0x85EBCA6Bu );
+            const float kLevel   = 1.f + 0.12f * ( rand01( kh ) - 0.5f );  // about +-0.5 dB
+            const float kDecay   = 1.f + 0.20f * ( rand01( kh ) - 0.5f );  // +-10% ring time
+            const float kBell    = 1.f + 0.50f * ( rand01( kh ) - 0.5f );  // chime
+            const float kBar     = 0.6f + 0.8f * rand01( kh );             // tone-bar shimmer speed
+            v.keyBias            = 0.12f * ( rand01( kh ) - 0.5f );        // pickup alignment
+            v.keyDrive           = 1.f + 0.16f * ( rand01( kh ) - 0.5f );  // pickup distance
+            const float kBright  = 1.f + 0.10f * ( rand01( kh ) - 0.5f );  // hammer felt
+
             // Loudness: a real electric piano spans about 35 dB from a whisper to a full hit, so
             // Vel Sens sets the curve from nearly flat (0) to that full range (1). Because the
             // pickup and amp react to how hard the tine/reed swings, soft notes are also purer and
             // hard notes bark more: touch changes the tone, not just the volume.
             const float curve    = std::pow( vel, 0.2f + 1.8f * p[VelSens] );
             const float keyScale = 1.f - 0.3f * std::clamp( ( (float)Note - 60.f ) / 48.f, -0.5f, 1.f );
-            v.amp = curve * keyScale * humanA;
+            v.amp = curve * keyScale * humanA * kLevel;
 
             // Tine and tone bar ring a hair apart (about 0.8 cents), which gives a slow, natural
             // shimmer. They are placed either side of the true pitch, weighted by loudness, so
             // the note's perceived pitch stays exactly on A=440 tuning.
-            const float barDetune = 0.00046f; // 0.8 cents
+            const float barDetune = 0.00046f * kBar; // about 0.5 to 1.1 cents
             v.barAmp              = reed ? 0.f : 0.3f;
             const float w         = v.barAmp / ( 1.f + v.barAmp );
             v.inc                 = 6.2831853f * f0 * ( 1.f - w * barDetune ) / fs;
@@ -600,7 +668,7 @@ namespace openbeat::epiano
             const float bellRatio = reed ? 3.f : 4.f;
             v.bellInc             = 6.2831853f * f0 * bellRatio / fs;
             const float bellFade  = std::clamp( ( 0.45f * fs - f0 * bellRatio ) / ( 0.1f * fs ), 0.f, 1.f ); // keep below Nyquist
-            v.bellAmp             = p[Bell] * ( reed ? 0.25f : 0.1f ) * ( 0.3f + 0.7f * vel ) * bellFade; // tines: the pickup lifts it 4x
+            v.bellAmp             = p[Bell] * ( reed ? 0.25f : 0.1f ) * ( 0.3f + 0.7f * vel ) * bellFade * kBell; // tines: the pickup lifts it 4x
 
             // Hard hits start slightly sharp and settle within ~0.1 s (real tines do this).
             v.pitchBend  = reed ? 0.f : vel * vel * 0.0015f; // at most ~2.6 cents, gone after the attack
@@ -608,7 +676,7 @@ namespace openbeat::epiano
 
             // Decay: two stages (quick drop, then a long ring). Low notes ring longer.
             const float keyDecay = std::pow( 2.f, -( (float)Note - 40.f ) / 20.f );
-            float       slow     = ( 0.8f + p[Decay] * p[Decay] * 10.f ) * keyDecay;
+            float       slow     = ( 0.8f + p[Decay] * p[Decay] * 10.f ) * keyDecay * kDecay;
             if( reed ) slow *= 0.55f;
             slow      = std::clamp( slow, 0.25f, 16.f );
             v.kSlow   = perSample( slow );
@@ -634,7 +702,7 @@ namespace openbeat::epiano
             // changes notes that are already ringing.
             v.cutVel   = 0.5f + 0.5f * vel;
             v.cutKey   = f0 * 2.5f;
-            v.cutHuman = humanB;
+            v.cutHuman = humanB * kBright;
             v.cutBoost = 0.4f + 1.4f * vel;
             v.kCut16   = std::pow( perSample( 0.25f ), 16.f );
             v.svfCount = 0;
@@ -657,13 +725,13 @@ namespace openbeat::epiano
             // Filter also sets how hard the pickup is driven, so bright settings have real overtones
             // for the filter to let through, and dark settings are closer to a pure, round tone.
             const float toneDrive = 0.6f + 0.9f * p[Tone];
-            const float drive = ( ( reed ? 1.2f : 1.7f ) + p[Bark] * ( reed ? 4.5f : 3.5f ) * ( 0.5f + 0.5f * p[VelSens] ) ) * ( 1.f - 0.4f * hiKey ) * toneDrive;
+            const float drive = ( ( reed ? 1.2f : 1.7f ) + p[Bark] * ( reed ? 4.5f : 3.5f ) * ( 0.5f + 0.5f * p[VelSens] ) ) * ( 1.f - 0.4f * hiKey ) * toneDrive * v.keyDrive;
             // Filter cutoff: ~480 Hz fully down to the top of the range fully up. A little resonance
             // when bright gives the filter an audible "voice".
             const float toneHz = 480.f * std::exp2( p[Tone] * 5.5f );
             const float cutEnd = std::min( 0.4f * fs, ( toneHz * v.cutVel + v.cutKey ) * v.cutHuman );
             v.svfK             = 1.4f - 0.55f * p[Tone];
-            const float bias  = reed ? 0.4f + 0.25f * p[Bark] : 0.5f + 0.3f * p[Bark];
+            const float bias  = ( reed ? 0.4f + 0.25f * p[Bark] : 0.5f + 0.3f * p[Bark] ) + v.keyBias;
             // Output gain so a strong hit (amplitude 0.8) comes out at about the same level whatever
             // the drive: more bark adds growl and squash, not volume.
             const float tb    = fastTanh( bias );
@@ -783,6 +851,15 @@ namespace openbeat::epiano
         float tremPhase{ 0 };
         float trDepthSmoothed{ 0 }, levelSmoothed{ 0 };
         float drvL{ 0 }, drvR{ 0 }; // drive low-pass state
+        float compEnv{ 0 };         // glue compressor level
+
+        static constexpr int kRoomLen = 4096, kRoomTaps = 6; // ~85 ms at 48 kHz
+        float                roomBufL[kRoomLen]{}, roomBufR[kRoomLen]{};
+        int                  roomPos{ 0 };
+        int                  roomTapL[kRoomTaps]{}, roomTapR[kRoomTaps]{};
+        float                roomGain[kRoomTaps]{};
+        float                roomLp{ 0 }, roomLpL{ 0 }, roomLpR{ 0 };
+        float trGl{ 1 }, trGr{ 1 }; // opto tremolo cell state
         Biquad trebleL, trebleR;    // Filter's treble shelf
         float  trebleTone{ -1 };
         Cabinet cabL, cabR;
@@ -792,6 +869,7 @@ namespace openbeat::epiano
         float                chBufL[kChorusLen]{}, chBufR[kChorusLen]{};
         int                  chPos{ 0 };
         float                chPhase{ 0 }, chorusSmoothed{ 0 };
+        float                chLp{ 1 }, chLpL{ 0 }, chLpR{ 0 };
 
         float readDelay( const float* Buf, int Pos, float Delay ) const
         {
