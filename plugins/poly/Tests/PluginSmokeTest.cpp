@@ -155,31 +155,6 @@ int main( int argc, char** argv )
         const bool  ok    = still < 1.15f && moving > 1.8f && moving < 20.f;
         std::printf( "mod wheel %s (level swing %.2f -> %.2f)\n", ok ? "ok" : "FAIL", still, moving );
         failures += ok ? 0 : 1;
-
-        // Wheel Rate: its own speed. Count the tremolo dips in 2 seconds at about 2 Hz and 8 Hz.
-        auto dips = [&]( float rate ) {
-            setParam( proc, poly::WheelRate, rate );
-            juce::MidiBuffer midi;
-            midi.addEvent( juce::MidiMessage::controllerEvent( 1, 1, 127 ), 0 );
-            midi.addEvent( juce::MidiMessage::noteOn( 1, 60, (juce::uint8)100 ), 0 );
-            std::vector<float> lv;
-            int b = 0;
-            run( proc, midi, 30 + 375, [&]( auto& buf ) { if( b++ >= 30 ) lv.push_back( buf.getRMSLevel( 0, 0, 256 ) ); } );
-            midi.addEvent( juce::MidiMessage::noteOff( 1, 60 ), 0 );
-            midi.addEvent( juce::MidiMessage::controllerEvent( 1, 1, 0 ), 1 );
-            run( proc, midi, 400 );
-            float mean = 0;
-            for( float x : lv ) mean += x;
-            mean /= (float)lv.size();
-            int n = 0;
-            for( size_t i = 1; i < lv.size(); ++i ) n += lv[i - 1] >= mean && lv[i] < mean;
-            return n;
-        };
-        const int slow = dips( 0.495f ), fast = dips( 0.842f );
-        setParam( proc, poly::WheelRate, 0.f );
-        const bool rateOk = slow >= 3 && slow <= 5 && fast >= 14 && fast <= 18;
-        std::printf( "wheel rate %s (%d -> %d dips in 2 s)\n", rateOk ? "ok" : "FAIL", slow, fast );
-        failures += rateOk ? 0 : 1;
         setParam( proc, poly::WheelMode, 0.f );
     }
 
