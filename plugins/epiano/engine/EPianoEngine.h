@@ -97,6 +97,54 @@ namespace openbeat::epiano
         return p;
     }
 
+    // Standard RBJ biquad (transposed direct form II), used for the speaker cabinet.
+    struct Biquad
+    {
+        float b0{ 1 }, b1{ 0 }, b2{ 0 }, a1{ 0 }, a2{ 0 }, z1{ 0 }, z2{ 0 };
+
+        float process( float x )
+        {
+            const float y = b0 * x + z1;
+            z1            = b1 * x - a1 * y + z2;
+            z2            = b2 * x - a2 * y;
+            return y;
+        }
+        void set( float B0, float B1, float B2, float A0, float A1, float A2 )
+        {
+            b0 = B0 / A0, b1 = B1 / A0, b2 = B2 / A0, a1 = A1 / A0, a2 = A2 / A0;
+        }
+        void highPass( float fs, float f, float q )
+        {
+            const float w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
+            set( ( 1 + c ) / 2, -( 1 + c ), ( 1 + c ) / 2, 1 + al, -2 * c, 1 - al );
+        }
+        void lowPass( float fs, float f, float q )
+        {
+            const float w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
+            set( ( 1 - c ) / 2, 1 - c, ( 1 - c ) / 2, 1 + al, -2 * c, 1 - al );
+        }
+        void peak( float fs, float f, float q, float dB )
+        {
+            const float A = std::pow( 10.f, dB / 40.f ), w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
+            set( 1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A );
+        }
+    };
+
+    // Speaker cabinet: no deep lows, a warm low-mid body, softer upper mids, and the
+    // gentle top roll-off of a real speaker. This is most of the "not digital" warmth.
+    struct Cabinet
+    {
+        Biquad hp, body, presence, top;
+        void   prepare( float fs )
+        {
+            hp.highPass( fs, 55.f, 0.707f );
+            body.peak( fs, 230.f, 0.8f, 2.5f );
+            presence.peak( fs, 2800.f, 0.9f, -2.5f );
+            top.lowPass( fs, 7000.f, 0.6f );
+        }
+        float process( float x ) { return top.process( presence.process( body.process( hp.process( x ) ) ) ); }
+    };
+
     class Engine
     {
     public:
@@ -135,6 +183,8 @@ namespace openbeat::epiano
             for( auto& v : voices ) v = Voice{};
             tremPhase = 0;
             drvL = drvR = 0;
+            cabL = Cabinet{}, cabR = Cabinet{};
+            cabL.prepare( fs ), cabR.prepare( fs );
         }
 
         // Adds the instrument's output into L and R.
@@ -149,7 +199,7 @@ namespace openbeat::epiano
             // Tremolo depth: knob plus mod wheel. Smoothed per block.
             const float trDepthTarget = std::min( 1.f, p[TremDepth] + modWheel.load( std::memory_order_relaxed ) );
             const float trRate        = 0.6f + p[TremRate] * p[TremRate] * 9.f; // 0.6 .. 9.6 Hz
-            const float levelTarget   = p[Level] * p[Level] * 0.45f;
+            const float levelTarget   = p[Level] * p[Level] * 0.38f;
 
             // Amp drive: gain into an uneven soft clipper (2nd + 3rd harmonics, like a tube amp),
             // with the output level kept about the same. A gentle low-pass after it removes fizz.
@@ -204,8 +254,8 @@ namespace openbeat::epiano
                     }
                     else
                         drvL = l, drvR = r; // so turning drive on does not click
-                    L[k] += softLimit( l * gl );
-                    R[k] += softLimit( r * gr );
+                    L[k] += softLimit( cabL.process( l * gl ) );
+                    R[k] += softLimit( cabR.process( r * gr ) );
                 }
                 done += n;
             }
@@ -239,8 +289,9 @@ namespace openbeat::epiano
             int      note{ -1 };
             uint64_t age{ 0 };
 
-            float  phase{ 0 }, bellPhase{ 0 };
+            float  phase{ 0 }, bellPhase{ 0 }, barPhase{ 0 };
             float  inc{ 0 }, bellInc{ 0 }, bellAmp{ 0 };
+            float  barInc{ 0 }, barAmp{ 0 }, envBar{ 0 }, kBar{ 1 }; // tone bar: a second, near-unison vibration
             float  pitchBend{ 0 }, pitchBendK{ 0 }; // small sharp start on hard hits
             float  amp{ 0 }, vel{ 0 };
             float  envFast{ 0 }, envSlow{ 0 }, envBell{ 0 }, kFast{ 1 }, kSlow{ 1 }, kBell{ 1 };
@@ -248,8 +299,11 @@ namespace openbeat::epiano
             float  noise{ 0 }, kNoise{ 1 };
             uint32_t rng{ 22222 };
             float  bpLow{ 0 }, bpBand{ 0 }, bpF{ 0 }, bpQ{ 0 }; // hammer noise band-pass
-            float  lp{ 0 }, lpCoef{ 0 };                        // tone
+            float  svf1{ 0 }, svf2{ 0 }, svfG{ 0 }, svfK{ 1.4f }; // tone: 2-pole low-pass
+            float  cutNow{ 0 }, cutEnd{ 0 }, kCut16{ 1 };         // bright at the strike, mellows as it rings
+            int    svfCount{ 0 };
             float  hpX{ 0 }, hpY{ 0 }, hpCoef{ 0 };             // pickup DC block
+            float  pickPrev{ 0 }, pickNorm{ 1 };                // pickup rate-of-change
             float  panL{ 1 }, panR{ 1 };
 
             // Stealing: fade out quickly, then start the pending note.
@@ -283,6 +337,12 @@ namespace openbeat::epiano
             if( a < 0.9f ) return x;
             const float y = 0.9f + 0.1f * std::tanh( ( a - 0.9f ) * 10.f );
             return x < 0 ? -y : y;
+        }
+
+        static float rand01( uint32_t& r )
+        {
+            r = r * 1664525u + 1013904223u;
+            return (float)( r >> 8 ) * ( 1.f / 16777216.f );
         }
 
         float mtof( float Note ) const { return 440.f * std::pow( 2.f, ( Note - 69.f ) / 12.f ); }
@@ -405,8 +465,13 @@ namespace openbeat::epiano
                 v           = Voice{};
                 v.phase     = 0;
                 v.bellPhase = 0;
+                v.barPhase  = 1.3f; // out of phase with the tine, so the two drift in and out
                 v.rng       = 0x9E3779B9u ^ (uint32_t)( Note * 7919 + (int)ageCounter );
             }
+            // Small strike-to-strike differences, like a player's hand (loudness and brightness only;
+            // the pitch is never randomized).
+            const float humanA = 1.f + 0.08f * ( rand01( v.rng ) - 0.5f );
+            const float humanB = 1.f + 0.08f * ( rand01( v.rng ) - 0.5f );
             v.active    = true;
             v.held      = true;
             v.releasing = false;
@@ -420,20 +485,28 @@ namespace openbeat::epiano
             // Loudness: velocity curve, and low notes are bigger than high ones.
             const float curve = std::pow( vel, 1.4f );
             const float keyScale = 1.f - 0.3f * std::clamp( ( (float)Note - 60.f ) / 48.f, -0.5f, 1.f );
-            v.amp = ( ( 1.f - p[VelSens] ) * 0.6f + p[VelSens] * curve ) * keyScale;
+            v.amp = ( ( 1.f - p[VelSens] ) * 0.6f + p[VelSens] * curve ) * keyScale * humanA;
 
-            v.inc = 6.2831853f * f0 / fs;
+            // Tine and tone bar ring a hair apart (about 0.8 cents), which gives a slow, natural
+            // shimmer. They are placed either side of the true pitch, weighted by loudness, so
+            // the note's perceived pitch stays exactly on A=440 tuning.
+            const float barDetune = 0.00046f; // 0.8 cents
+            v.barAmp              = reed ? 0.f : 0.3f;
+            const float w         = v.barAmp / ( 1.f + v.barAmp );
+            v.inc                 = 6.2831853f * f0 * ( 1.f - w * barDetune ) / fs;
+            v.barInc              = 6.2831853f * f0 * ( 1.f + ( 1.f - w ) * barDetune ) / fs;
+            v.pickNorm            = 1.f / ( 2.f * std::sin( 0.5f * 6.2831853f * f0 / fs ) );
 
             // Bell overtone: a tine or reed's second bending mode sits near 6.27x the pitch.
             // It is not a whole-number harmonic, which is what makes it sound metallic.
             const float bellRatio = reed ? 5.4f : 6.27f;
             v.bellInc             = 6.2831853f * f0 * bellRatio / fs;
             const float bellFade  = std::clamp( ( 0.45f * fs - f0 * bellRatio ) / ( 0.1f * fs ), 0.f, 1.f ); // keep below Nyquist
-            v.bellAmp             = p[Bell] * ( reed ? 0.35f : 0.6f ) * ( 0.4f + 0.6f * vel ) * bellFade;
+            v.bellAmp             = p[Bell] * ( reed ? 0.3f : 0.09f ) * ( 0.35f + 0.65f * vel ) * bellFade; // tines: the pickup lifts it ~6x
 
-            // Hard hits start a few cents sharp and settle (tines do this).
-            v.pitchBend  = reed ? 0.f : vel * vel * 0.004f; // fraction of pitch, ~7 cents max
-            v.pitchBendK = perSample( 0.06f );
+            // Hard hits start slightly sharp and settle within ~0.1 s (real tines do this).
+            v.pitchBend  = reed ? 0.f : vel * vel * 0.0015f; // at most ~2.6 cents, gone after the attack
+            v.pitchBendK = perSample( 0.035f );
 
             // Decay: two stages (quick drop, then a long ring). Low notes ring longer.
             const float keyDecay = std::pow( 2.f, -( (float)Note - 40.f ) / 20.f );
@@ -444,20 +517,26 @@ namespace openbeat::epiano
             v.kFast   = perSample( slow * 0.12f );
             v.envSlow = 0.45f;
             v.envFast = 0.55f;
+            v.kBar    = perSample( slow * 1.3f );
+            v.envBar  = 1.f;
 
             v.envBell = 1.f;
-            v.kBell   = perSample( ( 0.03f + 0.35f * p[Bell] ) * std::pow( 2.f, -( (float)Note - 60.f ) / 30.f ) );
+            v.kBell   = perSample( ( 0.025f + 0.25f * p[Bell] ) * std::pow( 2.f, -( (float)Note - 60.f ) / 30.f ) );
 
-            // Hammer noise: a short thump/click band-passed above the note.
-            v.noise  = ( reed ? 0.10f : 0.07f ) * ( 0.2f + vel ) * ( 0.4f + 0.6f * p[Bell] );
-            v.kNoise = perSample( reed ? 0.006f : 0.003f );
-            const float bpHz = std::clamp( f0 * 8.f, 1200.f, 6000.f );
+            // Hammer: a soft felt "thock" a little above the note, not a bright click.
+            v.noise  = ( reed ? 0.05f : 0.035f ) * ( 0.15f + vel * vel ) * ( 0.5f + 0.5f * p[Bell] );
+            v.kNoise = perSample( reed ? 0.006f : 0.004f );
+            const float bpHz = std::clamp( f0 * 3.f, 300.f, 2500.f );
             v.bpF   = 2.f * std::sin( 3.14159265f * std::min( bpHz, 0.2f * fs ) / fs );
-            v.bpQ   = 1.2f;
+            v.bpQ   = 0.7f;
 
-            // Tone: one-pole low-pass. Harder hits are brighter.
-            const float cutoff = std::min( 0.45f * fs, 700.f * std::pow( 2.f, p[Tone] * 4.8f ) * ( 0.55f + 0.45f * vel ) + f0 * 2.f );
-            v.lpCoef = 1.f - std::exp( -6.2831853f * cutoff / fs );
+            // Tone: 2-pole low-pass. Harder hits are brighter, and every note starts brighter and
+            // mellows over its first half second, the way real tines and reeds do.
+            const float cutoff = std::min( 0.4f * fs, ( 600.f * std::pow( 2.f, p[Tone] * 4.6f ) * ( 0.5f + 0.5f * vel ) + f0 * 2.5f ) * humanB );
+            v.cutEnd = cutoff;
+            v.cutNow = std::min( 0.4f * fs, cutoff * ( 1.4f + 1.4f * vel ) );
+            v.kCut16 = std::pow( perSample( 0.25f ), 16.f );
+            v.svfCount = 0;
 
             // Pickup DC block (~30 Hz).
             v.hpCoef = std::exp( -6.2831853f * 30.f / fs );
@@ -472,13 +551,15 @@ namespace openbeat::epiano
         {
             // Pickup drive. Tine pickups add mostly 2nd harmonic (asymmetry, "bark");
             // reed pickups add odd harmonics and a buzzier edge.
-            const float drive = 0.6f + p[Bark] * ( reed ? 5.f : 4.f ) * ( 0.5f + 0.5f * p[VelSens] );
-            const float bias  = reed ? 0.12f + 0.1f * p[Bark] : 0.25f + 0.35f * p[Bark];
+            const float hiKey = std::clamp( ( (float)v.note - 72.f ) / 36.f, 0.f, 1.f ); // top octaves: gentler pickup
+            // Even soft notes get some pickup colour (a real tine is never a pure sine); Bark adds more.
+            const float drive = ( ( reed ? 1.2f : 1.7f ) + p[Bark] * ( reed ? 4.5f : 3.5f ) * ( 0.5f + 0.5f * p[VelSens] ) ) * ( 1.f - 0.4f * hiKey );
+            const float bias  = reed ? 0.15f + 0.1f * p[Bark] : 0.5f + 0.3f * p[Bark];
             // Output gain so a strong hit (amplitude 0.8) comes out at about the same level whatever
             // the drive: more bark adds growl and squash, not volume.
             const float tb    = fastTanh( bias );
             const float ref   = 0.8f;
-            const float norm  = reed ? 1.f : ref / ( fastTanh( ref * drive + bias ) - tb );
+            const float norm  = reed ? 1.f : 0.55f * ref / ( fastTanh( ref * drive + bias ) - tb ); // 0.55: match the reed level
             const float rnorm = ref / ( ( ref * drive + bias ) / ( 1.f + ref * drive + bias ) - bias / ( 1.f + bias ) );
 
             for( int i = 0; i < n; ++i )
@@ -488,16 +569,20 @@ namespace openbeat::epiano
 
                 const float fund = ( v.envFast + v.envSlow ) * fastSin( v.phase );
                 const float bell = v.bellAmp * v.envBell * fastSin( v.bellPhase );
+                const float bar  = v.barAmp * v.envBar * 0.45f * fastSin( v.barPhase );
                 v.phase += v.inc * bend;
                 v.bellPhase += v.bellInc * bend;
+                v.barPhase += v.barInc * bend;
                 if( v.phase >= 6.2831853f ) v.phase -= 6.2831853f;
                 if( v.bellPhase >= 6.2831853f ) v.bellPhase -= 6.2831853f;
+                if( v.barPhase >= 6.2831853f ) v.barPhase -= 6.2831853f;
 
                 v.envFast *= v.kFast;
                 v.envSlow *= v.kSlow;
                 v.envBell *= v.kBell;
+                v.envBar *= v.kBar;
 
-                const float x = v.amp * ( fund + bell );
+                const float x = v.amp * ( fund + bar + bell ) / ( 1.f + 0.45f * v.barAmp );
 
                 float y;
                 if( reed )
@@ -508,11 +593,34 @@ namespace openbeat::epiano
                 else
                     y = ( fastTanh( x * drive + bias ) - tb ) * norm;
 
-                // DC block, then tone.
+                // A magnetic pickup outputs the *rate of change* of the field, which lifts each
+                // harmonic by its number (2nd x2, 3rd x3). Scaled so the fundamental keeps its level.
+                // This is a big part of the classic tine "speak". Reed pickups are capacitive: no lift.
+                if( !reed )
+                {
+                    const float d = ( y - v.pickPrev ) * v.pickNorm;
+                    v.pickPrev    = y;
+                    y             = d;
+                }
+
+                // DC block, then tone (cutoff glides down every 16 samples).
                 const float hp = y - v.hpX + v.hpCoef * v.hpY;
                 v.hpX          = y;
                 v.hpY          = hp;
-                v.lp += v.lpCoef * ( hp - v.lp );
+                if( v.svfCount-- <= 0 )
+                {
+                    v.svfCount = 15;
+                    v.cutNow   = v.cutEnd + ( v.cutNow - v.cutEnd ) * v.kCut16;
+                    v.svfG     = std::tan( 3.14159265f * v.cutNow / fs );
+                }
+                // Topology-preserving state variable filter, low-pass output.
+                const float a1 = 1.f / ( 1.f + v.svfG * ( v.svfG + v.svfK ) );
+                const float v3 = hp - v.svf2;
+                const float v1 = a1 * v.svf1 + v.svfG * a1 * v3;
+                const float v2 = v.svf2 + v.svfG * v1;
+                v.svf1         = 2.f * v1 - v.svf1;
+                v.svf2         = 2.f * v2 - v.svf2;
+                const float lp = v2;
 
                 // Hammer noise.
                 v.rng          = v.rng * 1664525u + 1013904223u;
@@ -522,7 +630,7 @@ namespace openbeat::epiano
                 const float high = wn - v.bpLow - v.bpQ * v.bpBand;
                 v.bpBand += v.bpF * high;
 
-                float s = ( v.lp + v.bpBand ) * v.rel;
+                float s = ( lp + v.bpBand ) * v.rel;
                 if( v.releasing ) v.rel *= v.kRel;
                 if( v.stealing )
                 {
@@ -535,7 +643,7 @@ namespace openbeat::epiano
             }
 
             // Finished?
-            const float level = v.amp * ( v.envFast + v.envSlow + v.bellAmp * v.envBell ) * v.rel;
+            const float level = v.amp * ( v.envFast + v.envSlow + v.barAmp * v.envBar + v.bellAmp * v.envBell ) * v.rel;
             if( v.stealing && v.stealGain < 0.001f )
             {
                 const int note = v.pendingNote, vel = v.pendingVel;
@@ -564,6 +672,7 @@ namespace openbeat::epiano
         float tremPhase{ 0 };
         float trDepthSmoothed{ 0 }, levelSmoothed{ 0 };
         float drvL{ 0 }, drvR{ 0 }; // drive low-pass state
+        Cabinet cabL, cabR;
         float mixL[kChunk]{}, mixR[kChunk]{};
 
         std::atomic_flag        queueLock = ATOMIC_FLAG_INIT;

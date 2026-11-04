@@ -11,6 +11,10 @@
 
 #include "EPianoEngine.h"
 
+#if defined( __SSE__ ) || defined( __x86_64__ )
+    #include <pmmintrin.h>
+#endif
+
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -44,6 +48,11 @@ struct Note
 
 int main( int argc, char** argv )
 {
+#if defined( __SSE__ ) || defined( __x86_64__ )
+    // Flush tiny numbers to zero, as KICK does on its audio thread (keeps this tool fast).
+    _MM_SET_FLUSH_ZERO_MODE( _MM_FLUSH_ZERO_ON );
+    _MM_SET_DENORMALS_ZERO_MODE( _MM_DENORMALS_ZERO_ON );
+#endif
     const std::string out  = argc > 1 ? argv[1] : ".";
     const int         rate = 48000, block = 480; // KICK runs 480-sample blocks at 48 kHz
     int               failures = 0;
