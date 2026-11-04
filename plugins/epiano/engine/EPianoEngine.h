@@ -52,19 +52,20 @@ namespace openbeat::epiano
         Spread,  // stereo spread of low vs high notes
         Level,
         Drive,   // amp overdrive: warm crunch on the whole instrument
+        Chorus,  // stereo chorus, the classic neo-soul keys shimmer
         NumParams
     };
 
     // Names used as property keys in the KICK project file and on screen.
     inline const char* paramKey( int Id )
     {
-        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive" };
+        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive", "chorus" };
         return ( Id >= 0 && Id < NumParams ) ? keys[Id] : "";
     }
 
     inline const char* paramLabel( int Id )
     {
-        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive" };
+        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive", "Chorus" };
         return ( Id >= 0 && Id < NumParams ) ? labels[Id] : "";
     }
 
@@ -77,22 +78,22 @@ namespace openbeat::epiano
     };
 
     // Factory presets. Names avoid other companies' trademarks on purpose.
-    // The first three are the modern neo-soul / R&B set; the first one is the default.
-    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive
+    // The first three are the neo-soul / R&B set; the first one is the default.
+    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus
     inline const std::array<Preset, 11>& factoryPresets()
     {
         static const std::array<Preset, 11> p = { {
-            { "Neo Soul", { 0.f, 0.40f, 0.30f, 0.60f, 0.30f, 0.25f, 0.30f, 0.75f, 0.35f, 0.55f, 0.78f, 0.20f } },
-            { "Velvet R&B", { 0.f, 0.30f, 0.15f, 0.70f, 0.25f, 0.40f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.10f } },
-            { "Dirty Neo", { 0.f, 0.55f, 0.60f, 0.50f, 0.35f, 0.15f, 0.40f, 0.85f, 0.25f, 0.40f, 0.65f, 0.60f } },
-            { "Classic Tines", { 0.f, 0.50f, 0.35f, 0.55f, 0.40f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f } },
-            { "Suitcase Trem", { 0.f, 0.55f, 0.40f, 0.60f, 0.45f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f } },
-            { "Lofi Dusty", { 0.f, 0.22f, 0.20f, 0.45f, 0.20f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.80f, 0.15f } },
-            { "Bell Ballad", { 0.f, 0.70f, 0.15f, 0.75f, 0.85f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f } },
-            { "Funky Bark", { 0.f, 0.65f, 0.90f, 0.40f, 0.35f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.60f, 0.10f } },
-            { "Reed Classic", { 1.f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f } },
-            { "Reed Vibrato", { 1.f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f } },
-            { "Reed Grit", { 1.f, 0.70f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f } },
+            { "Neo Soul", { 0.f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f } },
+            { "Velvet R&B", { 0.f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f } },
+            { "Dirty Neo", { 0.f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f } },
+            { "Classic Tines", { 0.f, 0.50f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f } },
+            { "Suitcase Trem", { 0.f, 0.50f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f } },
+            { "Lofi Dusty", { 0.f, 0.22f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.80f, 0.15f, 0.30f } },
+            { "Bell Ballad", { 0.f, 0.60f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f } },
+            { "Funky Bark", { 0.f, 0.60f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.60f, 0.10f, 0.00f } },
+            { "Reed Classic", { 1.f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f } },
+            { "Reed Vibrato", { 1.f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f } },
+            { "Reed Grit", { 1.f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f } },
         } };
         return p;
     }
@@ -185,6 +186,8 @@ namespace openbeat::epiano
             drvL = drvR = 0;
             cabL = Cabinet{}, cabR = Cabinet{};
             cabL.prepare( fs ), cabR.prepare( fs );
+            std::memset( chBufL, 0, sizeof( chBufL ) ), std::memset( chBufR, 0, sizeof( chBufR ) );
+            chPos = 0, chPhase = 0;
         }
 
         // Adds the instrument's output into L and R.
@@ -210,6 +213,12 @@ namespace openbeat::epiano
             const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
             const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
             const bool  driveOn  = drv > 0.002f;
+
+            // Chorus: two short delays swept slowly in opposite directions, blended with the dry
+            // sound. Mix and sweep width both follow the knob.
+            const float chorusTarget = p[Chorus];
+            const float chStart = chorusSmoothed, chStep = ( chorusTarget - chStart ) / (float)std::max( 1, NumSamples );
+            const float chRate  = 0.4f + 0.3f * chorusTarget; // Hz
 
             const float trStart = trDepthSmoothed, trStep = ( trDepthTarget - trStart ) / (float)std::max( 1, NumSamples );
             const float lvStart = levelSmoothed, lvStep = ( levelTarget - lvStart ) / (float)std::max( 1, NumSamples );
@@ -254,12 +263,31 @@ namespace openbeat::epiano
                     }
                     else
                         drvL = l, drvR = r; // so turning drive on does not click
+
+                    // Chorus (always running, so turning it up never clicks).
+                    {
+                        const float mix = chStart + chStep * (float)k;
+                        chBufL[chPos] = l;
+                        chBufR[chPos] = r;
+                        const float lfo   = fastSin( chPhase );
+                        chPhase += 6.2831853f * chRate / fs;
+                        if( chPhase >= 6.2831853f ) chPhase -= 6.2831853f;
+                        // Narrow sweep: the wet copy wobbles at most ~4 cents, so the piano still sounds in tune.
+                        const float base  = 0.007f * fs, width = ( 0.0002f + 0.0005f * mix ) * fs;
+                        const float wl    = readDelay( chBufL, chPos, base + width * lfo );
+                        const float wr    = readDelay( chBufR, chPos, base - width * lfo );
+                        chPos             = ( chPos + 1 ) & ( kChorusLen - 1 );
+                        const float wet   = 0.55f * mix, dry = 1.f - 0.3f * mix;
+                        l                 = l * dry + wl * wet;
+                        r                 = r * dry + wr * wet;
+                    }
                     L[k] += softLimit( cabL.process( l * gl ) );
                     R[k] += softLimit( cabR.process( r * gr ) );
                 }
                 done += n;
             }
             trDepthSmoothed = trDepthTarget;
+            chorusSmoothed  = chorusTarget;
             levelSmoothed   = levelTarget;
         }
 
@@ -293,6 +321,7 @@ namespace openbeat::epiano
             float  inc{ 0 }, bellInc{ 0 }, bellAmp{ 0 };
             float  barInc{ 0 }, barAmp{ 0 }, envBar{ 0 }, kBar{ 1 }; // tone bar: a second, near-unison vibration
             float  pitchBend{ 0 }, pitchBendK{ 0 }; // small sharp start on hard hits
+            float  att{ 0 }, kAtt{ 0 };              // smooth onset
             float  amp{ 0 }, vel{ 0 };
             float  envFast{ 0 }, envSlow{ 0 }, envBell{ 0 }, kFast{ 1 }, kSlow{ 1 }, kBell{ 1 };
             float  rel{ 1 }, kRel{ 1 };
@@ -392,12 +421,14 @@ namespace openbeat::epiano
             if( Note < 0 || Note > 127 ) return;
             if( Velocity <= 0 ) return stopNote( Note );
 
-            // Same note again: re-strike the same tine, keeping its phase (no click).
+            // Same note again: the ringing note fades out quickly while a fresh strike starts,
+            // so there is no sudden jump (which would click).
             for( auto& v : voices )
                 if( v.active && !v.stealing && v.note == Note )
                 {
-                    strike( v, Note, Velocity, true );
-                    return;
+                    releaseVoice( v );
+                    v.kRel = perSample( 0.02f );
+                    v.note = -1; // no longer this key's voice
                 }
 
             for( auto& v : voices )
@@ -422,7 +453,7 @@ namespace openbeat::epiano
                     if( v.age < victim->age ) victim = &v;
             }
             victim->stealing    = true;
-            victim->kSteal      = perSample( 0.004f );
+            victim->kSteal      = perSample( 0.006f );
             victim->pendingNote = Note;
             victim->pendingVel  = Velocity;
         }
@@ -465,13 +496,15 @@ namespace openbeat::epiano
                 v           = Voice{};
                 v.phase     = 0;
                 v.bellPhase = 0;
-                v.barPhase  = 1.3f; // out of phase with the tine, so the two drift in and out
+                v.barPhase  = 0.f;
                 v.rng       = 0x9E3779B9u ^ (uint32_t)( Note * 7919 + (int)ageCounter );
             }
             // Small strike-to-strike differences, like a player's hand (loudness and brightness only;
             // the pitch is never randomized).
             const float humanA = 1.f + 0.08f * ( rand01( v.rng ) - 0.5f );
             const float humanB = 1.f + 0.08f * ( rand01( v.rng ) - 0.5f );
+            v.att       = 0.f; // hammer contact: the tine is pushed into motion over ~1 ms, not instantly
+            v.kAtt      = perSample( 0.0007f );
             v.active    = true;
             v.held      = true;
             v.releasing = false;
@@ -497,12 +530,12 @@ namespace openbeat::epiano
             v.barInc              = 6.2831853f * f0 * ( 1.f + ( 1.f - w ) * barDetune ) / fs;
             v.pickNorm            = 1.f / ( 2.f * std::sin( 0.5f * 6.2831853f * f0 / fs ) );
 
-            // Bell overtone: a tine or reed's second bending mode sits near 6.27x the pitch.
-            // It is not a whole-number harmonic, which is what makes it sound metallic.
-            const float bellRatio = reed ? 5.4f : 6.27f;
+            // Bell: a short chime two octaves up (tine) or an octave and a fifth up (reed).
+            // Whole-number ratios keep it sounding like a key, not a metal bar or a drum.
+            const float bellRatio = reed ? 3.f : 4.f;
             v.bellInc             = 6.2831853f * f0 * bellRatio / fs;
             const float bellFade  = std::clamp( ( 0.45f * fs - f0 * bellRatio ) / ( 0.1f * fs ), 0.f, 1.f ); // keep below Nyquist
-            v.bellAmp             = p[Bell] * ( reed ? 0.3f : 0.09f ) * ( 0.35f + 0.65f * vel ) * bellFade; // tines: the pickup lifts it ~6x
+            v.bellAmp             = p[Bell] * ( reed ? 0.25f : 0.1f ) * ( 0.3f + 0.7f * vel ) * bellFade; // tines: the pickup lifts it 4x
 
             // Hard hits start slightly sharp and settle within ~0.1 s (real tines do this).
             v.pitchBend  = reed ? 0.f : vel * vel * 0.0015f; // at most ~2.6 cents, gone after the attack
@@ -582,7 +615,8 @@ namespace openbeat::epiano
                 v.envBell *= v.kBell;
                 v.envBar *= v.kBar;
 
-                const float x = v.amp * ( fund + bar + bell ) / ( 1.f + 0.45f * v.barAmp );
+                v.att         = 1.f - ( 1.f - v.att ) * v.kAtt;
+                const float x = v.att * v.amp * ( fund + bar + bell ) / ( 1.f + 0.45f * v.barAmp );
 
                 float y;
                 if( reed )
@@ -673,6 +707,21 @@ namespace openbeat::epiano
         float trDepthSmoothed{ 0 }, levelSmoothed{ 0 };
         float drvL{ 0 }, drvR{ 0 }; // drive low-pass state
         Cabinet cabL, cabR;
+
+        static constexpr int kChorusLen = 4096; // power of two, ~85 ms at 48 kHz
+        float                chBufL[kChorusLen]{}, chBufR[kChorusLen]{};
+        int                  chPos{ 0 };
+        float                chPhase{ 0 }, chorusSmoothed{ 0 };
+
+        float readDelay( const float* Buf, int Pos, float Delay ) const
+        {
+            float rp = (float)Pos - Delay;
+            while( rp < 0 ) rp += (float)kChorusLen;
+            const int   i0 = (int)rp;
+            const float fr = rp - (float)i0;
+            const float a = Buf[i0 & ( kChorusLen - 1 )], b = Buf[( i0 + 1 ) & ( kChorusLen - 1 )];
+            return a + ( b - a ) * fr;
+        }
         float mixL[kChunk]{}, mixR[kChunk]{};
 
         std::atomic_flag        queueLock = ATOMIC_FLAG_INIT;

@@ -21,7 +21,7 @@ It starts on the "Neo Soul" preset. Press Edit on the program to open its sound 
 | Filter | dark to bright (saved as `tone`) | 70 |
 | Bark | pickup growl on hard hits | 71 |
 | Decay | how long notes ring | 72 |
-| Bell | metallic attack overtone | 73 |
+| Bell | soft chime two octaves up at the attack | 73 |
 | Trem Depth | tremolo amount (mod wheel adds to it) | 74 |
 | Trem Rate | tremolo speed, 0.6 to 9.6 Hz | 75 |
 | Vel Sens | how much velocity changes volume and bark | 76 |
@@ -29,6 +29,7 @@ It starts on the "Neo Soul" preset. Press Edit on the program to open its sound 
 | Spread | low notes left, high notes right | 78 |
 | Level | output level | 79 |
 | Drive | amp overdrive, warm crunch | 80 |
+| Chorus | stereo chorus shimmer (kept narrow so it stays in tune) | 81 |
 
 CC 64 is the sustain pedal and program change picks a factory preset (0 to 10). New programs start on "Neo Soul".
 
