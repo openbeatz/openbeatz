@@ -58,6 +58,7 @@ juce_add_plugin(OpenBeatzEPiano
     AU_MAIN_TYPE                kAudioUnitType_MusicDevice
     VST3_CATEGORIES             Instrument Synth
     DESCRIPTION                 "Synthesized electric piano"
+    ICON_BIG                    "${CMAKE_CURRENT_LIST_DIR}/icon/OpenBeatzEPiano.png"
     MICROPHONE_PERMISSION_ENABLED FALSE
     BACKGROUND_AUDIO_ENABLED    TRUE
     IPHONE_SCREEN_ORIENTATIONS  UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
