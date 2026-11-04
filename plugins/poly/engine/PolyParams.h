@@ -28,6 +28,7 @@ enum Param
     SpaceMix, SpaceSize,
     // Playing
     Voices, VoiceMode, Detune, Glide, Velocity, Analog, WheelMode, WheelDepth, BendRange, Volume,
+    WheelRate, // added later: kept at the end so saved automation keeps its place
     NumParams
 };
 
@@ -119,6 +120,7 @@ inline const ParamInfo& paramInfo( int p )
         { "wheeldepth", "Wheel Amt", nullptr, 0.5f },
         { "bendrange", "Bend", "+/-1|+/-2|+/-3|+/-5|+/-7|+/-12|+/-24", 1 },
         { "volume", "Volume", nullptr, 0.7f },
+        { "wheelrate", "Wheel Rate", nullptr, 0.0f },
     };
     return info[( p >= 0 && p < NumParams ) ? p : 0];
 }
@@ -142,6 +144,10 @@ inline double lfoDelaySec( float n ) { return 4.0 * n * n; }                    
 inline double glideSec( float n ) { return n < 0.005f ? 0.0 : 2.0 * std::pow( n, 2.2 ); }
 inline double detuneCents( float n ) { return 40.0 * std::pow( n, 1.5 ); }       // unison spread, 0 .. 40 ct
 inline double spaceSec( float n ) { return 0.4 * std::pow( 20.0, n ); }          // reverb time 0.4 .. 8 s
+
+// Mod wheel speed: at the bottom the wheel follows the main LFO; above that its own 0.3 .. 15 Hz.
+inline bool   wheelFollowsLfo( float n ) { return n < 0.02f; }
+inline double wheelHz( float n ) { return 0.3 * std::pow( 50.0, ( n - 0.02 ) / 0.98 ); }
 
 inline std::string valueText( int p, float v )
 {
@@ -171,6 +177,10 @@ inline std::string valueText( int p, float v )
         case Glide:
             if( v < 0.005f ) std::snprintf( buf, sizeof buf, "off" );
             else time( glideSec( v ) );
+            break;
+        case WheelRate:
+            if( wheelFollowsLfo( v ) ) std::snprintf( buf, sizeof buf, "LFO" );
+            else std::snprintf( buf, sizeof buf, "%.2f Hz", wheelHz( v ) );
             break;
         case Detune: std::snprintf( buf, sizeof buf, "%d ct", (int)std::lround( detuneCents( v ) ) ); break;
         case SpaceSize: time( spaceSec( v ) ); break;

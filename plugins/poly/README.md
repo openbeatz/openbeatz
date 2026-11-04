@@ -34,7 +34,9 @@ The engine (`engine/`) is our own code, plain C++ with no JUCE, so it can move t
 - **VOICES**: 6, 8, 12 or 16 voices; Mode Poly, Unison (all voices on one note, spread by
   Detune) or Mono; Glide.
 - **PLAYING**: Velocity (playing harder opens the filter and gets louder), Analog, what the
-  mod wheel does (Vibrato, Wah, Open = brighter, Tremolo) and how much, Bend range.
+  mod wheel does (Vibrato, Wah, Open = brighter, Tremolo), how much (Wheel Amt) and how fast
+  (Wheel Rate: at the bottom it follows the LFO's Rate and Sync, above that its own speed from
+  0.3 to 15 Hz), Bend range.
 - **OUTPUT**: Volume.
 - Pitch and mod wheels on screen, Oct - / Oct + for the on-screen keys.
 - Double-tap any fader to reset it.

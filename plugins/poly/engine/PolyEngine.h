@@ -809,6 +809,8 @@ private:
             lfoInc = lfoHz( v_f( LfoRate ) ) / osr;
         lfoDelay = lfoDelaySec( v_f( LfoDelay ) );
         wheelAmt = detail::clamp( wheel + touch, 0.0, 1.0 ) * v_f( WheelDepth );
+        wheelOwn = !wheelFollowsLfo( v_f( WheelRate ) );
+        wheelInc = wheelOwn ? wheelHz( v_f( WheelRate ) ) / osr : 0.0;
 
         if( firstSmooth ) { cur = target; firstSmooth = false; }
         smoothCoef = 1.0 - std::exp( -1.0 / ( 0.004 * osr ) );
@@ -838,14 +840,22 @@ private:
         const double fade = lfoDelay <= 0.0 ? 1.0 : detail::clamp( ( lfoDelayT - 0.4 * lfoDelay ) / ( 0.6 * lfoDelay ), 0.0, 1.0 );
         const double lfoD = lfoSmooth * fade;
 
-        // the mod wheel's own LFO move (no delay, so it answers the hand at once)
+        // the mod wheel's move (no delay, so it answers the hand at once): the main LFO, or its own
+        // sine at Wheel Rate
+        double wl = lfoSmooth;
+        if( wheelOwn )
+        {
+            wheelPhase += wheelInc;
+            if( wheelPhase >= 1.0 ) wheelPhase -= 1.0;
+            wl = std::sin( 2 * detail::kPi * wheelPhase );
+        }
         double wheelPitch = 0, wheelOct = 0, wheelAmp = 1;
         switch( wheelMode )
         {
-            case WheelVibrato: wheelPitch = lfoSmooth * wheelAmt * 0.6; break;
-            case WheelWah: wheelOct = ( 0.5 + 0.5 * lfoSmooth ) * wheelAmt * 3.5; break;
+            case WheelVibrato: wheelPitch = wl * wheelAmt * 0.6; break;
+            case WheelWah: wheelOct = ( 0.5 + 0.5 * wl ) * wheelAmt * 3.5; break;
             case WheelOpen: wheelOct = wheelAmt * 4.0; break;
-            case WheelTremolo: wheelAmp = 1.0 - 0.85 * wheelAmt * ( 0.5 + 0.5 * lfoSmooth ); break;
+            case WheelTremolo: wheelAmp = 1.0 - 0.85 * wheelAmt * ( 0.5 + 0.5 * wl ); break;
             default: break;
         }
 
@@ -945,7 +955,8 @@ private:
     bool     firstSmooth = true;
     double   smoothCoef = 0.01, gateCoef = 0.01, glideCoef = 1;
     double   rangeSemi = 0, analog = 0, envSign = 1, keyTrack = 0, velAmt = 0, bendSemi = 2, uniCents = 0;
-    double   dcoLfo = 0, vcfLfo = 0, envOct = 0, wheelAmt = 0, uniGain = 1;
+    double   dcoLfo = 0, vcfLfo = 0, envOct = 0, wheelAmt = 0, uniGain = 1, wheelPhase = 0, wheelInc = 0;
+    bool     wheelOwn = false;
     int      pwmMode = 0, wheelMode = 0, lfoShape = 0, hpfMode = 1, driftCount = 0;
     bool     vcaGate = false;
     double   lfoPhase = 0, lfoInc = 0, lfoSmooth = 0, shValue = 0, lfoDelay = 0, lfoDelayT = 0;

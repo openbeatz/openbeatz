@@ -222,7 +222,7 @@ PolyEditor::PolyEditor( PolyProcessor& p )
           { "TAPE", { poly::Wow, poly::Saturate, poly::Tone, poly::Hiss, poly::Crush }, colours::teal },
           { "SPACE", { poly::SpaceMix, poly::SpaceSize }, colours::teal } },
         { { "VOICES", { poly::Voices, poly::VoiceMode, poly::Detune, poly::Glide }, colours::lilac },
-          { "PLAYING", { poly::Velocity, poly::Analog, poly::WheelMode, poly::WheelDepth, poly::BendRange }, colours::lilac },
+          { "PLAYING", { poly::Velocity, poly::Analog, poly::WheelMode, poly::WheelDepth, poly::WheelRate, poly::BendRange }, colours::lilac },
           { "OUTPUT", { poly::Volume }, colours::accent } },
     };
     for( auto& row : rows )
