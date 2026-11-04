@@ -1,0 +1,64 @@
+# Builds the OpenBeatz Mono plugin: the Mac AU (downloadable) and an iPad AUv3 compile check.
+# The iPad build here is unsigned; to put it on your own iPad, use plugins/mono/ios/open-in-xcode.sh on your Mac.
+name: Mono plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/mono/**'
+      - '.github/workflows/mono-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render every sound
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -I plugins/mono/engine plugins/mono/tools/mono_render.cpp -o mono_render
+          mkdir -p demos && ./mono_render demos
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU, standalone app and smoke test
+        run: |
+          cmake -S plugins/mono -B build/mono -G Xcode -DOBZ_BUILD_TESTS=ON
+          cmake --build build/mono --config Release -- -quiet
+      - name: Smoke test (plays every sound)
+        run: |
+          "$(find build/mono -path '*Release*' -name OpenBeatzMonoTest -type f -perm -u+x | head -1)"
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/mono/OpenBeatzMono_artefacts/Release/AU/OpenBeatz Mono.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObMn Obtz
+      - name: Package
+        run: |
+          cd build/mono/OpenBeatzMono_artefacts/Release
+          ditto -c -k --keepParent "AU/OpenBeatz Mono.component" "$RUNNER_TEMP/OpenBeatz-Mono-AU-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenBeatz-Mono-AU-mac
+          path: ${{ runner.temp }}/OpenBeatz-Mono-AU-mac.zip
+          retention-days: 30
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/mono -B build/mono-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/mono-ios --config Release --target OpenBeatzMono_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          find build/mono-ios -name '*.appex' -maxdepth 6
