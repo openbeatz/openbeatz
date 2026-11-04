@@ -1,0 +1,51 @@
+// Plays a chord through the plugin (no host, no screen) and checks it makes sound and goes quiet.
+// Build with -DOBZ_BUILD_TESTS=ON, then run OpenBeatzEPianoTest.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "PluginProcessor.h"
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    EPianoProcessor proc;
+    const int block = 256;
+    proc.setPlayConfigDetails( 0, 2, 48000.0, block );
+    proc.prepareToPlay( 48000.0, block );
+
+    int failures = 0;
+    for( int preset = 0; preset < proc.getNumPrograms(); ++preset )
+    {
+        proc.setCurrentProgram( preset );
+        juce::AudioBuffer<float> buf( 2, block );
+        float peak = 0, tail = 0;
+        for( int b = 0; b < 48000 * 6 / block; ++b )
+        {
+            juce::MidiBuffer midi;
+            if( b == 0 )
+                for( int n : { 53, 57, 60, 64 } ) midi.addEvent( juce::MidiMessage::noteOn( 1, n, (juce::uint8)100 ), 17 );
+            if( b == 48000 / block )
+                for( int n : { 53, 57, 60, 64 } ) midi.addEvent( juce::MidiMessage::noteOff( 1, n ), 3 );
+            proc.processBlock( buf, midi );
+            const float m = buf.getMagnitude( 0, block );
+            if( !std::isfinite( m ) ) { peak = -1; break; }
+            if( b < 48000 / block ) peak = std::max( peak, m );
+            if( b >= 48000 * 5 / block ) tail = std::max( tail, m );
+        }
+        const bool ok = peak > 0.02f && peak < 1.5f && tail < 0.01f;
+        std::printf( "%-14s peak %.3f  tail %.5f  %s\n", proc.getProgramName( preset ).toRawUTF8(), peak, tail, ok ? "ok" : "FAIL" );
+        failures += ok ? 0 : 1;
+    }
+
+    // State save/restore keeps the knob settings.
+    proc.setCurrentProgram( 7 );
+    juce::MemoryBlock state;
+    proc.getStateInformation( state );
+    proc.setCurrentProgram( 0 );
+    proc.setStateInformation( state.getData(), (int)state.getSize() );
+    const bool restored = proc.getCurrentProgram() == 7
+                          && std::abs( proc.params.getRawParameterValue( "bark" )->load() - openbeat::epiano::factoryPresets()[7].values[openbeat::epiano::Bark] ) < 1e-4f;
+    std::printf( "state restore %s\n", restored ? "ok" : "FAIL" );
+    failures += restored ? 0 : 1;
+
+    return failures == 0 ? 0 : 1;
+}

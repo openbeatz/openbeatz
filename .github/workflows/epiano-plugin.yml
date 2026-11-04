@@ -1,0 +1,55 @@
+# Builds the OpenBeatz EPiano plugin: the Mac AU (downloadable) and an iPad AUv3 compile check.
+# The iPad build here is unsigned; to put it on your own iPad, use plugins/epiano/ios/open-in-xcode.sh on your Mac.
+name: EPiano plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/epiano/**'
+      - 'Kick/modules/engine/audio_program/synth/epiano/**'
+      - '.github/workflows/epiano-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU, standalone app and smoke test
+        run: |
+          cmake -S plugins/epiano -B build/epiano -G Xcode -DOBZ_BUILD_TESTS=ON
+          cmake --build build/epiano --config Release -- -quiet
+      - name: Smoke test (plays every preset)
+        run: |
+          "$(find build/epiano -path '*Release*' -name OpenBeatzEPianoTest -type f -perm -u+x | head -1)"
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/epiano/OpenBeatzEPiano_artefacts/Release/AU/OpenBeatz EPiano.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObEp Obtz
+      - name: Package
+        run: |
+          cd build/epiano/OpenBeatzEPiano_artefacts/Release
+          ditto -c -k --keepParent "AU/OpenBeatz EPiano.component" "$RUNNER_TEMP/OpenBeatz-EPiano-AU-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenBeatz-EPiano-AU-mac
+          path: ${{ runner.temp }}/OpenBeatz-EPiano-AU-mac.zip
+          retention-days: 30
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/epiano -B build/epiano-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/epiano-ios --config Release --target OpenBeatzEPiano_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          find build/epiano-ios -name '*.appex' -maxdepth 6
