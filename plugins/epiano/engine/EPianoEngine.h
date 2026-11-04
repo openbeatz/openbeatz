@@ -124,6 +124,13 @@ namespace openbeat::epiano
             const float w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
             set( ( 1 - c ) / 2, 1 - c, ( 1 - c ) / 2, 1 + al, -2 * c, 1 - al );
         }
+        void highShelf( float fs, float f, float dB )
+        {
+            const float A = std::pow( 10.f, dB / 40.f ), w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / 2 * std::sqrt( 2.f );
+            const float sA = 2 * std::sqrt( A ) * al;
+            set( A * ( ( A + 1 ) + ( A - 1 ) * c + sA ), -2 * A * ( ( A - 1 ) + ( A + 1 ) * c ), A * ( ( A + 1 ) + ( A - 1 ) * c - sA ),
+                 ( A + 1 ) - ( A - 1 ) * c + sA, 2 * ( ( A - 1 ) - ( A + 1 ) * c ), ( A + 1 ) - ( A - 1 ) * c - sA );
+        }
         void peak( float fs, float f, float q, float dB )
         {
             const float A = std::pow( 10.f, dB / 40.f ), w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
@@ -186,6 +193,8 @@ namespace openbeat::epiano
             drvL = drvR = 0;
             cabL = Cabinet{}, cabR = Cabinet{};
             cabL.prepare( fs ), cabR.prepare( fs );
+            trebleL = Biquad{}, trebleR = Biquad{};
+            trebleTone = -1;
             std::memset( chBufL, 0, sizeof( chBufL ) ), std::memset( chBufR, 0, sizeof( chBufR ) );
             chPos = 0, chPhase = 0;
         }
@@ -202,7 +211,8 @@ namespace openbeat::epiano
             // Tremolo depth: knob plus mod wheel. Smoothed per block.
             const float trDepthTarget = std::min( 1.f, p[TremDepth] + modWheel.load( std::memory_order_relaxed ) );
             const float trRate        = 0.6f + p[TremRate] * p[TremRate] * 9.f; // 0.6 .. 9.6 Hz
-            const float levelTarget   = p[Level] * p[Level] * 0.38f;
+            // Filter adds or removes overtones; this keeps the overall loudness about the same.
+            const float levelTarget   = p[Level] * p[Level] * 0.38f * ( 1.2f - 0.5f * p[Tone] );
 
             // Amp drive: gain into an uneven soft clipper (2nd + 3rd harmonics, like a tube amp),
             // with the output level kept about the same. A gentle low-pass after it removes fizz.
@@ -216,9 +226,21 @@ namespace openbeat::epiano
 
             // Chorus: two short delays swept slowly in opposite directions, blended with the dry
             // sound. Mix and sweep width both follow the knob.
+            // Filter's treble shelf at 1.8 kHz: -9 dB fully down (dark, round) to +12 dB fully up
+            // (bright, glassy). Recomputed only when the knob moves.
+            if( std::fabs( p[Tone] - trebleTone ) > 0.004f )
+            {
+                trebleTone = p[Tone];
+                const float db = -9.f + 21.f * trebleTone;
+                Biquad nl, nr;
+                nl.highShelf( fs, 1800.f, db ), nr.highShelf( fs, 1800.f, db );
+                trebleL.b0 = nl.b0, trebleL.b1 = nl.b1, trebleL.b2 = nl.b2, trebleL.a1 = nl.a1, trebleL.a2 = nl.a2;
+                trebleR.b0 = nr.b0, trebleR.b1 = nr.b1, trebleR.b2 = nr.b2, trebleR.a1 = nr.a1, trebleR.a2 = nr.a2;
+            }
+
             const float chorusTarget = p[Chorus];
             const float chStart = chorusSmoothed, chStep = ( chorusTarget - chStart ) / (float)std::max( 1, NumSamples );
-            const float chRate  = 0.4f + 0.3f * chorusTarget; // Hz
+            const float chRate  = 0.5f + 0.4f * chorusTarget; // Hz
 
             const float trStart = trDepthSmoothed, trStep = ( trDepthTarget - trStart ) / (float)std::max( 1, NumSamples );
             const float lvStart = levelSmoothed, lvStep = ( levelTarget - lvStart ) / (float)std::max( 1, NumSamples );
@@ -272,17 +294,19 @@ namespace openbeat::epiano
                         const float lfo   = fastSin( chPhase );
                         chPhase += 6.2831853f * chRate / fs;
                         if( chPhase >= 6.2831853f ) chPhase -= 6.2831853f;
-                        // Narrow sweep: the wet copy wobbles at most ~4 cents, so the piano still sounds in tune.
-                        const float base  = 0.007f * fs, width = ( 0.0002f + 0.0005f * mix ) * fs;
+                        // The wet copy sweeps up to ~2.2 ms (about +-20 cents at full Chorus), which is
+                        // what makes a chorus audible. The dry sound is untouched, so the pitch you hear
+                        // stays centred.
+                        const float base  = 0.008f * fs, width = ( 0.0004f + 0.0018f * mix ) * fs;
                         const float wl    = readDelay( chBufL, chPos, base + width * lfo );
                         const float wr    = readDelay( chBufR, chPos, base - width * lfo );
                         chPos             = ( chPos + 1 ) & ( kChorusLen - 1 );
-                        const float wet   = 0.55f * mix, dry = 1.f - 0.3f * mix;
+                        const float wet   = 0.75f * mix, dry = 1.f - 0.35f * mix;
                         l                 = l * dry + wl * wet;
                         r                 = r * dry + wr * wet;
                     }
-                    L[k] += softLimit( cabL.process( l * gl ) );
-                    R[k] += softLimit( cabR.process( r * gr ) );
+                    L[k] += softLimit( cabL.process( trebleL.process( l * gl ) ) );
+                    R[k] += softLimit( cabR.process( trebleR.process( r * gr ) ) );
                 }
                 done += n;
             }
@@ -329,7 +353,8 @@ namespace openbeat::epiano
             uint32_t rng{ 22222 };
             float  bpLow{ 0 }, bpBand{ 0 }, bpF{ 0 }, bpQ{ 0 }; // hammer noise band-pass
             float  svf1{ 0 }, svf2{ 0 }, svfG{ 0 }, svfK{ 1.4f }; // tone: 2-pole low-pass
-            float  cutNow{ 0 }, cutEnd{ 0 }, kCut16{ 1 };         // bright at the strike, mellows as it rings
+            float  cutNow{ 0 }, cutBoost{ 0 }, kCut16{ 1 };       // bright at the strike, mellows as it rings
+            float  cutVel{ 1 }, cutKey{ 0 }, cutHuman{ 1 };       // per-strike parts of the cutoff (Filter is read live)
             int    svfCount{ 0 };
             float  hpX{ 0 }, hpY{ 0 }, hpCoef{ 0 };             // pickup DC block
             float  pickPrev{ 0 }, pickNorm{ 1 };                // pickup rate-of-change
@@ -565,10 +590,13 @@ namespace openbeat::epiano
 
             // Tone: 2-pole low-pass. Harder hits are brighter, and every note starts brighter and
             // mellows over its first half second, the way real tines and reeds do.
-            const float cutoff = std::min( 0.4f * fs, ( 600.f * std::pow( 2.f, p[Tone] * 4.6f ) * ( 0.5f + 0.5f * vel ) + f0 * 2.5f ) * humanB );
-            v.cutEnd = cutoff;
-            v.cutNow = std::min( 0.4f * fs, cutoff * ( 1.4f + 1.4f * vel ) );
-            v.kCut16 = std::pow( perSample( 0.25f ), 16.f );
+            // The Filter knob itself is read while the note plays (renderVoice), so turning it
+            // changes notes that are already ringing.
+            v.cutVel   = 0.5f + 0.5f * vel;
+            v.cutKey   = f0 * 2.5f;
+            v.cutHuman = humanB;
+            v.cutBoost = 0.4f + 1.4f * vel;
+            v.kCut16   = std::pow( perSample( 0.25f ), 16.f );
             v.svfCount = 0;
 
             // Pickup DC block (~30 Hz).
@@ -586,7 +614,15 @@ namespace openbeat::epiano
             // reed pickups add odd harmonics and a buzzier edge.
             const float hiKey = std::clamp( ( (float)v.note - 72.f ) / 36.f, 0.f, 1.f ); // top octaves: gentler pickup
             // Even soft notes get some pickup colour (a real tine is never a pure sine); Bark adds more.
-            const float drive = ( ( reed ? 1.2f : 1.7f ) + p[Bark] * ( reed ? 4.5f : 3.5f ) * ( 0.5f + 0.5f * p[VelSens] ) ) * ( 1.f - 0.4f * hiKey );
+            // Filter also sets how hard the pickup is driven, so bright settings have real overtones
+            // for the filter to let through, and dark settings are closer to a pure, round tone.
+            const float toneDrive = 0.6f + 0.9f * p[Tone];
+            const float drive = ( ( reed ? 1.2f : 1.7f ) + p[Bark] * ( reed ? 4.5f : 3.5f ) * ( 0.5f + 0.5f * p[VelSens] ) ) * ( 1.f - 0.4f * hiKey ) * toneDrive;
+            // Filter cutoff: ~480 Hz fully down to the top of the range fully up. A little resonance
+            // when bright gives the filter an audible "voice".
+            const float toneHz = 480.f * std::exp2( p[Tone] * 5.5f );
+            const float cutEnd = std::min( 0.4f * fs, ( toneHz * v.cutVel + v.cutKey ) * v.cutHuman );
+            v.svfK             = 1.4f - 0.55f * p[Tone];
             const float bias  = reed ? 0.15f + 0.1f * p[Bark] : 0.5f + 0.3f * p[Bark];
             // Output gain so a strong hit (amplitude 0.8) comes out at about the same level whatever
             // the drive: more bark adds growl and squash, not volume.
@@ -644,7 +680,8 @@ namespace openbeat::epiano
                 if( v.svfCount-- <= 0 )
                 {
                     v.svfCount = 15;
-                    v.cutNow   = v.cutEnd + ( v.cutNow - v.cutEnd ) * v.kCut16;
+                    v.cutBoost *= v.kCut16;
+                    v.cutNow   = std::min( 0.4f * fs, cutEnd * ( 1.f + v.cutBoost ) );
                     v.svfG     = std::tan( 3.14159265f * v.cutNow / fs );
                 }
                 // Topology-preserving state variable filter, low-pass output.
@@ -706,6 +743,8 @@ namespace openbeat::epiano
         float tremPhase{ 0 };
         float trDepthSmoothed{ 0 }, levelSmoothed{ 0 };
         float drvL{ 0 }, drvR{ 0 }; // drive low-pass state
+        Biquad trebleL, trebleR;    // Filter's treble shelf
+        float  trebleTone{ -1 };
         Cabinet cabL, cabR;
 
         static constexpr int kChorusLen = 4096; // power of two, ~85 ms at 48 kHz
