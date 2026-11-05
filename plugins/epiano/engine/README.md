@@ -28,8 +28,11 @@ It starts on the "Neo Soul" preset. Press Edit on the program to open its sound 
 | Release | how quickly notes stop when released | 77 |
 | Spread | low notes left, high notes right | 78 |
 | Level | output level | 79 |
-| Drive | amp overdrive, warm crunch | 80 |
+| Drive | tube amp overdrive: clean when you play softly, breaks up as you dig in (two-stage tube with bias shift and power-supply sag) | 80 |
 | Chorus | stereo chorus shimmer (kept narrow so it stays in tune) | 81 |
+| Bass | EQ low shelf at 120 Hz, +-12 dB (middle = flat) | - |
+| Mid | EQ peak at 900 Hz, +-10 dB | - |
+| Treble | EQ high shelf at 4.5 kHz, +-12 dB | - |
 
 CC 64 is the sustain pedal and program change picks a factory preset (0 to 10). New programs start on "Neo Soul".
 
