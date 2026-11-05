@@ -17,7 +17,7 @@ It starts on the "Neo Soul" preset. Press Edit on the program to open its sound 
 
 | Setting | What it does | External MIDI CC |
 |---|---|---|
-| Model | Tine (bell-like, stereo tremolo), Reed (buzzier, volume tremolo), Grand (electric grand: struck strings, bright and chorus-friendly) or Studio (recordings of a real instrument from a sample bank; see tools/make_bank.py) | preset only |
+| Model | Tine (bell-like, stereo tremolo), Reed (buzzier, volume tremolo), Grand (electric grand: struck strings, bright and chorus-friendly) Studio or Studio Reed (recordings of a real tine or reed piano from a sample bank; see tools/make_bank.py and tools/import_named.py) | preset only |
 | Filter | dark to bright (saved as `tone`) | 70 |
 | Bark | pickup growl on hard hits | 71 |
 | Decay | how long notes ring | 72 |
