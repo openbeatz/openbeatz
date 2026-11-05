@@ -88,6 +88,9 @@ def main():
         pk = sorted((int(k), v) for k, v in post.items())
         for r in out:
             r["gain"] += float(np.interp(r["note"], [a for a, _ in pk], [b for _, b in pk]))
+    # voicing: regulate full-touch loudness per key (like a tech evening out the top octave)
+    for r in out:
+        r["gain"] += float(extra.get("voice_gain", {}).get(str(r["note"]), 0.0))
     # clamp into physical ranges
     for r in out:
         r["bias"] = float(np.clip(r["bias"], 0.2, 1.8))
