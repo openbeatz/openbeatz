@@ -34,6 +34,8 @@ enum Param
     HornDrum, MicSpread, Room, Tone,
     // Playing (not part of a sound)
     Split, SplitPoint, WheelMode, PedalMode, BendRange,
+    // Added in 1.1 (sound settings)
+    AmpModel,
     NumParams
 };
 
@@ -45,6 +47,7 @@ enum Speeds { SpeedSlow = 0, SpeedFast, SpeedBrake };
 enum Splits { SplitOff = 0, SplitLower, SplitPedal, SplitBoth };
 enum WheelModes { WheelRotary = 0, WheelSwell, WheelDrive };
 enum PedalModes { PedalToggle = 0, PedalHold, PedalOff };
+enum AmpModels { Cab122 = 0, Cab145 };
 
 inline constexpr int kSplitNotes[] = { 48, 53, 55, 60 }; // C3 F3 G3 C4: first key of the upper part
 inline constexpr int kBendRanges[] = { 0, 1, 2, 3, 5, 12 };
@@ -124,6 +127,7 @@ inline const ParamInfo& paramInfo( int p )
         { "wheel", "Mod Wheel", "Rotary|Swell|Drive", WheelRotary },
         { "pedalmode", "Pedal", "Rotary Toggle|Rotary Hold|Off", PedalToggle },
         { "bendrange", "Bend", "Off|+/-1|+/-2|+/-3|+/-5|+/-12", 2 },
+        { "amp", "Cabinet", "122|145", Cab122 },
     };
     return info[( p >= 0 && p < NumParams ) ? p : 0];
 }

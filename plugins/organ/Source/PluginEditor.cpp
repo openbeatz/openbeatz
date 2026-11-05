@@ -31,6 +31,7 @@ namespace
             case organ::WheelMode: return "wheel";
             case organ::PedalMode: return "damper";
             case organ::BendRange: return "bend";
+            case organ::AmpModel: return "drive";
             default: return {};
         }
     }
@@ -229,13 +230,14 @@ OrganEditor::OrganEditor( OrganProcessor& p )
     speedSwitch = &addSwitch( organ::Speed, "", -1, organ::SpeedFast, true );
     addSwitch( organ::Speed, "Stop", organ::SpeedBrake, organ::SpeedBrake );
     addSwitch( organ::Rotary, "Rotary" );
+    addSwitch( organ::AmpModel, "", -1, -1, true ); // 122 / 145
     addAndMakeVisible( rotor );
 
     // ---- knobs and drop-downs
     for( int i : { organ::Click, organ::Drive, organ::Swell, organ::Volume, organ::Leakage, organ::Age, organ::ClickTone,
                    organ::PedalSustain, organ::Tone, organ::HornSlow, organ::HornFast, organ::DrumSlow, organ::DrumFast,
                    organ::Ramp, organ::HornDrum, organ::MicSpread, organ::Room, organ::Split, organ::SplitPoint,
-                   organ::WheelMode, organ::PedalMode, organ::BendRange } )
+                   organ::WheelMode, organ::PedalMode, organ::BendRange, organ::AmpModel } )
         addControl( i );
 
     // ---- wheels and keys
@@ -668,7 +670,9 @@ void OrganEditor::resized()
             rotor.setBounds( big.removeFromRight( juce::jmin( big.getHeight(), big.getWidth() / 3 ) ).reduced( 4 ) );
             speedSwitch->button.setBounds( big.reduced( 3 ) );
             auto bottom = r;
-            if( auto* st = findSwitch( organ::Speed, organ::SpeedBrake ) ) st->button.setBounds( bottom.removeFromLeft( bottom.getWidth() / 2 ).reduced( 3 ) );
+            const int third = bottom.getWidth() / 3;
+            if( auto* st = findSwitch( organ::Speed, organ::SpeedBrake ) ) st->button.setBounds( bottom.removeFromLeft( third ).reduced( 3 ) );
+            if( auto* am = findSwitch( organ::AmpModel, -1 ) ) am->button.setBounds( bottom.removeFromLeft( third ).reduced( 3 ) );
             if( auto* ro = findSwitch( organ::Rotary, -1 ) ) ro->button.setBounds( bottom.reduced( 3 ) );
         }
         layoutControls( knobs.reduced( 4, 0 ), { organ::Click, organ::Drive, organ::Swell, organ::Volume }, "Main" );
@@ -682,7 +686,7 @@ void OrganEditor::resized()
         auto      r3   = panel.reduced( 0, 4 );
         auto      gen  = r1.removeFromLeft( r1.getWidth() * 4 / 6 );
         layoutControls( gen.reduced( 4, 0 ), { organ::Leakage, organ::Age, organ::ClickTone, organ::PedalSustain }, "Tonewheels" );
-        layoutControls( r1.reduced( 4, 0 ), { organ::Tone }, "Tone" );
+        layoutControls( r1.reduced( 4, 0 ), { organ::AmpModel, organ::Tone }, "Amp & tone" );
         layoutControls( r2.reduced( 4, 0 ),
                         { organ::HornSlow, organ::HornFast, organ::DrumSlow, organ::DrumFast, organ::Ramp, organ::HornDrum, organ::MicSpread, organ::Room },
                         "Rotary cabinet" );

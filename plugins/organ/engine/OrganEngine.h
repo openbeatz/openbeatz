@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "OrganAmp.h"
 #include "OrganDSP.h"
 #include "OrganParams.h"
 
@@ -57,14 +58,20 @@ public:
         clickBp.bandpass( 1200.0 * std::exp2( values[ClickTone] * 2.3 ), 0.9, sr );
         // drive and tone
         preHp.highpass( 40.0, 0.7, sr );
-        driveLp.setHz( 7500.0, sr );
+        amp.prepare( sr );
+        hornWander.prepare( sr, 0.7 );
+        drumWander.prepare( sr, 0.45 );
+        apL1.prepare( (int)( 0.0023 * sr ), 0.42f ); apL2.prepare( (int)( 0.0039 * sr ), 0.36f );
+        apR1.prepare( (int)( 0.0029 * sr ), 0.42f ); apR2.prepare( (int)( 0.0046 * sr ), 0.36f );
+        hornThroat.peak( 1300.0, 2.0, 2.0, sr );
+        updateCabinet();
         swellShelf.lowShelf( 220.0, 0.0, sr );
         // rotary
         xoLp1.lowpass( 800.0, 0.7071, sr ); xoLp2.lowpass( 800.0, 0.7071, sr );
         xoHp1.highpass( 800.0, 0.7071, sr ); xoHp2.highpass( 800.0, 0.7071, sr );
         hornPeak.peak( 2600.0, 1.3, 4.0, sr );
         hornLp.lowpass( 5600.0, 0.8, sr );
-        drumBump.peak( 95.0, 1.0, 2.5, sr );
+        drumBump.peak( 95.0, 1.0, 1.0, sr );
         drumHp.highpass( 42.0, 0.7, sr );
         directHp.highpass( 70.0, 0.7, sr );
         directLp.lowpass( 6500.0, 0.7, sr );
@@ -93,8 +100,9 @@ public:
         hornLine.reset();
         drumLine.reset();
         roomLine.reset();
-        tanhL.reset();
-        for( auto* b : { &preHp, &xoLp1, &xoLp2, &xoHp1, &xoHp2, &hornPeak, &hornLp, &drumBump, &drumHp, &directHp, &directLp, &swellShelf, &clickBp, &toneShelf } )
+        amp.reset();
+        for( auto* a : { &apL1, &apL2, &apR1, &apR2 } ) a->reset();
+        for( auto* b : { &preHp, &xoLp1, &xoLp2, &xoHp1, &xoHp2, &hornPeak, &hornLp, &drumBump, &drumHp, &directHp, &directLp, &swellShelf, &clickBp, &toneShelf, &hornThroat, &drumBox, &drumPanel, &drumDip } )
             b->reset();
         hornAngle = 0.4;
         drumAngle = 2.1;
@@ -121,6 +129,7 @@ public:
             for( auto& m : man ) m.dirty = true;
         if( p == Age || p == Leakage ) buildWheelLevels();
         if( p == Tone ) updateTone();
+        if( p == AmpModel ) updateCabinet();
         if( p == ClickTone ) clickBp.bandpass( 1200.0 * std::exp2( values[ClickTone] * 2.3 ), 0.9, sr );
     }
     void  setValues( const Values& v )
@@ -615,8 +624,7 @@ private:
 
     // ================================================================ drive, swell, tone
     dsp::Biquad   preHp, swellShelf, toneShelf;
-    dsp::OnePole  driveLp;
-    dsp::AdaaTanh tanhL;
+    TubeAmp       amp;
     float swellNow = 1.f, driveNow = 0.25f, volNow = 0.7f, expression = 1.f, wheelSwell = 1.f, wheelDrive = 0.f;
     float knobCoef = 0.001f;
     float lastShelfDb = 0.f;
@@ -627,6 +635,23 @@ private:
     }
 
     // ================================================================ rotary cabinet
+    // The cabinet's own colour: the drum's wooden box boom, a panel resonance and a hollow above it.
+    // The 145 is a smaller box: its boom sits higher and its horn is a touch darker.
+    void updateCabinet()
+    {
+        const bool small = (int)std::lround( values[AmpModel] ) == Cab145;
+        drumBox.peak( small ? 150.0 : 112.0, 1.6, 3.5, sr );
+        drumPanel.peak( small ? 310.0 : 255.0, 4.0, 2.0, sr );
+        drumDip.peak( small ? 560.0 : 470.0, 1.4, -2.5, sr );
+        hornLp.lowpass( small ? 4800.0 : 5600.0, 0.8, sr );
+    }
+
+    dsp::Biquad    hornThroat, drumBox, drumPanel, drumDip;
+    Wander         hornWander{ 11 }, drumWander{ 23 };
+    Allpass        apL1, apL2, apR1, apR2;
+    dsp::Rng       hissRng{ 321 };
+    double         humPhase = 0.0;
+
     dsp::Biquad    xoLp1, xoLp2, xoHp1, xoHp2, hornPeak, hornLp, drumBump, drumHp, directHp, directLp;
     dsp::DelayLine hornLine, drumLine, roomLine;
     std::array<dsp::OnePole, 10> hornTapLp{};
@@ -656,8 +681,12 @@ private:
         const double dTau = ( dt > drumHz ? 1.9 : 1.35 ) * scale;
         hornHz += ( ht - hornHz ) * ( 1.0 / ( hTau * sr ) );
         drumHz += ( dt - drumHz ) * ( 1.0 / ( dTau * sr ) );
-        hornAngle += dsp::kTwoPi * hornHz / sr;
-        drumAngle -= dsp::kTwoPi * drumHz / sr; // turns the other way
+        // a real rotor is never perfectly steady: the belt slips a little, the motor wanders, and the
+        // horn's pulley is slightly off-centre (a small lurch once per turn)
+        const double hJit = 1.0 + 0.011 * hornWander.next() + 0.007 * std::sin( hornAngle );
+        const double dJit = 1.0 + 0.008 * drumWander.next();
+        hornAngle += dsp::kTwoPi * hornHz * hJit / sr;
+        drumAngle -= dsp::kTwoPi * drumHz * dJit / sr; // turns the other way
         if( hornAngle > dsp::kTwoPi ) hornAngle -= dsp::kTwoPi;
         if( drumAngle < 0.0 ) drumAngle += dsp::kTwoPi;
     }
@@ -724,8 +753,14 @@ private:
         // 800 Hz crossover (4th order)
         const float lo = xoLp2.process( xoLp1.process( x ) );
         const float hi = xoHp2.process( xoHp1.process( x ) );
-        hornLine.push( 1.45f * hornLp.process( hornPeak.process( hi ) ) );
-        drumLine.push( drumHp.process( drumBump.process( lo ) ) );
+        // horn: compression driver (it squashes and grits up when pushed) into the horn's throat
+        float h = hornLp.process( hornThroat.process( hornPeak.process( hi ) ) ) * 1.45f;
+        h = std::tanh( h * 1.9f ) / 1.9f;
+        hornLine.push( h );
+        // drum: the 15" woofer runs out of travel on loud low notes, then the wooden box
+        float b = drumHp.process( drumBump.process( lo ) );
+        b = std::tanh( b * 1.5f ) / 1.5f;
+        drumLine.push( drumDip.process( drumPanel.process( drumBox.process( b ) ) ) );
         spinRotors();
         updateMics();
 
@@ -742,8 +777,9 @@ private:
         const float hd = values[HornDrum];
         const float hg = std::sqrt( std::clamp( hd, 0.f, 1.f ) ) * 1.41f;
         const float dg = std::sqrt( std::clamp( 1.f - hd, 0.f, 1.f ) ) * 1.41f;
-        outL = 0.62f * ( hg * hornOut[0] + dg * drumOut[0] );
-        outR = 0.62f * ( hg * hornOut[1] + dg * drumOut[1] );
+        // the sound bounces around inside the cabinet before it gets out through the louvres
+        outL = apL2.process( apL1.process( 0.62f * ( hg * hornOut[0] + dg * drumOut[0] ) ) );
+        outR = apR2.process( apR1.process( 0.62f * ( hg * hornOut[1] + dg * drumOut[1] ) ) );
     }
 
     // ================================================================ the whole chain, one sample
@@ -829,11 +865,13 @@ private:
         }
         organ = swellShelf.process( preHp.process( organ ) ) * std::pow( 10.f, swellDb / 20.f );
 
-        const float d    = driveNow;
-        const float pre  = 1.f + 26.f * d * d;
-        const float bias = 0.18f * d;
-        float       y    = tanhL.process( (double)( organ * pre * 1.6f + bias ) ) - std::tanh( bias );
-        y = driveLp.lp( y / ( 1.6f * std::pow( pre, 0.62f ) ) );
+        // the cabinet's valve amp (122 or 145), with a breath of its own hiss and hum while playing
+        amp.set( driveNow, (int)std::lround( values[AmpModel] ) );
+        humPhase += 60.0 / sr;
+        if( humPhase >= 1.0 ) humPhase -= 1.0;
+        const float noise = humEnv * ( 0.3f + values[Age] ) *
+                            ( 0.00006f * hissRng.bi() + 0.00004f * (float)std::sin( dsp::kTwoPi * humPhase ) );
+        float y = amp.process( organ * 1.25f ) + noise;
         y = toneShelf.process( y );
 
         // rotary cabinet (crossfades to a plain speaker when switched off)

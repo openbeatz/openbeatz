@@ -16,7 +16,8 @@ standalone app. No samples: every part is computed from how the real instrument 
 | Percussion | 2nd / 3rd harmonic, Normal / Soft, Fast / Slow, single trigger (legato does not retrigger), takes the 1' drawbar, Normal drops the upper drawbars 3 dB |
 | Vibrato / Chorus | Scanned delay line at 6.9 Hz, V1-V3 and C1-C3, with the scanner's tap steps; separate Upper / Lower switches. Percussion bypasses it |
 | Expression + drive | Expression pedal (CC11 / Swell knob) before the tube drive, with the bass-heavy taper of the real pedal |
-| Rotary cabinet | 800 Hz crossover; horn and drum turn opposite ways with their own speed-up / slow-down (horn ~1 s, drum ~5 s); Doppler, horn beam, cabinet reflections, two mics (**Mic Spread**), a little **Room**; Slow / Fast / Stop |
+| Valve amp (1.1) | 122 or 145 style, run at 2x: preamp triode with grid-current bias shift (loud chords squash and bloom back), mismatched push-pull power tubes, power supply sag, output transformer core and bandwidth. Warm even with Drive at 0; **Cabinet** switch 122 / 145 (145: smaller amp and box, breaks up sooner, higher boom) |
+| Rotary cabinet | 800 Hz crossover; horn and drum turn opposite ways with their own speed-up / slow-down (horn ~1 s, drum ~5 s); Doppler, horn beam, cabinet reflections, two mics (**Mic Spread**), a little **Room**; Slow / Fast / Stop. Since 1.1 also: horn driver and woofer breakup, the drum box's wood resonances, sound bouncing inside the cabinet, rotors that wander a little (belt slip, off-centre pulley), a breath of amp hiss and hum while playing |
 
 Measured from the renderer: horn fast 402 rpm, slow 50 rpm, drum 342 / 42 rpm; vibrato V1 about
 +/-10 cents, V3 about +/-29 cents.

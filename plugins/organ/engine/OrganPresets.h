@@ -60,7 +60,7 @@ inline const std::vector<Preset>& factoryPresets()
         // ------------------------------------------------------------------ Gospel & Soul
         add( "Gospel Shout", "Gospel & Soul", "88 8800 888", "00 8880 000", 8, 6,
              { { VibMode, C3 }, { VibUpper, 1 }, { VibLower, 1 }, { Click, 0.6f }, { Drive, 0.48f }, { Speed, SpeedFast },
-               { Tone, 0.55f } } );
+               { Tone, 0.55f } , { AmpModel, Cab145 } } );
         add( "Sunday Morning", "Gospel & Soul", "88 6000 000", "00 8600 000", 7, 4,
              { { VibMode, C3 }, { VibUpper, 1 }, { VibLower, 1 }, { Click, 0.4f }, { Drive, 0.2f }, { Room, 0.3f } } );
         add( "Soul Groove", "Gospel & Soul", "83 8000 000", "00 8400 000", 6, 3,
@@ -75,11 +75,11 @@ inline const std::vector<Preset>& factoryPresets()
         add( "Funk Comp", "Funk & Rock", "88 8000 000", "00 8400 000", 6, 3,
              { { PercOn, 1 }, { PercHarmonic, 1 }, { PercDecay, 0 }, { VibUpper, 0 }, { Click, 0.8f }, { Drive, 0.35f } } );
         add( "Blues Shuffle", "Funk & Rock", "88 8800 000", "00 8600 000", 7, 4,
-             { { PercOn, 1 }, { PercHarmonic, 0 }, { VibMode, C3 }, { VibUpper, 1 }, { Click, 0.6f }, { Drive, 0.42f } } );
+             { { PercOn, 1 }, { PercHarmonic, 0 }, { VibMode, C3 }, { VibUpper, 1 }, { Click, 0.6f }, { Drive, 0.42f } , { AmpModel, Cab145 } } );
         add( "Rock Grit", "Funk & Rock", "88 8600 000", "00 8800 000", 8, 5,
-             { { VibMode, C3 }, { VibUpper, 1 }, { Click, 0.7f }, { Drive, 0.78f }, { Speed, SpeedFast }, { Tone, 0.6f } } );
+             { { VibMode, C3 }, { VibUpper, 1 }, { Click, 0.7f }, { Drive, 0.78f }, { Speed, SpeedFast }, { Tone, 0.6f } , { AmpModel, Cab145 } } );
         add( "Screaming Lead", "Funk & Rock", "88 8888 888", "00 8800 000", 8, 6,
-             { { VibMode, V3 }, { VibUpper, 0 }, { Click, 0.75f }, { Drive, 0.92f }, { Speed, SpeedFast }, { Tone, 0.62f } } );
+             { { VibMode, V3 }, { VibUpper, 0 }, { Click, 0.75f }, { Drive, 0.92f }, { Speed, SpeedFast }, { Tone, 0.62f } , { AmpModel, Cab145 } } );
         add( "Reggae Bubble", "Funk & Rock", "00 8800 000", "00 6600 000", 6, 3,
              { { PercOn, 1 }, { PercHarmonic, 0 }, { VibUpper, 0 }, { Click, 0.75f }, { Drive, 0.15f }, { Rotary, 0 } } );
 
@@ -91,7 +91,7 @@ inline const std::vector<Preset>& factoryPresets()
                { MicSpread, 0.9f } } );
         add( "Dusty Sample", "Neo Soul & Lofi", "88 8000 000", "00 8400 000", 6, 3,
              { { PercOn, 1 }, { PercHarmonic, 1 }, { VibMode, C3 }, { VibUpper, 1 }, { Click, 0.55f }, { Drive, 0.38f },
-               { Age, 0.85f }, { Leakage, 0.75f }, { Tone, 0.3f }, { Room, 0.3f } } );
+               { Age, 0.85f }, { Leakage, 0.75f }, { Tone, 0.3f }, { Room, 0.3f } , { AmpModel, Cab145 } } );
         add( "Lofi Mellow", "Neo Soul & Lofi", "00 6802 000", "00 5400 000", 4, 2,
              { { VibMode, C3 }, { VibUpper, 1 }, { Click, 0.2f }, { Drive, 0.12f }, { Age, 0.7f }, { Leakage, 0.6f },
                { Tone, 0.28f }, { Room, 0.4f }, { HornDrum, 0.4f } } );

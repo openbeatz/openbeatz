@@ -9,7 +9,7 @@
 #include "OrganPresets.h"
 
 #ifndef OBZ_VERSION
-#define OBZ_VERSION "1.0"
+#define OBZ_VERSION "1.1"
 #endif
 
 class OrganProcessor : public juce::AudioProcessor
