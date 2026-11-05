@@ -2,7 +2,7 @@
 """
 Build a Studio sample bank (.obzbank) for the e-piano from the notes slice_takes.py cut.
 
-    python3 make_bank.py <cut_dir> <out.obzbank> [--max-seconds 14] [--merge 2]
+    python3 make_bank.py <cut_dir> <out.obzbank> [--max-seconds 14] [--merge 2] [--single-notes]
 
 Reads <NOTE>_<MIDI>_v<k>.wav files (release *_rel*.wav files are skipped for now) and, for each:
   - converts to 48 kHz mono (96 kHz recordings are halved with a clean low-pass first),
@@ -10,6 +10,8 @@ Reads <NOTE>_<MIDI>_v<k>.wav files (release *_rel*.wav files are skipped for now
   - fades the tail out before it sinks into the noise floor, and caps the length,
   - measures the tuning (stored in the bank; the engine corrects it while playing),
   - measures how hard the hit was (peak of the first 60 ms).
+--single-notes: every file holds just one note (packs copied by import_named.py), so a take is
+never left out for starting inside another note.
 --merge N: packs that recorded each touch on a slightly different key (say the soft take on A#
 and the loud one on B) get takes within N keys of each other gathered onto one key, retuned
 offline, so every recorded key has its full set of touches.
@@ -52,7 +54,7 @@ def fft_resample(x, n):
     return np.fft.irfft(Y, n) * (n / len(x))
 
 
-def prepare(path, max_seconds):
+def prepare(path, max_seconds, single=False):
     x, sr, _ = st.load(path)
     x = x.mean(1)
     if sr == 2 * OUT_SR:
@@ -74,9 +76,10 @@ def prepare(path, max_seconds):
     while start > 0 and hit - start < 25 and rms[start - 1] > 0.004 * rms.max():
         start -= 1
     # A take that begins inside another note (that note's sound within ~25 dB of this hit, just
-    # before it starts rising) can't be cleaned up: leave it out.
+    # before it starts rising) can't be cleaned up: leave it out. Not checked with --single-notes,
+    # where every file holds one note (what's before the hit is just the file's own lead-in).
     before = rms[max(0, start - 60):max(0, start - 2)]
-    if len(before) and before.max() > 0.056 * rms[hit:hit + 50].max():
+    if not single and len(before) and before.max() > 0.056 * rms[hit:hit + 50].max():
         return None
     x = x[max(0, (start - 1) * fr):].copy()
     fin = fr // 2
@@ -110,6 +113,7 @@ def main():
     if "--merge" in sys.argv:
         merge = int(sys.argv[sys.argv.index("--merge") + 1])
         args = [a for a in args if a != str(merge)]
+    single = "--single-notes" in sys.argv
     cut_dir, out = args[0], args[1]
 
     keys = {}
@@ -118,7 +122,7 @@ def main():
         if not m:
             continue
         midi = int(m.group(1))
-        got = prepare(f, max_seconds)
+        got = prepare(f, max_seconds, single)
         if got is None:
             print(f"  {os.path.basename(f)}: starts inside another note, left out")
             continue
