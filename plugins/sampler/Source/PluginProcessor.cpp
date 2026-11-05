@@ -5,6 +5,10 @@
 #include "MediaImport.h"
 #include "StarterKit.h"
 
+#if JucePlugin_Build_Standalone
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 using namespace obzspl;
 
 namespace
