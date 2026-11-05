@@ -19,6 +19,14 @@ namespace colours
     const juce::Colour led    = skin.extra[0];
 }
 
+// The icon next to each setting (see plugins/common/OBZIcons.h), by its saved id.
+static juce::String iconFor( int p )
+{
+    static const std::map<juce::String, const char*> table{ { "aoct", "octave" }, { "boct", "octave" }, { "ashape", "saw" }, { "bshape", "saw" }, { "apw", "pwm" }, { "bpw", "pwm" }, { "async", "sync" }, { "btune", "tune" }, { "bfine", "fine" }, { "blow", "sub" }, { "bkey", "keytrack" }, { "alevel", "level" }, { "blevel", "level" }, { "noise", "noise" }, { "pmenv", "envamt" }, { "pmoscb", "polymod" }, { "pmdest", "polymod" }, { "filtertype", "cutoff" }, { "cutoff", "cutoff" }, { "resonance", "resonance" }, { "drive", "drive" }, { "fenv", "envamt" }, { "keytrack", "keytrack" }, { "lforate", "rate" }, { "lfoshape", "lfo" }, { "lfodelay", "hourglass" }, { "lfosync", "sync" }, { "lfopitch", "vibrato" }, { "lfopw", "pwm" }, { "lfofilter", "cutoff" }, { "fattack", "env-a" }, { "fdecay", "env-d" }, { "fsustain", "env-s" }, { "frelease", "env-r" }, { "aattack", "env-a" }, { "adecay", "env-d" }, { "asustain", "env-s" }, { "arelease", "env-r" }, { "voices", "voices" }, { "voicemode", "voices" }, { "detune", "detune" }, { "glide", "glide" }, { "velocity", "velocity" }, { "vintage", "tape" }, { "wheel", "wheel" }, { "wheeldepth", "depth" }, { "bendrange", "bend" }, { "chorus", "chorus" }, { "chorusdepth", "depth" }, { "wow", "wow" }, { "saturate", "warmth" }, { "tone", "tone" }, { "hiss", "hiss" }, { "crush", "crush" }, { "spacemix", "mix" }, { "spacesize", "size" }, { "spread", "spread" }, { "volume", "level" } };
+    auto it = table.find( penta::paramInfo( p ).key );
+    return it != table.end() ? juce::String( it->second ) : juce::String();
+}
+
 static juce::String shortLabel( int p )
 {
     switch( p )
@@ -86,6 +94,8 @@ PentaEditor::PentaEditor( PentaProcessor& p )
         c->label.setMinimumHorizontalScale( 0.7f );
         c->label.setInterceptsMouseClicks( false, false );
         addAndMakeVisible( c->label );
+        c->icon.set( iconFor( i ), colours::accent );
+        addAndMakeVisible( c->icon );
         controls.push_back( std::move( c ) );
     }
 
@@ -344,6 +354,8 @@ void PentaEditor::resized()
                 auto  cell = juce::Rectangle<int>( inner.getX() + juce::roundToInt( cellW * (float)k ), inner.getY(),
                                                    juce::roundToInt( cellW ), inner.getHeight() );
                 c.cell = cell;
+                const int ih = juce::jlimit( 0, 22, cell.getHeight() / 6 );
+                c.icon.setBounds( cell.removeFromTop( ih ).withSizeKeepingCentre( ih, ih ) );
                 c.label.setBounds( cell.removeFromTop( 15 ) );
                 if( c.knob )
                     c.knob->setBounds( cell.reduced( 1 ) );

@@ -84,8 +84,42 @@ void StageEditor::SoundColumn::listBoxItemClicked( int row, const juce::MouseEve
 
 // ---- effects page ------------------------------------------------------------------------------
 
+namespace
+{
+    // little line icons so each control can be spotted without reading it
+    const char* fxIcon( int p )
+    {
+        using namespace stagefx;
+        switch( p )
+        {
+            case DriveOn: case DriveAmount: return "drive";
+            case ModOn: return "vibrato";
+            case DelayOn: case DelayTime: return "time";
+            case ReverbOn: return "space";
+            case DriveTone: case DelayTone: case ReverbTone: return "tone";
+            case DriveLevel: return "level";
+            case ModRate: return "rate";
+            case ModDepth: return "depth";
+            case ModMix: case DelayMix: case ReverbMix: return "mix";
+            case DelayFeedback: return "feedback";
+            case ReverbDecay: return "decay";
+            default: return "";
+        }
+    }
+    const char* fxTypeIcon( int typeParam, int k )
+    {
+        static const char* mod[] = { "phaser", "flanger", "chorus", "tremolo", "autopan" };
+        static const char* dly[] = { "dly-tape", "dly-digital", "pingpong" };
+        static const char* rev[] = { "spring", "room", "hall", "plate" };
+        if( typeParam == stagefx::ModType && k < 5 ) return mod[k];
+        if( typeParam == stagefx::DelayType && k < 3 ) return dly[k];
+        if( typeParam == stagefx::ReverbType && k < 4 ) return rev[k];
+        return "";
+    }
+}
+
 StageEditor::FxPage::Section::Section( FxPage& pg, const char* t, int on, int type, std::initializer_list<int> kp )
-    : page( pg ), title( t ), onParam( on ), typeParam( type ), knobParams( kp )
+    : page( pg ), title( t ), onParam( on ), typeParam( type ), knobParams( kp ), titleIcon( fxIcon( on ) )
 {
     styleButton( onButton, cream );
     onButton.setClickingTogglesState( true );
@@ -109,6 +143,9 @@ StageEditor::FxPage::Section::Section( FxPage& pg, const char* t, int on, int ty
                 repaint();
             };
             addAndMakeVisible( b );
+            auto* ic = typeIcons.add( new obz::Icon() );
+            ic->set( fxTypeIcon( typeParam, k ), cream );
+            b->addAndMakeVisible( ic );
         }
 
     for( int p : knobParams )
@@ -127,6 +164,9 @@ StageEditor::FxPage::Section::Section( FxPage& pg, const char* t, int on, int ty
         l->setColour( juce::Label::textColourId, cream );
         l->setInterceptsMouseClicks( false, false );
         addAndMakeVisible( l );
+        auto* ic = knobIcons.add( new obz::Icon() );
+        ic->set( fxIcon( p ), cream );
+        addAndMakeVisible( ic );
     }
 }
 
@@ -146,6 +186,7 @@ void StageEditor::FxPage::Section::refresh()
         {
             typeButtons[k]->setToggleState( k == sel, juce::dontSendNotification );
             typeButtons[k]->setColour( juce::TextButton::buttonOnColourId, on ? col : dim );
+            typeIcons[k]->set( fxTypeIcon( typeParam, k ), k == sel ? juce::Colours::black : cream );
         }
     }
     for( int i = 0; i < knobs.size(); ++i )
@@ -155,6 +196,7 @@ void StageEditor::FxPage::Section::refresh()
         if( !k->isMouseButtonDown() ) k->setValue( proc.fxValue( inst, knobParams[(size_t)i] ), juce::dontSendNotification );
         k->setAlpha( on ? 1.f : 0.55f );
         k->repaint();
+        knobIcons[i]->set( fxIcon( knobParams[(size_t)i] ), on ? col : dim );
     }
 }
 
@@ -170,7 +212,10 @@ void StageEditor::FxPage::Section::resized()
         auto tb = r.removeFromTop( rows * bh + ( rows - 1 ) * g );
         const int bw = ( tb.getWidth() - ( perRow - 1 ) * g ) / perRow;
         for( int k = 0; k < typeButtons.size(); ++k )
+        {
             typeButtons[k]->setBounds( tb.getX() + ( k % perRow ) * ( bw + g ), tb.getY() + ( k / perRow ) * ( bh + g ), bw, bh );
+            typeIcons[k]->setBounds( 6, ( bh - 20 ) / 2, 20, 20 );
+        }
         r.removeFromTop( 14 );
     }
     // knobs: two per row, so they stay a good size for fingers
@@ -180,7 +225,8 @@ void StageEditor::FxPage::Section::resized()
     for( int i = 0; i < knobs.size(); ++i )
     {
         auto cell = juce::Rectangle<int>( r.getX() + ( i % perRow ) * kw, r.getY() + ( i / perRow ) * kh, kw, kh ).reduced( 4 );
-        names[i]->setBounds( cell.removeFromTop( 20 ) );
+        knobIcons[i]->setBounds( cell.removeFromTop( 22 ).withSizeKeepingCentre( 22, 22 ) );
+        names[i]->setBounds( cell.removeFromTop( 18 ) );
         knobs[i]->setBounds( cell );
     }
 }
@@ -193,9 +239,13 @@ void StageEditor::FxPage::Section::paint( juce::Graphics& g )
     g.fillRoundedRectangle( r, 8.f );
     g.setColour( on ? colourOf( page.proc, page.inst ) : barLine );
     g.drawRoundedRectangle( r, 8.f, on ? 1.6f : 1.f );
+    auto head = getLocalBounds().reduced( 16, 10 ).removeFromTop( 34 );
+    obz::drawIcon( g, titleIcon, head.removeFromLeft( 28 ).withSizeKeepingCentre( 26, 26 ).toFloat(),
+                   on ? colourOf( page.proc, page.inst ) : dim, 2.f );
+    head.removeFromLeft( 8 );
     g.setColour( on ? cream : dim );
     g.setFont( obz::font( skin, obz::Face::Heading, 15.f ) );
-    g.drawText( title.toUpperCase(), getLocalBounds().reduced( 16, 10 ).removeFromTop( 34 ), juce::Justification::centredLeft );
+    g.drawText( title.toUpperCase(), head, juce::Justification::centredLeft );
 }
 
 StageEditor::FxPage::FxPage( StageProcessor& p ) : proc( p )

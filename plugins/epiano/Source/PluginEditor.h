@@ -36,6 +36,7 @@ private:
         juce::Rectangle<int>              cell;
         juce::Slider                      slider;
         juce::Label                       label;
+        obz::Icon                         icon;
         std::unique_ptr<SliderAttachment> attachment;
     };
 

@@ -20,6 +20,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <map>
 #include "OBZFonts.h"
+#include "OBZIcons.h"
 
 namespace obz
 {

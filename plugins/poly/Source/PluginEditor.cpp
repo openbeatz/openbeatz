@@ -19,6 +19,14 @@ namespace colours
     const juce::Colour teal   = skin.extra[4];
 }
 
+// The icon next to each setting (see plugins/common/OBZIcons.h), by its saved id.
+static juce::String iconFor( int p )
+{
+    static const std::map<juce::String, const char*> table{ { "lforate", "rate" }, { "lfodelay", "hourglass" }, { "lfoshape", "lfo" }, { "lfosync", "sync" }, { "range", "octave" }, { "dcolfo", "vibrato" }, { "pwm", "pwm" }, { "pwmmode", "pwm" }, { "saw", "saw" }, { "pulse", "square" }, { "sub", "sub" }, { "noise", "noise" }, { "hpf", "hpf" }, { "cutoff", "cutoff" }, { "resonance", "resonance" }, { "envamount", "envamt" }, { "envpolarity", "envamt" }, { "vcflfo", "lfo" }, { "keytrack", "keytrack" }, { "attack", "env-a" }, { "decay", "env-d" }, { "sustain", "env-s" }, { "release", "env-r" }, { "vcamode", "level" }, { "chorus", "chorus" }, { "chorusdepth", "depth" }, { "wow", "wow" }, { "saturate", "warmth" }, { "tone", "tone" }, { "hiss", "hiss" }, { "crush", "crush" }, { "spacemix", "mix" }, { "spacesize", "size" }, { "voices", "voices" }, { "voicemode", "voices" }, { "detune", "detune" }, { "glide", "glide" }, { "velocity", "velocity" }, { "analog", "tape" }, { "wheel", "wheel" }, { "wheeldepth", "depth" }, { "bendrange", "bend" }, { "volume", "level" } };
+    auto it = table.find( poly::paramInfo( p ).key );
+    return it != table.end() ? juce::String( it->second ) : juce::String();
+}
+
 static juce::String shortLabel( int p )
 {
     switch( p )
@@ -87,6 +95,8 @@ PolyEditor::PolyEditor( PolyProcessor& p )
         c->label.setMinimumHorizontalScale( 0.7f );
         c->label.setInterceptsMouseClicks( false, false );
         addAndMakeVisible( c->label );
+        c->icon.set( iconFor( i ), colours::accent );
+        addAndMakeVisible( c->icon );
         controls.push_back( std::move( c ) );
     }
 
@@ -109,7 +119,10 @@ PolyEditor::PolyEditor( PolyProcessor& p )
     for( auto& row : rows )
         for( auto& sec : row )
             for( int p : sec.params )
-                if( auto& k = controls[(size_t)p]->knob ) k->getProperties().set( "colour", (juce::int64)sec.colour.getARGB() );
+                {
+                    controls[(size_t)p]->icon.set( iconFor( p ), sec.colour );
+                    if( auto& k = controls[(size_t)p]->knob ) k->getProperties().set( "colour", (juce::int64)sec.colour.getARGB() );
+                }
 
     // Wheels next to the keys.
     for( auto* w : { &bendWheel, &modWheel } )
@@ -337,6 +350,8 @@ void PolyEditor::resized()
                 auto  cell = juce::Rectangle<int>( inner.getX() + juce::roundToInt( cellW * (float)k ), inner.getY(),
                                                    juce::roundToInt( cellW ), inner.getHeight() );
                 c.cell = cell;
+                const int ih = juce::jlimit( 0, 22, cell.getHeight() / 6 );
+                c.icon.setBounds( cell.removeFromTop( ih ).withSizeKeepingCentre( ih, ih ) );
                 c.label.setBounds( cell.removeFromTop( 15 ) );
                 if( c.knob )
                     c.knob->setBounds( cell.reduced( 1 ) );

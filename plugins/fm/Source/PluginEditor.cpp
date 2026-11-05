@@ -215,7 +215,11 @@ FMEditor::FMEditor( FMProcessor& p )
         // tile colours, in membrane-key groups: shape (teal), colour (beige), motion (maroon), playing (beige)
         const auto tile = i < 5 ? colours::accent : i == 5 ? colours::beige : i < 10 ? colours::carrier : colours::beige;
         k->slider.getProperties().set( "colour", (juce::int64)tile.getARGB() );
-        k->label.setColour( juce::Label::textColourId, tile.getPerceivedBrightness() > 0.55f ? juce::Colour( 0xff2a2623 ) : juce::Colour( 0xfff1e6dc ) );
+        const auto tileInk = tile.getPerceivedBrightness() > 0.55f ? juce::Colour( 0xff2a2623 ) : juce::Colour( 0xfff1e6dc );
+        k->label.setColour( juce::Label::textColourId, tileInk );
+        static const char* icons[] = { "tone", "env-a", "env-d", "env-r", "velocity", "warmth", "chorus", "tape", "vibrato", "spread", "glide", "level" };
+        k->icon.set( i < 12 ? icons[i] : "", tileInk );
+        addAndMakeVisible( k->icon );
         k->attachment = std::make_unique<SliderAttachment>( proc.params, FMProcessor::paramId( i ), k->slider );
         k->label.setText( fm::macroLabel( i ), juce::dontSendNotification );
         k->label.setJustificationType( juce::Justification::centredLeft );
@@ -477,6 +481,8 @@ void FMEditor::resized()
         auto cell = juce::Rectangle<int>( grid.getX() + (int)( i % cols ) * ( cw + gap ), grid.getY() + (int)( i / cols ) * ( rh + gap ), cw, rh );
         knobs[i]->cell = cell;
         knobs[i]->slider.setBounds( cell );
-        knobs[i]->label.setBounds( cell.reduced( juce::jmin( 12, cw / 12 ) - 3, 6 ).removeFromTop( 18 ) );
+        auto lb = cell.reduced( juce::jmin( 12, cw / 12 ) - 3, 6 ).removeFromTop( 20 );
+        knobs[i]->icon.setBounds( lb.removeFromLeft( 22 ).withTrimmedLeft( 2 ) );
+        knobs[i]->label.setBounds( lb );
     }
 }

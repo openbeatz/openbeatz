@@ -48,6 +48,7 @@ private:
         int                               param = 0;
         juce::Rectangle<int>              cell;
         juce::Label                       label;
+        obz::Icon                         icon;
         std::unique_ptr<juce::Slider>     knob;
         std::unique_ptr<juce::ComboBox>   box;
         std::unique_ptr<SliderAttachment> knobAttachment;

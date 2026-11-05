@@ -63,6 +63,8 @@ public:
             juce::OwnedArray<juce::TextButton> typeButtons;
             juce::OwnedArray<juce::Slider> knobs;
             juce::OwnedArray<juce::Label> names;
+            juce::String titleIcon;
+            juce::OwnedArray<obz::Icon> typeIcons, knobIcons;
         };
         StageProcessor& proc;
         int inst = 0;

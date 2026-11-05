@@ -15,6 +15,14 @@ namespace colours
     const juce::Colour accent = skin.accent;
 }
 
+// The icon next to each setting (see plugins/common/OBZIcons.h), by its saved id.
+static juce::String iconFor( int p )
+{
+    static const std::map<juce::String, const char*> table{ { "osc1wave", "sine" }, { "osc2wave", "sine" }, { "osc3wave", "sine" }, { "osc1oct", "octave" }, { "osc2oct", "octave" }, { "osc3oct", "octave" }, { "osc1level", "saw" }, { "osc2level", "saw" }, { "osc3level", "square" }, { "osc2tune", "tune" }, { "osc3tune", "tune" }, { "noise", "noise" }, { "drive", "drive" }, { "cutoff", "cutoff" }, { "resonance", "resonance" }, { "envamount", "envamt" }, { "keytrack", "keytrack" }, { "fattack", "env-a" }, { "fdecay", "env-d" }, { "fsustain", "env-s" }, { "frelease", "env-r" }, { "aattack", "env-a" }, { "adecay", "env-d" }, { "asustain", "env-s" }, { "arelease", "env-r" }, { "glide", "glide" }, { "glidemode", "glide" }, { "priority", "voices" }, { "trigger", "env-a" }, { "lforate", "rate" }, { "lfoshape", "lfo" }, { "lfosync", "sync" }, { "moddepth", "depth" }, { "wheel", "wheel" }, { "punch", "bark" }, { "velocity", "velocity" }, { "drift", "wow" }, { "volume", "level" }, { "bendrange", "bend" } };
+    auto it = table.find( mono::paramInfo( p ).key );
+    return it != table.end() ? juce::String( it->second ) : juce::String();
+}
+
 static juce::String shortLabel( int p )
 {
     switch( p )
@@ -86,6 +94,8 @@ MonoEditor::MonoEditor( MonoProcessor& p )
         c->label.setMinimumHorizontalScale( 0.7f );
         c->label.setInterceptsMouseClicks( false, false );
         addAndMakeVisible( c->label );
+        c->icon.set( iconFor( i ), colours::text.withAlpha( 0.85f ) );
+        addAndMakeVisible( c->icon );
         controls.push_back( std::move( c ) );
     }
 
@@ -335,6 +345,8 @@ void MonoEditor::resized()
                 auto  cell = juce::Rectangle<int>( inner.getX() + juce::roundToInt( cellW * (float)k ), inner.getY(),
                                                    juce::roundToInt( cellW ), inner.getHeight() );
                 c.cell = cell;
+                const int ih = juce::jlimit( 0, 22, cell.getHeight() / 6 );
+                c.icon.setBounds( cell.removeFromTop( ih ).withSizeKeepingCentre( ih, ih ) );
                 c.label.setBounds( cell.removeFromTop( 15 ) );
                 if( c.knob )
                     c.knob->setBounds( cell.reduced( 1 ) );
