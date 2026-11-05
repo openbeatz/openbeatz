@@ -176,7 +176,7 @@ void EPianoEditor::mouseDown( const juce::MouseEvent& e )
     refreshLearnLabels();
 }
 
-// The Character knobs belong to Tine 2.0 / Reed 2.0 / Tine Model: dimmed on the other models, and the strike
+// The Character knobs belong to Tine 2.0 / Reed 2.0 and the full models: dimmed on the other models, and the strike
 // knob is called "Tine" or "Reed" after the model.
 void EPianoEditor::refreshCharacter()
 {
@@ -191,6 +191,7 @@ void EPianoEditor::refreshCharacter()
 juce::String EPianoEditor::knobLabel( int param ) const
 {
     if( param == ep::Ping && ep::isReedModel( modelBox.getSelectedId() - 1 ) ) return "Reed";
+    if( param == ep::Ping && modelBox.getSelectedId() - 1 == ep::ModelGrandModel ) return "Hammer";
     return ep::paramLabel( param );
 }
 
