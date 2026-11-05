@@ -393,6 +393,31 @@ int main( int argc, char** argv )
         failures += ok ? 0 : 1;
     }
 
+    // Faders: the full range takes the same finger travel however short the fader is drawn.
+    {
+        auto drag = []( int height, float dy ) {
+            obz::Fader f;
+            f.setSliderStyle( juce::Slider::LinearVertical );
+            f.setRange( 0.0, 1.0 );
+            f.setValue( 0.5 );
+            f.setBounds( 0, 0, 30, height );
+            auto src = juce::Desktop::getInstance().getMainMouseSource();
+            const juce::Point<float> start( 15.f, (float)height / 2 );
+            auto ev = [&]( juce::Point<float> p, bool dragged ) {
+                return juce::MouseEvent( src, p, juce::ModifierKeys::leftButtonModifier, 1.f, 0.f, 0.f, 0.f, 0.f, &f, &f,
+                                         juce::Time::getCurrentTime(), start, juce::Time::getCurrentTime(), 1, dragged );
+            };
+            f.mouseDown( ev( start, false ) );
+            f.mouseDrag( ev( start.translated( 0.f, dy ), true ) );
+            f.mouseUp( ev( start.translated( 0.f, dy ), true ) );
+            return f.getValue();
+        };
+        const double shortUp = drag( 40, -26.f ), tallUp = drag( 300, -26.f ), tap = drag( 40, 0.f );
+        const bool ok = std::abs( shortUp - 0.6 ) < 0.01 && std::abs( tallUp - 0.6 ) < 0.01 && std::abs( tap - 0.5 ) < 1.0e-6;
+        std::printf( "faders: %s (short %.3f, tall %.3f, tap %.3f)\n", ok ? "ok" : "FAIL", shortUp, tallUp, tap );
+        failures += ok ? 0 : 1;
+    }
+
     // Screens: every instrument's own screen opens inside the window.
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
