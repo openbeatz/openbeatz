@@ -64,7 +64,8 @@ def main():
             trust = 0.05
         rows.append(dict(note=k["root"], bias=k["bias"], gain=gain, fc=k["lp_fc"], q=k["lp_q"], a0max=a0max,
                          a0soft_db=20 * np.log10(a_soft / a0max), soft_db=soft["db"], late=late,
-                         drop_hard=drop(hard), drop_soft=drop(soft), cents=cents, trust=trust))
+                         drop_hard=drop(hard), drop_soft=min(drop(soft), drop(hard) + 2.0),  # a soft take's early drop is noisy: keep it near the hard one
+                         cents=cents, trust=trust))
     notes = [r["note"] for r in rows]; w = [r["trust"] for r in rows]
     params = ["bias", "gain", "a0max", "late", "drop_hard", "drop_soft", "fc", "q"]
     curves = {p: smooth(notes, [np.log(r[p]) if p in ("a0max", "fc", "q") else r[p] for r in rows], w) for p in params}
@@ -87,6 +88,9 @@ def main():
         pk = sorted((int(k), v) for k, v in post.items())
         for r in out:
             r["gain"] += float(np.interp(r["note"], [a for a, _ in pk], [b for _, b in pk]))
+    # voicing: regulate full-touch loudness per key (like a tech evening out the top octave)
+    for r in out:
+        r["gain"] += float(extra.get("voice_gain", {}).get(str(r["note"]), 0.0))
     # clamp into physical ranges
     for r in out:
         r["bias"] = float(np.clip(r["bias"], 0.2, 1.8))
