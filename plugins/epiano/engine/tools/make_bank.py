@@ -60,13 +60,19 @@ def prepare(path, max_seconds):
     elif sr != OUT_SR:
         x = resample_linear(x, sr, OUT_SR)
     sr = OUT_SR
-    # Start: the hammer hit, not a stray click or noise before it. Find the first 1 ms frame that
-    # reaches 10% of the loudest frame, then step back to where it rose out of the background (at most 25 ms),
-    # and keep 1 ms before that.
+    # Start: the hammer hit, not a stray click or noise before it. The hit is the biggest jump in
+    # level (1 ms frames against the 20 ms before them) among frames that reach 10% of the loudest;
+    # from there step back to where it rose out of the background (at most 25 ms) and keep 1 ms.
     fr = sr // 1000
     nf = len(x) // fr
-    rms = np.sqrt(np.mean(x[:nf * fr].reshape(nf, fr) ** 2, 1))
-    hit = int(np.argmax(rms > 0.1 * rms.max()))
+    rms = np.sqrt(np.mean(x[:nf * fr].reshape(nf, fr) ** 2, 1)) + 1e-9
+    db = 20 * np.log10(rms)
+    jump = np.array([db[i] - db[max(0, i - 20):i].min() if i > 0 else 0.0 for i in range(nf)])
+    jump[rms < 0.1 * rms.max()] = -1e9
+    hit = int(np.argmax(jump))
+    before = rms[max(0, hit - 60):max(1, hit - 5)].max() if hit > 5 else 0.0
+    if before > 0.1 * rms[hit:hit + 50].max():
+        return None  # starts inside another note: unusable
     start = hit
     while start > 0 and hit - start < 25 and rms[start - 1] > 0.004 * rms.max():
         start -= 1
@@ -110,7 +116,11 @@ def main():
         if not m:
             continue
         midi = int(m.group(1))
-        x, db, f0 = prepare(f, max_seconds)
+        got = prepare(f, max_seconds)
+        if got is None:
+            print(f"  {os.path.basename(f)}: starts inside another note, left out")
+            continue
+        x, db, f0 = got
         cents = 1200 * np.log2(f0 / (440 * 2 ** ((midi - 69) / 12))) if f0 > 0 else 0.0
         bad = abs(cents) > 40
         if bad:  # pitch read failed or a stray note: measure nothing, trust the key
