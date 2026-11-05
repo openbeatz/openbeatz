@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzStage VERSION 2.1.0 LANGUAGES C CXX)
+project(OpenBeatzStage VERSION 2.2.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -109,24 +109,29 @@ foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.
     endif()
 endforeach()
 
-# The instruments, straight from their own folders. Each one's createPluginFilter() is renamed so
-# only this plugin's one is left.
+# The instruments, straight from their own folders: Stage compiles the very same files as each single
+# app, so every instrument update is in the next Stage build automatically (new .cpp files too, they
+# are picked up by the glob). Each one's createPluginFilter() is renamed so only this plugin's one is left.
 set(OBZ_PLUGINS "${CMAKE_CURRENT_LIST_DIR}/..")
 set(OBZ_SYNTH_SOURCES)
 foreach(s epiano mono poly penta fm)
-    foreach(f PluginProcessor PluginEditor)
-        set(src "${OBZ_PLUGINS}/${s}/Source/${f}.cpp")
+    # each instrument shows its own version number, not Stage's
+    file(STRINGS "${OBZ_PLUGINS}/${s}/CMakeLists.txt" projLine REGEX "^project\\(.* VERSION ")
+    string(REGEX REPLACE ".* VERSION ([0-9]+)\\.([0-9]+).*" "\\1.\\2" instVersion "${projLine}")
+    file(GLOB srcs CONFIGURE_DEPENDS "${OBZ_PLUGINS}/${s}/Source/*.cpp")
+    foreach(src ${srcs})
         list(APPEND OBZ_SYNTH_SOURCES "${src}")
-        set_source_files_properties("${src}" PROPERTIES COMPILE_DEFINITIONS "createPluginFilter=obzUnused_${s}_createPluginFilter")
+        set_source_files_properties("${src}" PROPERTIES COMPILE_DEFINITIONS
+            "createPluginFilter=obzUnused_${s}_createPluginFilter;OBZ_VERSION=\"${instVersion}\"")
     endforeach()
 endforeach()
+set_source_files_properties(Source/StageEditor.cpp PROPERTIES COMPILE_DEFINITIONS "OBZ_VERSION=\"${OBZ_VERSION}\"")
 set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine)
 
 target_sources(OpenBeatzStage PRIVATE Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
 target_include_directories(OpenBeatzStage PRIVATE ${OBZ_ENGINE_DIRS} Source)
 
 target_compile_definitions(OpenBeatzStage PUBLIC
-    OBZ_VERSION="${OBZ_VERSION}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
@@ -147,7 +152,7 @@ if(OBZ_BUILD_TESTS)
     juce_add_console_app(OpenBeatzStageTest PRODUCT_NAME "OpenBeatzStageTest")
     target_sources(OpenBeatzStageTest PRIVATE Tests/StageSmokeTest.cpp Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
     target_include_directories(OpenBeatzStageTest PRIVATE ${OBZ_ENGINE_DIRS} Source)
-    target_compile_definitions(OpenBeatzStageTest PRIVATE OBZ_VERSION="${OBZ_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
+    target_compile_definitions(OpenBeatzStageTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzStageTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
     obz_use_skin(OpenBeatzStageTest)
 endif()
