@@ -1,0 +1,64 @@
+# Builds the OpenBeatz Tonewheel organ plugin: the Mac AU (downloadable) and an iPad AUv3 compile check.
+# The iPad build here is unsigned; to put it on your own iPad, use plugins/organ/ios/open-in-xcode.sh on your Mac.
+name: Tonewheel organ plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/organ/**'
+      - '.github/workflows/organ-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render every sound
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -I plugins/organ/engine plugins/organ/tools/organ_render.cpp -o organ_render
+          mkdir -p demos && ./organ_render demos
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU, standalone app and smoke test
+        run: |
+          cmake -S plugins/organ -B build/organ -G Xcode -DOBZ_BUILD_TESTS=ON
+          cmake --build build/organ --config Release -- -quiet
+      - name: Smoke test (plays every sound)
+        run: |
+          "$(find build/organ -path '*Release*' -name OpenBeatzTonewheelTest -type f -perm -u+x | head -1)"
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/organ/OpenBeatzTonewheel_artefacts/Release/AU/OpenBeatz Tonewheel.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObTw Obtz
+      - name: Package
+        run: |
+          cd build/organ/OpenBeatzTonewheel_artefacts/Release
+          ditto -c -k --keepParent "AU/OpenBeatz Tonewheel.component" "$RUNNER_TEMP/OpenBeatz-Tonewheel-AU-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenBeatz-Tonewheel-AU-mac
+          path: ${{ runner.temp }}/OpenBeatz-Tonewheel-AU-mac.zip
+          retention-days: 30
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/organ -B build/organ-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/organ-ios --config Release --target OpenBeatzTonewheel_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          find build/organ-ios -name '*.appex' -maxdepth 6
