@@ -57,9 +57,9 @@ namespace openbeat::epiano
         Level,
         Drive,   // amp overdrive: warm crunch on the whole instrument
         Chorus,  // stereo chorus, the classic neo-soul keys shimmer
-        Bass,    // 3-band EQ, 0.5 = flat, 0 / 1 = -12 / +12 dB: low shelf at 120 Hz
-        Mid,     //   peak at 900 Hz (+-10 dB)
-        Treble,  //   high shelf at 4.5 kHz
+        Bass,    // 3-band EQ, 0.5 = flat, 0 / 1 = -15 / +15 dB: low shelf at 150 Hz
+        Mid,     //   peak at 800 Hz (+-12 dB)
+        Treble,  //   high shelf at 2.5 kHz (+-15 dB)
         NumParams
     };
 
@@ -457,14 +457,14 @@ namespace openbeat::epiano
             // chords), so it starts hotter there.
             // Studio: a little more tube in the path, so hard hits round off and thicken the way a
             // recording through a real amp does.
-            const float drvGain  = ( reed ? 2.0f : studio ? 2.4f : 1.6f ) + drv * drv * 32.f;
+            const float drvGain  = ( reed ? 2.0f : studio ? 2.4f : 1.6f ) + 18.f * drv * drv * drv; // gentle for most of the knob, real crunch near the top
             const float drvBias  = ( reed ? 0.22f : studio ? 0.16f : 0.1f ) + 0.1f * drv;
             const float drvTb    = std::tanh( drvBias );
             const float drvComp  = 0.3f / ( std::tanh( 0.3f * drvGain + drvBias ) - drvTb );
             // Tube feel: how much digging in thickens the tone and how much the amp gives on loud
             // passages. A little is always there (like the amp being on), Drive turns it up.
             const float drvDyn   = 0.08f + 0.5f * drv;
-            const float drvSag   = 0.15f + 0.6f * drv * drv;
+            const float drvSag   = 0.15f + 0.4f * drv * drv;
             const float tubeEnvA = 1.f - std::exp( -1.f / ( 0.004f * fs ) ), tubeEnvR = 1.f - std::exp( -1.f / ( 0.12f * fs ) );
             const float tubeSagA = 1.f - std::exp( -1.f / ( 0.025f * fs ) ), tubeSagR = 1.f - std::exp( -1.f / ( 0.25f * fs ) );
             const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
@@ -487,9 +487,11 @@ namespace openbeat::epiano
             {
                 eqSet[0] = p[Bass], eqSet[1] = p[Mid], eqSet[2] = p[Treble];
                 Biquad n;
-                n.lowShelf( fs, 120.f, ( p[Bass] - 0.5f ) * 24.f ), Cabinet::copyCoefs( eqLowL, n ), Cabinet::copyCoefs( eqLowR, n );
-                n.peak( fs, 900.f, 0.8f, ( p[Mid] - 0.5f ) * 20.f ), Cabinet::copyCoefs( eqMidL, n ), Cabinet::copyCoefs( eqMidR, n );
-                n.highShelf( fs, 4500.f, ( p[Treble] - 0.5f ) * 24.f ), Cabinet::copyCoefs( eqHighL, n ), Cabinet::copyCoefs( eqHighR, n );
+                // Placed where an electric piano actually has its sound (most of it is below 3 kHz), so
+                // every knob is clearly audible: +-15 dB shelves at 150 Hz and 2.5 kHz, +-12 dB at 800 Hz.
+                n.lowShelf( fs, 150.f, ( p[Bass] - 0.5f ) * 30.f ), Cabinet::copyCoefs( eqLowL, n ), Cabinet::copyCoefs( eqLowR, n );
+                n.peak( fs, 800.f, 0.7f, ( p[Mid] - 0.5f ) * 24.f ), Cabinet::copyCoefs( eqMidL, n ), Cabinet::copyCoefs( eqMidR, n );
+                n.highShelf( fs, 2500.f, ( p[Treble] - 0.5f ) * 30.f ), Cabinet::copyCoefs( eqHighL, n ), Cabinet::copyCoefs( eqHighR, n );
             }
             if( std::fabs( p[Tone] - trebleTone ) > 0.004f )
             {
