@@ -12,26 +12,29 @@ EPianoProcessor::EPianoProcessor()
     for( int i = 0; i < ep::NumParams; ++i )
         raw[(size_t)i] = params.getRawParameterValue( paramId( i ) );
     resetCCs();
-    loadStudioBank();
+    loadStudioBanks();
 }
 
-// Looks for a .obzbank next to the plugin's code: in the bundle's Resources folder (Mac AU and app),
-// at the bundle's top level (iPad plugin), or inside the embedded iPad plugin (iPad app).
-void EPianoProcessor::loadStudioBank()
+// Looks for the recorded banks next to the plugin's code: in the bundle's Resources folder (Mac AU and
+// app), at the bundle's top level (iPad plugin), or inside the embedded iPad plugin (iPad app).
+// The build names them by slot: studio.obzbank (Studio) and studio_reed.obzbank (Studio Reed).
+void EPianoProcessor::loadStudioBanks()
 {
     const auto exe = juce::File::getSpecialLocation( juce::File::currentExecutableFile ).getParentDirectory();
     juce::Array<juce::File> dirs{ exe, exe.getSiblingFile( "Resources" ) };
     for( const auto& appex : exe.getChildFile( "PlugIns" ).findChildFiles( juce::File::findDirectories, false, "*.appex" ) )
         dirs.add( appex );
 
-    for( const auto& dir : dirs )
-        for( const auto& f : dir.findChildFiles( juce::File::findFiles, false, "*.obzbank" ) )
+    const char* names[] = { "studio.obzbank", "studio_reed.obzbank" };
+    for( int slot = 0; slot < 2; ++slot )
+        for( const auto& dir : dirs )
         {
+            const auto f = dir.getChildFile( names[slot] );
             juce::MemoryBlock data;
-            if( f.loadFileAsData( data ) && engine.loadBank( data.getData(), data.getSize() ) )
+            if( f.existsAsFile() && f.loadFileAsData( data ) && engine.loadBank( data.getData(), data.getSize(), slot ) )
             {
-                studioBankLoaded = true;
-                return;
+                banksLoaded[(size_t)slot] = true;
+                break;
             }
         }
 }

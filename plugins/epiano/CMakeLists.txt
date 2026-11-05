@@ -16,7 +16,7 @@ endif()
 
 # Test builds are numbered 1.1, 1.2, 1.3 ... Bump this for every build Mike tests; the number shows
 # in the app name on the iPad, in the plugin list of music apps, and on the plugin screen.
-project(OpenBeatzEPiano VERSION 1.4.0 LANGUAGES C CXX)
+project(OpenBeatzEPiano VERSION 1.5.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -84,22 +84,31 @@ if(OBZ_TEAM_ID)
 endif()
 
 # Studio model recordings. LOCAL BUILDS ONLY: these are private recordings, so never commit a
-# .obzbank (it's gitignored) and never set this in CI or for a public build.
-#   -DOBZ_STUDIO_BANK=/path/to/bank.obzbank
+# .obzbank (it's gitignored) and never set these in CI or for a public build.
+#   -DOBZ_STUDIO_BANK=/path/to/rhodes.obzbank       (Studio model)
+#   -DOBZ_STUDIO_REED_BANK=/path/to/wurly.obzbank   (Studio Reed model)
+# Each is copied into the bundle under a fixed name so the plugin knows which slot it fills.
 set(OBZ_STUDIO_BANK "" CACHE FILEPATH "Private Studio sample bank to bundle (local builds only)")
-if(OBZ_STUDIO_BANK)
-    if(NOT EXISTS "${OBZ_STUDIO_BANK}")
-        message(FATAL_ERROR "OBZ_STUDIO_BANK not found: ${OBZ_STUDIO_BANK}")
-    endif()
-    set_source_files_properties("${OBZ_STUDIO_BANK}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY TRUE)
-    # On iPad the app reads the bank from its embedded plugin, so it is stored only once.
-    foreach(t OpenBeatzEPiano_AU OpenBeatzEPiano_AUv3 OpenBeatzEPiano_Standalone)
-        if(TARGET ${t} AND NOT (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND t STREQUAL "OpenBeatzEPiano_Standalone"))
-            target_sources(${t} PRIVATE "${OBZ_STUDIO_BANK}")
+set(OBZ_STUDIO_REED_BANK "" CACHE FILEPATH "Private Studio Reed sample bank to bundle (local builds only)")
+foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank")
+    list(GET pair 0 var)
+    list(GET pair 1 bundled)
+    if(${var})
+        if(NOT EXISTS "${${var}}")
+            message(FATAL_ERROR "${var} not found: ${${var}}")
         endif()
-    endforeach()
-    message(STATUS "Bundling Studio bank: ${OBZ_STUDIO_BANK}")
-endif()
+        set(copy "${CMAKE_CURRENT_BINARY_DIR}/banks/${bundled}")
+        configure_file("${${var}}" "${copy}" COPYONLY)
+        set_source_files_properties("${copy}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY TRUE)
+        # On iPad the app reads the bank from its embedded plugin, so it is stored only once.
+        foreach(t OpenBeatzEPiano_AU OpenBeatzEPiano_AUv3 OpenBeatzEPiano_Standalone)
+            if(TARGET ${t} AND NOT (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND t STREQUAL "OpenBeatzEPiano_Standalone"))
+                target_sources(${t} PRIVATE "${copy}")
+            endif()
+        endforeach()
+        message(STATUS "Bundling ${bundled} from ${${var}}")
+    endif()
+endforeach()
 
 set(OBZ_ENGINE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../Kick/modules/engine/audio_program/synth/epiano")
 
