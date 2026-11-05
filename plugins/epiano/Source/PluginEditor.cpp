@@ -299,7 +299,11 @@ void EPianoEditor::resized()
         std::vector<float> widths;
         for( auto& b : modelTabs )
         {
-            widths.push_back( juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Title, 24.f ), b->getButtonText() ) + 8.f );
+            // a tab is drawn upright when off and in the title face when on: room for the wider one
+            const auto text = b->getButtonText();
+            widths.push_back( juce::jmax( juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Title, 24.f ), text ),
+                                          juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Display, 24.f ), text ) )
+                              + 8.f );
             total += widths.back() + 22.f;
         }
         const float scale = juce::jlimit( 0.5f, 1.f, (float)t.getWidth() / juce::jmax( 1.f, total - 22.f ) );
