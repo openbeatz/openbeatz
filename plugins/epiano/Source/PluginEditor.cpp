@@ -176,12 +176,12 @@ void EPianoEditor::mouseDown( const juce::MouseEvent& e )
     refreshLearnLabels();
 }
 
-// The Character knobs belong to Tine 2.0 / Reed 2.0: dimmed on the other models, and the strike
+// The Character knobs belong to Tine 2.0 / Reed 2.0 / Tine Model: dimmed on the other models, and the strike
 // knob is called "Tine" or "Reed" after the model.
 void EPianoEditor::refreshCharacter()
 {
     const int  m      = modelBox.getSelectedId() - 1;
-    const bool hybrid = ep::isHybridModel( m );
+    const bool hybrid = ep::hasCharacter( m );
     for( int id : { (int)ep::Voicing, (int)ep::Ping, (int)ep::Damper, (int)ep::Warmth } )
         if( auto* k = knobFor( id ) ) k->slider.setAlpha( hybrid ? 1.f : 0.35f ), k->label.setAlpha( hybrid ? 1.f : 0.35f );
     if( !learning )
