@@ -11,6 +11,7 @@
 #include "../../poly/Source/PluginProcessor.h"
 #include "../../penta/Source/PluginProcessor.h"
 #include "../../fm/Source/PluginProcessor.h"
+#include "../../organ/Source/PluginProcessor.h"
 
 static constexpr int Block = 256;
 
@@ -22,7 +23,8 @@ static std::unique_ptr<juce::AudioProcessor> makeSingle( int i )
         case 1: return std::make_unique<MonoProcessor>();
         case 2: return std::make_unique<PolyProcessor>();
         case 3: return std::make_unique<PentaProcessor>();
-        default: return std::make_unique<FMProcessor>();
+        case 4: return std::make_unique<FMProcessor>();
+        default: return std::make_unique<OrganProcessor>();
     }
 }
 

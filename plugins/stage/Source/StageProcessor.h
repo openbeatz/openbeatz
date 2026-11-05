@@ -18,9 +18,9 @@ public:
     ~StageProcessor() override;
 
     // To add an instrument later: add it to the table in StageProcessor.cpp and to the CMake list.
-    static constexpr int NumInstruments = 5;
+    static constexpr int NumInstruments = 6;
     struct Info { const char* name; const char* blurb; juce::uint32 colour; int keylabIcon; };
-    static const Info& info( int i ); // "E-Piano", "Mono", "Poly", "Penta", "FM"
+    static const Info& info( int i ); // "E-Piano", "Mono", "Poly", "Penta", "FM", "Organ"
     // Each instrument's colour (screen and KeyLab pads); you can pick your own (saved with the app).
     juce::Colour instrumentColour( int i ) const { return juce::Colour( colours[(size_t)juce::jlimit( 0, NumInstruments - 1, i )].load() ); }
     void setInstrumentColour( int i, juce::Colour c );

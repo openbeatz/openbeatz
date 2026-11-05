@@ -674,7 +674,7 @@ void StageEditor::resized()
 
     browser.setBounds( area );
     auto cols = browser.getLocalBounds().reduced( 8 );
-    const int cw = ( cols.getWidth() - 4 * 8 ) / StageProcessor::NumInstruments;
+    const int cw = ( cols.getWidth() - ( StageProcessor::NumInstruments - 1 ) * 8 ) / StageProcessor::NumInstruments;
     for( auto* c : columns )
     {
         c->setBounds( cols.removeFromLeft( cw ) );

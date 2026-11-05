@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzStage VERSION 2.6.0 LANGUAGES C CXX)
+project(OpenBeatzStage VERSION 2.7.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -114,7 +114,7 @@ endforeach()
 # are picked up by the glob). Each one's createPluginFilter() is renamed so only this plugin's one is left.
 set(OBZ_PLUGINS "${CMAKE_CURRENT_LIST_DIR}/..")
 set(OBZ_SYNTH_SOURCES)
-foreach(s epiano mono poly penta fm)
+foreach(s epiano mono poly penta fm organ)
     # each instrument shows its own version number, not Stage's
     file(STRINGS "${OBZ_PLUGINS}/${s}/CMakeLists.txt" projLine REGEX "^project\\(.* VERSION ")
     string(REGEX REPLACE ".* VERSION ([0-9]+)\\.([0-9]+).*" "\\1.\\2" instVersion "${projLine}")
@@ -126,7 +126,7 @@ foreach(s epiano mono poly penta fm)
     endforeach()
 endforeach()
 set_source_files_properties(Source/StageEditor.cpp PROPERTIES COMPILE_DEFINITIONS "OBZ_VERSION=\"${OBZ_VERSION}\"")
-set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine)
+set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine)
 
 target_sources(OpenBeatzStage PRIVATE Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
 target_include_directories(OpenBeatzStage PRIVATE ${OBZ_ENGINE_DIRS} Source)

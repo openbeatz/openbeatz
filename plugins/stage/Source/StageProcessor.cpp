@@ -8,6 +8,7 @@
 #include "../../poly/Source/PluginProcessor.h"
 #include "../../penta/Source/PluginProcessor.h"
 #include "../../fm/Source/PluginProcessor.h"
+#include "../../organ/Source/PluginProcessor.h"
 
 #if JucePlugin_Build_Standalone && ! JUCE_IOS
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -22,6 +23,7 @@ const StageProcessor::Info& StageProcessor::info( int i )
         { "Poly", "warm 80s poly, chorus", 0xffe3913d, keylab::Pads },
         { "Penta", "2-osc analog poly, sync & poly-mod", 0xffff4b3e, keylab::Lead },
         { "FM", "6-op FM, loads .syx banks", 0xff4f9a8f, keylab::Keys },
+        { "Organ", "tonewheel organ with rotary cabinet", 0xffd9b44a, keylab::Organ },
     };
     return table[juce::jlimit( 0, NumInstruments - 1, i )];
 }
@@ -34,6 +36,7 @@ StageProcessor::StageProcessor()
     instruments[2] = std::make_unique<PolyProcessor>();
     instruments[3] = std::make_unique<PentaProcessor>();
     instruments[4] = std::make_unique<FMProcessor>();
+    instruments[5] = std::make_unique<OrganProcessor>();
     for( int i = 0; i < NumInstruments; ++i ) resetFx( i );
 
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
