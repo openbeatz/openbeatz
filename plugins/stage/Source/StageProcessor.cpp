@@ -9,6 +9,10 @@
 #include "../../penta/Source/PluginProcessor.h"
 #include "../../fm/Source/PluginProcessor.h"
 
+#if JucePlugin_Build_Standalone && ! JUCE_IOS
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 const StageProcessor::Info& StageProcessor::info( int i )
 {
     static const Info table[NumInstruments] = {
@@ -39,10 +43,8 @@ StageProcessor::StageProcessor()
         showPads();
     };
     link.onStatusChanged = [this] { keyLabActive = link.isConnected(); ++changed; };
-    link.onKnob = [this]( const juce::MidiMessage& m ) {
-        const juce::SpinLock::ScopedLockType sl( knobLock );
-        knobMidi.addEvent( m, 0 );
-    };
+    // (The app itself listens to every MIDI port, see openAllMidiInputs, so the KeyLab's keys, knobs
+    // and faders arrive with the normal MIDI; the link only handles browsing and the screen.)
 
     resetStageMidi();
     if( wrapperType == wrapperType_Standalone ) startKeyLab();
@@ -160,8 +162,22 @@ void StageProcessor::showOnKeyLab()
     if( !browsing ) { shownInst = inst; shownSound = sound; }
 }
 
+// Like the iPad app does by itself: the Mac app listens to every MIDI input (checked every 2 s, so
+// a keyboard plugged in later works too), so there's nothing to switch on in the settings.
+void StageProcessor::openAllMidiInputs()
+{
+   #if JucePlugin_Build_Standalone && ! JUCE_IOS
+    if( wrapperType != wrapperType_Standalone ) return;
+    if( auto* holder = juce::StandalonePluginHolder::getInstance() )
+        for( const auto& d : juce::MidiInput::getAvailableDevices() )
+            if( !holder->deviceManager.isMidiInputDeviceEnabled( d.identifier ) )
+                holder->deviceManager.setMidiInputDeviceEnabled( d.identifier, true );
+   #endif
+}
+
 void StageProcessor::watch()
 {
+    if( ++midiScanTick >= 30 ) { midiScanTick = 0; openAllMidiInputs(); }
     runStageActions();
     showPads();
     // A sound picked on an instrument's own screen, or by the host: show it on the keyboard too.

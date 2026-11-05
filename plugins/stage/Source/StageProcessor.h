@@ -95,6 +95,8 @@ private:
     void runStageActions(); // message thread: favorites / steps triggered from MIDI, finished learns
     void runTarget( int target );
     void showPads();
+    void openAllMidiInputs();
+    int midiScanTick = 29; // first check right away
     static int keyFor( const juce::MidiMessage& ); // note / CC / program change -> a number, 0 = not mappable
 
     std::array<std::unique_ptr<juce::AudioProcessor>, NumInstruments> instruments;
