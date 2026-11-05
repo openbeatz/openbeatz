@@ -220,6 +220,13 @@ void SplProcessor::handleMidi( const juce::MidiMessage& m, int offset )
             lastNoteOnMs[(size_t)note] = now;
             const bool padNote = note >= 36 && note <= 51;
             const bool padChannel = ch == 10 || ch == keylab::PadChannel;
+            // MPC style: Shift + a pad runs a job instead of playing it
+            if( padNote && padChannel && profile() == Profile::MpkMiniPlus && mpkShiftActive() )
+            {
+                pushAction( ShiftPad1 + ( note - 36 ) % 16 );
+                mpkShiftUsed();
+                return;
+            }
             if( padNote && ( padChannel || keysMode.load() == (int)KeysMode::Pads ) )
             {
                 pad = padForSlot( note - 36 );
@@ -279,8 +286,9 @@ void SplProcessor::handleController( int cc, int value )
         learnTarget.store( -1 );
         return;
     }
+    if( profile() == Profile::MpkMiniPlus && handleMpk( cc, value ) ) return;
     // the KeyLab's browse knob / screen buttons belong to its link (the app), not to MIDI Learn
-    if( cc == 118 && value > 0 ) { faderPage = 1 - faderPage.load(); ++uiChanged; return; } // its pad bank button
+    if( profile() == Profile::KeyLab && cc == 118 && value > 0 ) { faderPage = 1 - faderPage.load(); ++uiChanged; return; } // its pad bank button
     if( link.isConnected() && ( ( cc >= 116 && cc <= 119 ) || ( cc >= 44 && cc <= 47 ) ) ) return;
 
     bool mapped = false;
@@ -288,6 +296,28 @@ void SplProcessor::handleController( int cc, int value )
         if( ccForTarget[(size_t)t].load( std::memory_order_relaxed ) == cc ) { runTarget( t, value ); mapped = true; }
     if( mapped ) return;
     if( cc == 1 ) { engine.setWheel( value / 127.f ); shownWheel = value / 127.f; }
+}
+
+// One pad setting moved by d knob clicks: fine steps when turned slowly, bigger ones when fast.
+void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs )
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto dt = now - lastMs;
+    lastMs = now;
+    const int speed = dt > 60 ? 0 : dt > 30 ? 1 : dt > 15 ? 2 : 3;
+    const auto& info = padParamInfo( pp );
+    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 1, 4, 12, 40 }, knobSteps[] = { 1, 3, 8, 20 };
+    float step;
+    if( pp == Tune ) step = 1.f;
+    else if( pp == Fine ) step = (float)fineSteps[speed];
+    else if( pp == Start || pp == End ) step = (float)trimSteps[speed] / 8000.f;
+    else step = ( info.max - info.min ) * (float)knobSteps[speed] / 200.f;
+    float nv = juce::jlimit( info.min, info.max, engine.padParam( p, pp ) + step * (float)d );
+    if( pp == Start ) nv = juce::jmin( nv, engine.padParam( p, End ) - 0.0005f );
+    if( pp == End ) nv = juce::jmax( nv, engine.padParam( p, Start ) + 0.0005f );
+    engine.setPadParam( p, pp, nv );
+    editPad = p; editParam = pp; editStamp = (int)now;
+    ++uiChanged;
 }
 
 int SplProcessor::knobDelta( int t, int v )
@@ -309,24 +339,7 @@ void SplProcessor::runTarget( int t, int v )
     // 63 / 65 (found out from them repeating a value) and for ordinary ones.
     auto setPad = [&]( int p, int pp ) {
         const int d = knobDelta( t, v );
-        if( d == 0 ) return;
-        const auto now = juce::Time::getMillisecondCounter();
-        const auto dt = now - knobMs[(size_t)t];
-        knobMs[(size_t)t] = now;
-        const int speed = dt > 60 ? 0 : dt > 30 ? 1 : dt > 15 ? 2 : 3;
-        const auto& info = padParamInfo( pp );
-        static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 1, 4, 12, 40 }, knobSteps[] = { 1, 3, 8, 20 };
-        float step;
-        if( pp == Tune ) step = 1.f;
-        else if( pp == Fine ) step = (float)fineSteps[speed];
-        else if( pp == Start || pp == End ) step = (float)trimSteps[speed] / 8000.f;
-        else step = ( info.max - info.min ) * (float)knobSteps[speed] / 200.f;
-        float nv = juce::jlimit( info.min, info.max, engine.padParam( p, pp ) + step * (float)d );
-        if( pp == Start ) nv = juce::jmin( nv, engine.padParam( p, End ) - 0.0005f );
-        if( pp == End ) nv = juce::jmax( nv, engine.padParam( p, Start ) + 0.0005f );
-        engine.setPadParam( p, pp, nv );
-        editPad = p; editParam = pp; editStamp = (int)now;
-        ++uiChanged;
+        if( d != 0 ) nudgePad( p, pp, d, knobMs[(size_t)t] );
     };
     auto setParam = [&]( const char* id, float plain ) {
         if( auto* p = params.getParameter( id ) ) p->setValueNotifyingHost( p->convertTo0to1( plain ) );
@@ -440,6 +453,8 @@ void SplProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiBuf
 void SplProcessor::timerCallback()
 {
     engine.collectGarbage();
+    runActions();
+    if( ++profileTick >= 60 ) { profileTick = 0; detectController(); }
     // a pad knob turned: show its value on the KeyLab; after a trim, play the pad from its new start
     {
         const int stamp = editStamp.load();
@@ -679,6 +694,7 @@ void SplProcessor::getStateInformation( juce::MemoryBlock& dest )
     root.setAttribute( "sel", selectedPad.load() );
     root.setAttribute( "bank", bank.load() );
     root.setAttribute( "keys", keysMode.load() );
+    root.setAttribute( "controller", controllerChoice.load() );
     root.setAttribute( "click", engine.clickOn() ? 1 : 0 );
     root.setAttribute( "countIn", engine.countInOn() ? 1 : 0 );
     root.setAttribute( "full", engine.fullLevelOn() ? 1 : 0 );
@@ -826,6 +842,7 @@ void SplProcessor::setStateInformation( const void* data, int size )
     ++mapVersion;
 
     keysMode = root->getIntAttribute( "keys", 0 );
+    setControllerChoice( root->getIntAttribute( "controller", controllerChoice.load() ) );
     engine.setClick( root->getIntAttribute( "click", 1 ) != 0 );
     engine.setCountIn( root->getIntAttribute( "countIn", 0 ) != 0 );
     engine.setFullLevel( root->getIntAttribute( "full", 0 ) != 0 );

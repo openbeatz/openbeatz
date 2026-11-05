@@ -329,6 +329,50 @@ int main( int argc, char** argv )
         check( !proc.keyLabMenuOpen() && proc.keyLabLines().first.startsWith( "SPL" ), "Exit closes the menu" );
     }
 
+    // ---- MPK Mini Plus profile ----
+    {
+        proc.setControllerChoice( SplProcessor::ChooseMpk );
+        check( proc.profile() == SplProcessor::Profile::MpkMiniPlus, "picking the MPK Mini Plus profile" );
+        auto cc = [&]( int n, int v ) { auto m = one( juce::MidiMessage::controllerEvent( 1, n, v ) ); run( proc, 0.01, &m ); };
+        auto pump = [&]( int ms ) { for( int i = 0; i < ms / 20; ++i ) { juce::MessageManager::getInstance()->runDispatchLoopUntil( 20 ); run( proc, 0.01 ); } };
+        proc.selectPad( 2 );
+        cc( 70, 60 ); cc( 70, 62 ); // K1: first value sets the reference, then 2 clicks right
+        check( std::abs( proc.engine.padParam( 2, Tune ) - 2.f ) < 0.01f, "MPK K1 tunes the picked pad by clicks" );
+        proc.engine.setPadParam( 2, Tune, 0.f );
+        // Play sends only presses: two presses = play, then stop
+        juce::Thread::sleep( 200 );
+        cc( 118, 127 );
+        check( proc.engine.isRunning(), "MPK Play starts the beat (press only, no release)" );
+        juce::Thread::sleep( 200 );
+        cc( 118, 127 );
+        check( !proc.engine.isRunning(), "...and a second press stops it" );
+        // Shift (hold <<) + pad 4 = click
+        const bool clickWas = proc.engine.clickOn();
+        cc( 115, 127 );
+        check( proc.mpkShiftShown(), "holding << is Shift" );
+        auto pad = one( juce::MidiMessage::noteOn( 10, 39, (juce::uint8)100 ) );
+        run( proc, 0.01, &pad );
+        auto padOff = one( juce::MidiMessage::noteOff( 10, 39 ) );
+        run( proc, 0.01, &padOff );
+        cc( 115, 0 );
+        pump( 100 );
+        check( proc.engine.clickOn() != clickWas && !proc.mpkShiftShown(), "Shift + pad 4 toggles the click" );
+        proc.engine.setClick( clickWas );
+        // Shift + K7 picks the pad
+        cc( 115, 127 ); cc( 76, 40 ); cc( 76, 48 ); cc( 115, 0 );
+        check( proc.selectedPad.load() == 4, "Shift + K7 picks pads" );
+        // << tapped alone = previous sequence
+        const int seqBefore = proc.engine.currentSequence();
+        cc( 115, 127 ); cc( 115, 0 );
+        pump( 100 );
+        run( proc, 0.05 );
+        check( proc.engine.currentSequence() == ( seqBefore + NumSequences - 1 ) % NumSequences, "<< tapped alone = previous sequence" );
+        proc.engine.selectSequence( seqBefore );
+        run( proc, 0.05 );
+        proc.selectPad( 2 );
+        proc.setControllerChoice( SplProcessor::ChooseAuto );
+    }
+
     // ---- MIDI learn ----
     {
         proc.setLearnTarget( SplProcessor::TCutoff );

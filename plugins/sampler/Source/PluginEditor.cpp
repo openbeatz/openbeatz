@@ -550,6 +550,9 @@ SplEditor::SplEditor( SplProcessor& p )
     keysBox.addItem( "Keys: every key plays the picked pad (C3 = as is)", 2 );
     keysBox.onChange = [this] { proc.keysMode = keysBox.getSelectedId() - 1; };
     addChildComponent( keysBox );
+    for( int c = 0; c < SplProcessor::NumChoices; ++c ) controllerBox.addItem( juce::String( "Controller: " ) + SplProcessor::controllerChoiceName( c ), c + 1 );
+    controllerBox.onChange = [this] { proc.setControllerChoice( controllerBox.getSelectedId() - 1 ); repaint(); };
+    addChildComponent( controllerBox );
     addChildComponent( exportButton );
     exportButton.onClick = [this] { exportBeat(); };
     addAndMakeVisible( learnButton );
@@ -605,6 +608,7 @@ void SplEditor::showTab( int t )
     for( int b = 0; b < MaxBars; ++b ) barButtons[b].setVisible( stp && b < proc.engine.barsOf( proc.engine.currentSequence() ) );
     characterBox.setVisible( set );
     keysBox.setVisible( set );
+    controllerBox.setVisible( set );
     exportButton.setVisible( set );
     masterKnob.setVisible( set );
     masterLabel.setVisible( set );
@@ -628,6 +632,7 @@ void SplEditor::refreshPadControls()
     showChoice( voicingButton, Voicing, "" );
     chokeBox.setSelectedId( (int)proc.engine.padParam( pad, Choke ) + 1, juce::dontSendNotification );
     keysBox.setSelectedId( proc.keysMode.load() + 1, juce::dontSendNotification );
+    controllerBox.setSelectedId( proc.controllerChoice.load() + 1, juce::dontSendNotification );
 }
 
 juce::String SplEditor::lcdLine() const
@@ -636,8 +641,9 @@ juce::String SplEditor::lcdLine() const
     if( proc.keyLabMenuOpen() )
     {
         const auto [l1, l2] = proc.keyLabLines();
-        return "KEYLAB  " + l1.toUpperCase() + "  " + l2;
+        return juce::String( proc.browsing() ? "BROWSE  " : "MENU  " ) + l1.toUpperCase() + "  " + l2;
     }
+    if( proc.mpkShiftShown() ) return "SHIFT   pads 1-16: UNDO REDO ERASE CLICK / REPEAT FULL 16LVL COUNT / QUANT BARS X2 CLR / RESAMP REC BROWSE CHOP";
     juce::String seq = "SEQ " + juce::String( e.currentSequence() + 1 ).paddedLeft( '0', 2 );
     if( e.pendingSequence() >= 0 ) seq << ">" << juce::String( e.pendingSequence() + 1 ).paddedLeft( '0', 2 );
     juce::String pos = "--.-";
@@ -745,14 +751,8 @@ void SplEditor::paint( juce::Graphics& g )
     {
         g.setColour( s.muted );
         g.setFont( obz::font( s, obz::Face::Label, 13.f ) );
-        g.drawFittedText(
-            "KeyLab (DAW mode): pads = pads 1-16, knobs 1-7 = Tune, Decay, Filter, Reso, Attack, Start, End of the picked pad, knob 8 = Swing, "
-            "knob 9 = Tempo, faders 1-8 = pad levels (1-8 or 9-16, following Pad Bank), fader 9 = master. Play, Stop, Rec, Tap, Loop = note repeat (hold), "
-            "<< >> = sequence, Metronome = click, Save = full level, Punch = erase (hold), Undo, Redo. Big knob picks the pad; PRESS IT for the menu on the "
-            "KeyLab screen (resample, record, chop, crop, pad settings, bars, quantize, save the beat ...): turn = choose, press = do / edit, buttons Back - + Exit. "
-            "Browse button: your samples folder (pick it once with Samples folder, e.g. iCloud Drive > Samples): turn = hear each file, press = load onto the picked pad, "
-            "buttons Up Hear +Empty Exit. Home screen buttons: bank down / up, Browse, Resample. Mod wheel muffles the beat, pitch bend bends it. Everything can be re-learned with MIDI Learn.",
-            setupInfoArea, juce::Justification::topLeft, 8, 0.9f );
+        g.drawFittedText( proc.controllerMapText() + "  Everything can be re-learned with MIDI Learn.",
+            setupInfoArea, juce::Justification::topLeft, 10, 0.9f );
     }
 }
 
@@ -1004,6 +1004,8 @@ void SplEditor::resized()
         masterKnob.setBounds( row.removeFromLeft( 110 ) );
         right.removeFromTop( 10 );
         keysBox.setBounds( right.removeFromTop( 36 ).withWidth( juce::jmin( 420, right.getWidth() ) ) );
+        right.removeFromTop( 8 );
+        controllerBox.setBounds( right.removeFromTop( 36 ).withWidth( juce::jmin( 420, right.getWidth() ) ) );
         right.removeFromTop( 10 );
         exportButton.setBounds( right.removeFromTop( 40 ).withWidth( 220 ) );
         right.removeFromTop( 16 );

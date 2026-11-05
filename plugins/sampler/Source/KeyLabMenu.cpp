@@ -394,6 +394,7 @@ void SplProcessor::openBrowser()
     const bool known = browseDir == root || browseDir == mine || browseDir.isAChildOf( root ) || browseDir.isAChildOf( mine );
     if( !browseDir.isDirectory() || !known ) browseDir = root;
     browseOpen = true;
+    browseOpenA = true;
     menuOpen = menuEdit = false;
     scanBrowseDir();
     previewCountdown = 6;
@@ -402,6 +403,7 @@ void SplProcessor::openBrowser()
 void SplProcessor::closeBrowser()
 {
     browseOpen = false;
+    browseOpenA = false;
     previewCountdown = -1;
     stopPreview();
 }

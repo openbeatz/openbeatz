@@ -148,7 +148,7 @@ private:
     // top: transport, sequence, groove
     juce::TextButton playButton{ "Play" }, stopButton{ "Stop" }, recButton{ "Rec" }, tapButton{ "Tap" }, clickButton{ "Click" }, countInButton{ "Count-in" };
     juce::TextButton seqDown{ "<" }, seqUp{ ">" }, doubleButton{ "x2" }, clearSeqButton{ "Clear" }, undoButton{ "Undo" }, redoButton{ "Redo" };
-    juce::ComboBox barsBox, quantizeBox, characterBox, keysBox;
+    juce::ComboBox barsBox, quantizeBox, characterBox, keysBox, controllerBox;
     obz::Fader swingKnob, tempoKnob, masterKnob;
     juce::Label swingLabel, tempoLabel, masterLabel;
     std::unique_ptr<SliderAttachment> swingAtt, tempoAtt, masterAtt;

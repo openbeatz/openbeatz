@@ -94,6 +94,16 @@ public:
     std::atomic<int> mapVersion{ 0 };
     std::atomic<int> faderPage{ 0 }; // 0 = pads 1-8, 1 = pads 9-16
 
+    // ---- which controller (profile): its pads, knobs, buttons and jobs ----
+    enum class Profile { KeyLab, MpkMiniPlus };
+    enum ControllerChoice { ChooseAuto, ChooseKeyLab, ChooseMpk, NumChoices };
+    static const char* controllerChoiceName( int c );
+    std::atomic<int> controllerChoice{ ChooseAuto };
+    void setControllerChoice( int c );
+    Profile profile() const { return (Profile)activeProfile.load(); }
+    juce::String controllerMapText() const; // what every control does, for the Setup page
+    bool mpkShiftShown() const { return mpkShiftActive(); }
+
     // ---- KeyLab (standalone) ----
     bool keyLabConnected() const { return link.isConnected(); }
     // The KeyLab's big knob, its press and the 4 buttons under its screen (also used by the tests).
@@ -160,6 +170,7 @@ private:
     void browseEvent( keylab::Event e );
     void loadBrowsed( int pad );
     bool browseOpen = false;
+    std::atomic<bool> browseOpenA{ false }; // for the audio thread
     juce::File browseDir;
     std::vector<BrowseEntry> browseEntries;
     int browseIndex = 0, previewCountdown = -1;
@@ -187,6 +198,35 @@ private:
     std::array<bool, NumTargets> buttonDown{};
     std::array<juce::uint32, NumTargets> lastPressMs{};
     int knobDelta( int t, int v );
+    void nudgePad( int pad, int pp, int d, juce::uint32& lastMs );
+
+    // controller profiles (Controllers.cpp). The MPK handling runs on the audio thread; jobs that
+    // need the message thread (files, chop, resample ...) go through a small queue.
+    std::atomic<int> activeProfile{ (int)Profile::KeyLab };
+    int profileTick = 0;
+    void detectController();
+    bool handleMpk( int cc, int value );
+    bool mpkShiftActive() const;
+    void mpkShiftUsed();
+    enum Action
+    {
+        ShiftPad1 = 0,                 // .. ShiftPad1 + 15
+        ABrowseTurn = 100,             // + steps (-50 .. 50) around ABrowseTurn + 50
+        ABrowsePress = 200, ABrowseUp, ABrowseToggle, AResample, ACrop, APrevSeq, ANextSeq
+    };
+    void pushAction( int a );
+    void runActions();
+    void runAction( int a );
+    juce::AbstractFifo actionFifo{ 256 };
+    std::array<int, 256> actionBuf{};
+    // MPK state (audio thread)
+    std::array<int, 8> mpkLast = [] { std::array<int, 8> a{}; a.fill( -1 ); return a; }();
+    std::array<juce::uint32, 8> mpkMs{};
+    std::array<int, 8> mpkJog{};
+    std::atomic<bool> mpkShift{ false };
+    std::atomic<juce::uint32> mpkShiftMs{ 0 };
+    bool mpkShiftWasUsed = false, mpkMomentary = false;
+    juce::uint32 clearHitsArmedMs = 0;
     std::array<int, NumTargets> knobLast = [] { std::array<int, NumTargets> a{}; a.fill( -1 ); return a; }();
     std::array<bool, NumTargets> knobRelative{};
     std::array<juce::uint32, NumTargets> knobMs{};
