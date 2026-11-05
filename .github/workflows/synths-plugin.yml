@@ -1,0 +1,68 @@
+# Builds OpenBeatz Synths (Mono, Poly, Penta and FM in one): a Linux smoke test, the Mac AU and an iPad AUv3 compile check.
+# The iPad build here is unsigned; to put it on your own iPad, use plugins/synths/ios/open-in-xcode.sh on your Mac.
+name: Synths plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/synths/**'
+      - 'plugins/mono/**'
+      - 'plugins/poly/**'
+      - 'plugins/penta/**'
+      - 'plugins/fm/**'
+      - '.github/workflows/synths-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the smoke test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev libxinerama-dev libxrandr-dev libxcursor-dev libgl1-mesa-dev libfreetype6-dev libfontconfig1-dev
+          cmake -S plugins/synths -B build/synths -DOBZ_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/synths --target OpenBeatzSynthsTest -j4
+          build/synths/OpenBeatzSynthsTest_artefacts/Release/OpenBeatzSynthsTest
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU and standalone app
+        run: |
+          cmake -S plugins/synths -B build/synths -G Xcode
+          cmake --build build/synths --config Release -- -quiet
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/synths/OpenBeatzSynths_artefacts/Release/AU/OpenBeatz Synths.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObSy Obtz
+      - name: Package
+        run: |
+          cd build/synths/OpenBeatzSynths_artefacts/Release
+          ditto -c -k --keepParent "AU/OpenBeatz Synths.component" "$RUNNER_TEMP/OpenBeatz-Synths-AU-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenBeatz-Synths-AU-mac
+          path: ${{ runner.temp }}/OpenBeatz-Synths-AU-mac.zip
+          retention-days: 30
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/synths -B build/synths-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/synths-ios --config Release --target OpenBeatzSynths_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          find build/synths-ios -name '*.appex' -maxdepth 6
