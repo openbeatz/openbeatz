@@ -14,6 +14,35 @@ namespace colours
     const juce::Colour accent = skin.accent;
 }
 
+// The icon next to each setting (see plugins/common/OBZIcons.h).
+static juce::String iconFor( int p )
+{
+    switch( p )
+    {
+        case ep::Model: return "model";
+        case ep::Tone: return "cutoff";
+        case ep::Bark: return "bark";
+        case ep::Decay: return "decay";
+        case ep::Bell: return "bell";
+        case ep::TremDepth: return "tremolo";
+        case ep::TremRate: return "rate";
+        case ep::VelSens: return "velocity";
+        case ep::Release: return "release";
+        case ep::Spread: return "spread";
+        case ep::Level: return "level";
+        case ep::Drive: return "drive";
+        case ep::Chorus: return "chorus";
+        case ep::Bass: return "eq-low";
+        case ep::Mid: return "eq-mid";
+        case ep::Treble: return "eq-high";
+        case ep::Voicing: return "tune";
+        case ep::Ping: return "sine";
+        case ep::Damper: return "damper";
+        case ep::Warmth: return "warmth";
+        default: return {};
+    }
+}
+
 EPianoEditor::EPianoEditor( EPianoProcessor& p )
     : AudioProcessorEditor( &p ), proc( p ), keyboard( p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard )
 {
@@ -61,6 +90,8 @@ EPianoEditor::EPianoEditor( EPianoProcessor& p )
         k->label.setFont( juce::FontOptions( 13.f, juce::Font::bold ) );
         k->label.setInterceptsMouseClicks( false, false );
         addAndMakeVisible( k->label );
+        k->icon.set( iconFor( i ), colours::accent );
+        addAndMakeVisible( k->icon );
         knobs.push_back( std::move( k ) );
     }
 
@@ -183,7 +214,7 @@ void EPianoEditor::refreshCharacter()
     const int  m      = modelBox.getSelectedId() - 1;
     const bool hybrid = ep::hasCharacter( m );
     for( int id : { (int)ep::Voicing, (int)ep::Ping, (int)ep::Damper, (int)ep::Warmth } )
-        if( auto* k = knobFor( id ) ) k->slider.setAlpha( hybrid ? 1.f : 0.35f ), k->label.setAlpha( hybrid ? 1.f : 0.35f );
+        if( auto* k = knobFor( id ) ) k->slider.setAlpha( hybrid ? 1.f : 0.35f ), k->label.setAlpha( hybrid ? 1.f : 0.35f ), k->icon.setAlpha( hybrid ? 1.f : 0.35f );
     if( !learning )
         if( auto* k = knobFor( ep::Ping ) ) k->label.setText( knobLabel( ep::Ping ), juce::dontSendNotification );
 }
@@ -319,6 +350,8 @@ void EPianoEditor::resized()
                 {
                     auto cell = cells.removeFromLeft( cw ).reduced( 3, 0 );
                     k->cell   = cell;
+                    const int ih = juce::jlimit( 0, 22, cell.getHeight() / 6 );
+                    k->icon.setBounds( cell.removeFromTop( ih ).withSizeKeepingCentre( ih, ih ) );
                     k->label.setBounds( cell.removeFromTop( 18 ) );
                     k->slider.setBounds( cell );
                 }
