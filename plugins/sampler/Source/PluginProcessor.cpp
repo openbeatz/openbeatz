@@ -299,18 +299,20 @@ void SplProcessor::handleController( int cc, int value )
 }
 
 // One pad setting moved by d knob clicks: fine steps when turned slowly, bigger ones when fast.
-void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs, bool fine )
+void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs, bool fine, bool absoluteKnob )
 {
     const auto now = juce::Time::getMillisecondCounter();
     const auto dt = now - lastMs;
     lastMs = now;
     const int speed = dt > 60 ? 0 : dt > 30 ? 1 : dt > 15 ? 2 : 3;
     const auto& info = padParamInfo( pp );
-    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 2, 8, 24, 80 }, trimFine[] = { 1, 1, 2, 4 }, knobSteps[] = { 1, 3, 8, 20 };
+    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 2, 8, 24, 80 }, trimFine[] = { 1, 2, 3, 6 }, trimAbs[] = { 4, 16, 50, 130 }, knobSteps[] = { 1, 3, 8, 20 };
     float step;
     if( pp == Tune ) step = 1.f;
     else if( pp == Fine ) step = (float)fineSteps[speed];
-    else if( pp == Start || pp == End ) step = fine ? (float)trimFine[speed] / 16000.f : (float)trimSteps[speed] / 8000.f;
+    // an ordinary knob (0-127, like the MPK's) has few clicks per sweep: bigger steps, so a medium
+    // sweep covers the whole clip; endless knobs keep finer ones
+    else if( pp == Start || pp == End ) step = fine ? (float)trimFine[speed] / 16000.f : (float)( absoluteKnob ? trimAbs : trimSteps )[speed] / 8000.f;
     else step = ( info.max - info.min ) * (float)knobSteps[speed] / 200.f;
     float nv = juce::jlimit( info.min, info.max, engine.padParam( p, pp ) + step * (float)d );
     if( pp == Start ) nv = juce::jmin( nv, engine.padParam( p, End ) - 0.0005f );
@@ -471,11 +473,20 @@ void SplProcessor::timerCallback()
             shownEditStamp = stamp;
             auditioned = false;
             const int pad = editPad.load(), pp = editParam.load();
-            juce::String text = padValueText( pp, engine.padParam( pad, pp ) );
-            if( pp == Start || pp == End )
-                if( auto smp = engine.sampleOn( pad ) )
-                    text = juce::String( engine.padParam( pad, pp ) * smp->frames() / smp->rate, 3 ) + " s";
-            popup( juce::String( padParamInfo( pp ).label ) + " " + padName( pad ).substring( 0, 6 ), text );
+            juce::String title, text;
+            if( pp == EditSwing ) { title = "Swing"; text = juce::String( engine.swingPercent(), 1 ) + "%"; }
+            else if( pp == EditTempo ) { title = "Tempo"; text = juce::String( engine.tempo(), 1 ) + " BPM"; }
+            else if( pp == EditMaster ) { title = "Master"; text = juce::String( juce::roundToInt( engine.masterLevel() * 100.f ) ) + "%"; }
+            else
+            {
+                title = juce::String( padParamInfo( pp ).label ) + " " + padName( pad ).substring( 0, 6 );
+                text = padValueText( pp, engine.padParam( pad, pp ) );
+                if( pp == Start || pp == End )
+                    if( auto smp = engine.sampleOn( pad ) )
+                        text = juce::String( engine.padParam( pad, pp ) * smp->frames() / smp->rate, 3 ) + " s";
+            }
+            popup( title, text );
+            setStatus( title + ": " + text ); // the MPK has no screen: show it on the app
         }
         else if( !auditioned && stamp != 0 && (int)juce::Time::getMillisecondCounter() - stamp > 250 )
         {

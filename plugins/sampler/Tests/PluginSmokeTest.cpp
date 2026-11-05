@@ -366,6 +366,16 @@ int main( int argc, char** argv )
         cc( 76, 40 ); cc( 76, 36 );
         check( proc.engine.padParam( 2, End ) < endWas && proc.engine.padParam( 2, End ) > endWas - 0.002f && proc.mpkShiftShown(), "Shift + K7 trims the end in fine steps" );
         proc.engine.setPadParam( 2, End, 1.f );
+        // a medium-speed sweep of K6 (no Shift) covers most of the clip
+        cc( 115, 127 ); // Shift off
+        proc.engine.setPadParam( 2, Start, 0.f );
+        cc( 75, 0 );
+        for( int v = 1; v <= 100; ++v ) { juce::Thread::sleep( 20 ); cc( 75, v ); }
+        check( proc.engine.padParam( 2, Start ) > 0.4f, "a medium sweep of K6 moves the start across the clip" );
+        proc.engine.setPadParam( 2, Start, 0.f );
+        // Shift on again
+        cc( 115, 127 );
+        check( proc.mpkShiftShown(), "Shift on" );
         cc( 115, 127 );
         check( !proc.mpkShiftShown(), "<< again turns Shift off" );
         // Shift + >> = previous sequence

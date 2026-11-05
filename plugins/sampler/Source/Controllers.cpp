@@ -126,15 +126,15 @@ bool SplProcessor::handleMpk( int cc, int v )
             case mpk::KFilter: nudgePad( sel, Cutoff, d, mpkMs[(size_t)k] ); break;
             case mpk::KReso: nudgePad( sel, Resonance, d, mpkMs[(size_t)k] ); break;
             case mpk::KAttack: nudgePad( sel, Attack, d, mpkMs[(size_t)k] ); break;
-            case mpk::KStart: nudgePad( sel, Start, d, mpkMs[(size_t)k] ); break;
-            case mpk::KEnd: nudgePad( sel, End, d, mpkMs[(size_t)k] ); break;
+            case mpk::KStart: nudgePad( sel, Start, d, mpkMs[(size_t)k], false, true ); break;
+            case mpk::KEnd: nudgePad( sel, End, d, mpkMs[(size_t)k], false, true ); break;
             case mpk::KLevel:
                 if( browseOpenA.load() ) { if( const int s = jog( 4 ) ) pushAction( ABrowseTurn + 50 + juce::jlimit( -50, 50, s ) ); }
                 else nudgePad( sel, Level, d, mpkMs[(size_t)k] );
                 break;
-            case mpk::KSwing: mpkMs[(size_t)k] = now; setParam( "swing", engine.swingPercent() + 0.5f * (float)d ); break;
-            case mpk::KTempo: mpkMs[(size_t)k] = now; setParam( "tempo", (float)engine.tempo() + 0.5f * fast * (float)d ); break;
-            case mpk::KMaster: mpkMs[(size_t)k] = now; setParam( "master", engine.masterLevel() + 0.01f * (float)d ); break;
+            case mpk::KSwing: mpkMs[(size_t)k] = now; setParam( "swing", engine.swingPercent() + 0.5f * (float)d ); editParam = EditSwing; editStamp = (int)now; break;
+            case mpk::KTempo: mpkMs[(size_t)k] = now; setParam( "tempo", (float)engine.tempo() + 0.5f * fast * (float)d ); editParam = EditTempo; editStamp = (int)now; break;
+            case mpk::KMaster: mpkMs[(size_t)k] = now; setParam( "master", engine.masterLevel() + 0.01f * (float)d ); editParam = EditMaster; editStamp = (int)now; break;
             case mpk::KPan: nudgePad( sel, Pan, d, mpkMs[(size_t)k] ); break;
             case mpk::KFine: nudgePad( sel, Fine, d, mpkMs[(size_t)k] ); break;
             case mpk::KStartFine: nudgePad( sel, Start, d, mpkMs[(size_t)k], true ); break;
@@ -172,7 +172,7 @@ bool SplProcessor::handleMpk( int cc, int v )
     {
         if( v > 0 )
         {
-            if( mpkShift.load() && !mpkMomentary )
+            if( shift && !mpkMomentary )
             {
                 // no releases from this unit: a second tap ends the latched Shift (or, unused, steps back)
                 mpkShift = false; // << again: Shift off
