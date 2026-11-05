@@ -2,7 +2,7 @@
 """
 Build a Studio sample bank (.obzbank) for the e-piano from the notes slice_takes.py cut.
 
-    python3 make_bank.py <cut_dir> <out.obzbank> [--max-seconds 14] [--report]
+    python3 make_bank.py <cut_dir> <out.obzbank> [--max-seconds 14] [--merge 2]
 
 Reads <NOTE>_<MIDI>_v<k>.wav files (release *_rel*.wav files are skipped for now) and, for each:
   - converts to 48 kHz mono (96 kHz recordings are halved with a clean low-pass first),
@@ -10,6 +10,9 @@ Reads <NOTE>_<MIDI>_v<k>.wav files (release *_rel*.wav files are skipped for now
   - fades the tail out before it sinks into the noise floor, and caps the length,
   - measures the tuning (stored in the bank; the engine corrects it while playing),
   - measures how hard the hit was (peak of the first 60 ms).
+--merge N: packs that recorded each touch on a slightly different key (say the soft take on A#
+and the loud one on B) get takes within N keys of each other gathered onto one key, retuned
+offline, so every recorded key has its full set of touches.
 Each key's takes are stored relative to that key's hardest hit (0 dB), and each key gets one
 gain so the hardest hits follow a smooth line across the keyboard (an uneven key is evened out,
 the instrument's natural low-to-high balance is kept).
@@ -37,6 +40,16 @@ def halfband_decimate(x):
 def resample_linear(x, sr_in, sr_out):
     t = np.arange(0, len(x) * sr_out / sr_in) * sr_in / sr_out
     return np.interp(t, np.arange(len(x)), x)
+
+
+def fft_resample(x, n):
+    """Band-limited resampling of a whole take to n samples (used to retune by a key or two)."""
+    X = np.fft.rfft(x)
+    m = n // 2 + 1
+    Y = np.zeros(m, complex)
+    k = min(m, len(X))
+    Y[:k] = X[:k]
+    return np.fft.irfft(Y, n) * (n / len(x))
 
 
 def prepare(path, max_seconds):
@@ -76,6 +89,10 @@ def main():
     if "--max-seconds" in sys.argv:
         max_seconds = float(sys.argv[sys.argv.index("--max-seconds") + 1])
         args = [a for a in args if a != sys.argv[sys.argv.index("--max-seconds") + 1]]
+    merge = 0
+    if "--merge" in sys.argv:
+        merge = int(sys.argv[sys.argv.index("--merge") + 1])
+        args = [a for a in args if a != str(merge)]
     cut_dir, out = args[0], args[1]
 
     keys = {}
@@ -91,6 +108,18 @@ def main():
             print(f"  {os.path.basename(f)}: tuning read {cents:+.0f} cents, ignored")
             cents = 0.0
         keys.setdefault(midi, []).append({"x": x, "db": db, "cents": cents, "bad": bad, "file": os.path.basename(f)})
+
+    # Gather takes recorded on neighbouring keys onto the key with the most takes, retuning them.
+    if merge > 0:
+        for k in sorted(keys, key=lambda k: (-len(keys[k]), k)):
+            if k not in keys:
+                continue
+            for o in sorted(keys):
+                if o != k and o in keys and abs(o - k) <= merge and len(keys[o]) <= len(keys[k]):
+                    for t in keys[o]:
+                        t["x"] = fft_resample(t["x"], int(round(len(t["x"]) * 2 ** ((o - k) / 12))))
+                    print(f"  {st.name_of(o)}: {len(keys[o])} take(s) retuned onto {st.name_of(k)}")
+                    keys[k] += keys.pop(o)
 
     # A key with one take whose pitch couldn't be read, sitting between other recorded keys, is
     # most likely a stray note mis-filed by pitch: leave it out (its neighbours cover it).
