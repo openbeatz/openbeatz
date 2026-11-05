@@ -72,9 +72,9 @@ namespace openbeat::epiano
             kEarly             = std::exp( -1.f / ( kEarlyTime * fs ) );
 
             // Tone bar: rings a hair apart from the tine. Through the middle it is a faint shimmer;
-            // from about E5 up it rings almost as strongly as the tine, and the two beat slowly
-            // and deeply (measured on a Mark I: 0.5 Hz at G5 rising to ~1.2 Hz at D7, 13-30 dB
-            // swings), the live, moving treble of a real instrument.
+            // from about E5 up it rings strongly too and the two beat slowly (0.5 Hz at G5 rising
+            // to ~1.2 Hz at D7, as measured on a Mark VII; depth set between that instrument's
+            // 13-30 dB swings and two Mark Is' near-none), the live, moving treble.
             const float tr = std::clamp( ( (float)Note - kBarTrebleFrom ) / 6.f, 0.f, 1.f );
             barAmp  = kBarLevel + ( kBarTrebleLevel - kBarLevel ) * tr;
             const float beatHz = 0.45f + 0.035f * std::max( 0.f, (float)Note - 79.f );
@@ -119,15 +119,24 @@ namespace openbeat::epiano
             kRel     = 1.f;
             releasing = false;
             active    = true;
+            peakHeld  = 0.f, thup = 0.f;
         }
 
-        // Key up: the damper stops the tine (faster in the treble).
+        // Key up: the damper stops the tine (faster in the treble), with the felt's short, low
+        // "thup" (measured on a Mark I: about 26 dB under the note's peak, quieter up top, pitched
+        // at the note in the bass and around 280 Hz above middle C, gone in ~25 ms).
         void release()
         {
             if( !active || releasing ) return;
             releasing     = true;
             const float hi = std::clamp( ( (float)note - 60.f ) / 48.f, -1.f, 1.f );
             kRel          = std::exp( -1.f / ( 0.09f * ( 1.f - 0.45f * hi ) * fs ) );
+            const float f0 = 440.f * std::pow( 2.f, ( (float)note - 69.f ) / 12.f );
+            const float relDb = -24.f - 0.25f * std::max( 0.f, (float)note - 64.f );
+            thup   = kReleaseLevel * peakHeld * std::pow( 10.f, relDb / 20.f );
+            thupInc = 6.2831853f * std::min( f0 * 1.06f, 280.f ) / fs;
+            thupPh = 0.f;
+            kThup  = std::exp( -1.f / ( 0.011f * fs ) );
         }
 
         bool isActive() const { return active; }
@@ -181,6 +190,13 @@ namespace openbeat::epiano
 
                 float s = ( y * outGain + bpBand * swing0Norm() ) * rel;
                 if( releasing ) rel *= kRel;
+                if( !releasing && std::fabs( s ) > peakHeld ) peakHeld = std::fabs( s );
+                if( thup > 1e-7f )
+                {
+                    s += thup * std::sin( thupPh );
+                    thupPh += thupInc;
+                    thup *= kThup;
+                }
                 // DC block
                 const float hp = s - dcX + dcK * dcY;
                 dcX = s, dcY = hp;
@@ -188,7 +204,7 @@ namespace openbeat::epiano
                 R[i] += hp;
             }
             const float level = swing0 * ( envLate + envEarly ) * rel * outGain;
-            if( ( releasing && rel < 1e-4f ) || level < 1e-6f ) active = false;
+            if( ( ( releasing && rel < 1e-4f ) || level < 1e-6f ) && thup < 1e-7f ) active = false;
         }
 
         int noteNumber() const { return note; }
@@ -203,7 +219,8 @@ namespace openbeat::epiano
         static inline float kModeTime   = 0.03f;
         static inline float kThockLevel = 0.005f;
         static inline float kBarTrebleFrom  = 74.f;
-        static inline float kBarTrebleLevel = 0.8f;
+        static inline float kBarTrebleLevel = 0.45f;
+        static inline float kReleaseLevel   = 1.0f;
 
     private:
         static float hash01( int n )
@@ -229,6 +246,7 @@ namespace openbeat::epiano
         float lpG{ 0 }, lpK{ 1 }, lp1{ 0 }, lp2{ 0 };
         float phase{ 0 }, prevPhi{ 0 }, phiRest{ 0 }, dcX{ 0 }, dcY{ 0 }, dcK{ 0 };
         float rel{ 1 }, kRel{ 1 };
+        float peakHeld{ 0 }, thup{ 0 }, thupInc{ 0 }, thupPh{ 0 }, kThup{ 1 };
         int   note{ 60 };
         float vel{ 0 };
         bool  releasing{ false }, active{ false };
