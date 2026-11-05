@@ -222,15 +222,21 @@ namespace openbeat::epiano
     struct Cabinet
     {
         Biquad hp, body, presence, top;
+        Biquad thump, clang; // used by the Studio voicing only (left flat otherwise)
         void   prepare( float fs, bool Reed = false, bool Studio = false )
         {
+            thump = Biquad{}, clang = Biquad{};
             if( Studio )
-            { // Studio: the recording is already the real instrument's sound, so the speaker only
-              // adds a light touch of body and a soft top, not a whole new voicing.
-                hp.highPass( fs, 35.f, 0.707f );
-                body.peak( fs, 230.f, 0.8f, 1.5f );
-                presence.peak( fs, 2800.f, 0.9f, -1.f );
-                top.lowPass( fs, 14000.f, 0.6f );
+            { // Studio: a recording straight from the piano's output (DI) is not how anyone hears
+              // one. On records it comes through a tube amp and 12" speakers: a round low-end
+              // bump from the speaker's resonance, a fuller low-mid, a softer "clang" where a bare
+              // tine is hard and metallic, and the speaker's early top roll-off.
+                hp.highPass( fs, 55.f, 0.8f );
+                thump.peak( fs, 105.f, 1.1f, 3.f );
+                body.peak( fs, 260.f, 0.8f, 2.5f );
+                clang.peak( fs, 1300.f, 1.0f, -3.5f );
+                presence.peak( fs, 3000.f, 0.9f, -2.f );
+                top.lowPass( fs, 5800.f, 0.7f );
                 return;
             }
             if( Reed )
@@ -254,9 +260,10 @@ namespace openbeat::epiano
             Cabinet n;
             n.prepare( fs, Reed, Studio );
             copyCoefs( hp, n.hp ), copyCoefs( body, n.body ), copyCoefs( presence, n.presence ), copyCoefs( top, n.top );
+            copyCoefs( thump, n.thump ), copyCoefs( clang, n.clang );
         }
         static void copyCoefs( Biquad& d, const Biquad& s ) { d.b0 = s.b0, d.b1 = s.b1, d.b2 = s.b2, d.a1 = s.a1, d.a2 = s.a2; }
-        float process( float x ) { return top.process( presence.process( body.process( hp.process( x ) ) ) ); }
+        float process( float x ) { return top.process( presence.process( clang.process( body.process( thump.process( hp.process( x ) ) ) ) ) ); }
     };
 
     class Engine
@@ -364,8 +371,10 @@ namespace openbeat::epiano
             const float drv      = p[Drive];
             // The reed piano's own transistor preamp is a bigger part of its sound (its grit on loud
             // chords), so it starts hotter there.
-            const float drvGain  = ( reed ? 2.0f : 1.6f ) + drv * drv * 14.f;
-            const float drvBias  = ( reed ? 0.22f : 0.1f ) + 0.1f * drv;
+            // Studio: a little more tube in the path, so hard hits round off and thicken the way a
+            // recording through a real amp does.
+            const float drvGain  = ( reed ? 2.0f : studio ? 2.4f : 1.6f ) + drv * drv * 14.f;
+            const float drvBias  = ( reed ? 0.22f : studio ? 0.16f : 0.1f ) + 0.1f * drv;
             const float drvTb    = fastTanh( drvBias );
             const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
             const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
