@@ -30,6 +30,7 @@ else()
         GIT_SHALLOW    TRUE)
     FetchContent_MakeAvailable(juce)
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../common/OBZSkin.cmake)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(OBZ_FORMATS AUv3 Standalone) # AUv3 lives inside the standalone app on iOS
@@ -97,6 +98,8 @@ target_link_libraries(OpenBeatzPenta
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)
 
+obz_use_skin(OpenBeatzPenta)
+
 # Optional check without a host or screen: -DOBZ_BUILD_TESTS=ON, then run OpenBeatzPentaTest.
 option(OBZ_BUILD_TESTS "Build the plugin smoke test" OFF)
 if(OBZ_BUILD_TESTS)
@@ -105,4 +108,5 @@ if(OBZ_BUILD_TESTS)
     target_include_directories(OpenBeatzPentaTest PRIVATE ${OBZ_ENGINE_DIR} Source)
     target_compile_definitions(OpenBeatzPentaTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzPentaTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    obz_use_skin(OpenBeatzPentaTest)
 endif()

@@ -8,13 +8,13 @@
 
 namespace
 {
-    const juce::Colour barBg{ 0xff141416 }, panel{ 0xff1c1c20 }, barLine{ 0xff3a3a40 }, cream{ 0xfff3ede2 }, dim{ 0xffa39d94 },
-        good{ 0xff7bd88f }, warn{ 0xffe8b04a };
+    const auto&        skin = obz::house();
+    const juce::Colour barBg = skin.bg, panel = skin.field, barLine = skin.line, cream = skin.ink, dim = skin.muted,
+                       good = skin.extra[0], warn = skin.extra[1];
     juce::Colour colourOf( int i ) { return juce::Colour( StageProcessor::info( i ).colour ); }
 
     void styleButton( juce::TextButton& b, juce::Colour on )
     {
-        b.setColour( juce::TextButton::buttonColourId, juce::Colour( 0xff26262a ) );
         b.setColour( juce::TextButton::buttonOnColourId, on );
         b.setColour( juce::TextButton::textColourOffId, cream );
         b.setColour( juce::TextButton::textColourOnId, juce::Colours::black );
@@ -47,8 +47,8 @@ void StageEditor::SoundColumn::paint( juce::Graphics& g )
     auto top = getLocalBounds().removeFromTop( 40 );
     const bool playing = proc.getActiveInstrument() == inst;
     g.setColour( playing ? colourOf( inst ) : cream );
-    g.setFont( juce::FontOptions( 18.f, juce::Font::bold ) );
-    g.drawText( StageProcessor::info( inst ).name, top.reduced( 12, 0 ), juce::Justification::centredLeft );
+    g.setFont( obz::font( skin, obz::Face::Heading, 13.f ) );
+    g.drawText( juce::String( StageProcessor::info( inst ).name ).toUpperCase(), top.reduced( 12, 0 ), juce::Justification::centredLeft );
     g.setColour( colourOf( inst ) );
     g.fillRect( top.removeFromBottom( 2 ).withTrimmedRight( playing ? 0 : getWidth() * 3 / 4 ) );
 }
@@ -76,7 +76,7 @@ void StageEditor::SoundColumn::paintListBoxItem( int row, juce::Graphics& g, int
         g.drawRoundedRectangle( r.toFloat().reduced( 1.f ), 5.f, 2.f );
     }
     g.setColour( playing ? juce::Colours::black : cream );
-    g.setFont( juce::FontOptions( 15.f ) );
+    g.setFont( obz::font( skin, obz::Face::Label, 15.f ) );
     g.drawText( proc.instrument( inst ).getProgramName( row ), r.reduced( 8, 0 ), juce::Justification::centredLeft, true );
 }
 
@@ -86,6 +86,7 @@ void StageEditor::SoundColumn::listBoxItemClicked( int row, const juce::MouseEve
 
 StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc( p )
 {
+    setLookAndFeel( &look );
     for( int i = 0; i < StageProcessor::NumInstruments; ++i )
     {
         auto& b = buttons[(size_t)i];
@@ -123,6 +124,7 @@ StageEditor::~StageEditor()
 {
     stopTimer();
     inner.reset(); // the instrument's own screen goes first (it tells its instrument it has closed)
+    setLookAndFeel( nullptr );
 }
 
 void StageEditor::showInstrument( int index )
@@ -183,18 +185,22 @@ void StageEditor::timerCallback()
 
 void StageEditor::paint( juce::Graphics& g )
 {
-    g.fillAll( barBg );
+    g.setColour( barBg );
+    g.fillRect( getLocalBounds().withTrimmedTop( BarHeight + SoundBarHeight ) );
+    obz::background( g, getLocalBounds().removeFromTop( BarHeight + SoundBarHeight ), skin );
+    {
+        // House Lights: the top takes on the colour of whatever is playing
+        const auto c  = colourOf( proc.getActiveInstrument() );
+        const auto tb = getLocalBounds().removeFromTop( BarHeight + SoundBarHeight ).toFloat();
+        g.setGradientFill( juce::ColourGradient( c.withAlpha( 0.2f ), tb.getX() + 260.f, tb.getBottom() - 20.f, c.withAlpha( 0.f ),
+                                                 tb.getX() + 900.f, tb.getY(), true ) );
+        g.fillRect( tb );
+    }
     auto top = getLocalBounds().removeFromTop( BarHeight );
     g.setColour( barLine );
     g.fillRect( top.removeFromBottom( 1 ) );
 
-    auto left = top.reduced( 14, 0 );
-    g.setColour( cream );
-    g.setFont( juce::FontOptions( 19.f, juce::Font::bold ) );
-    g.drawText( "OpenBeatz", left.removeFromLeft( 104 ), juce::Justification::centredLeft );
-    g.setColour( dim );
-    g.setFont( juce::FontOptions( 15.f ) );
-    g.drawText( juce::String( "Stage " ) + OBZ_VERSION, left.removeFromLeft( 90 ), juce::Justification::centredLeft );
+    obz::brand( g, top.reduced( 14, 0 ), skin, juce::String( "Stage " ) + OBZ_VERSION, dim, 13.f, true );
 
     // KeyLab status, top right
     auto& link = proc.keyLab();
@@ -207,16 +213,17 @@ void StageEditor::paint( juce::Graphics& g )
     g.fillEllipse( st.removeFromLeft( 12 ).withSizeKeepingCentre( 10, 10 ).toFloat() );
     st.removeFromLeft( 8 );
     g.setColour( dim );
+    g.setFont( obz::font( skin, obz::Face::Label, 13.f ) );
     if( link.isConnected() ) // second line: what the keyboard last sent, to check the knob gets through
     {
-        g.setFont( juce::FontOptions( 13.f ) );
+        g.setFont( obz::font( skin, obz::Face::Label, 13.f ) );
         g.drawText( status, st.removeFromTop( st.getHeight() / 2 ), juce::Justification::bottomLeft, true );
-        g.setFont( juce::FontOptions( 11.f ) );
+        g.setFont( obz::font( skin, obz::Face::Label, 11.f ) );
         g.drawText( "last: " + ( lastSeen.isEmpty() ? juce::String( "nothing yet" ) : lastSeen ), st, juce::Justification::topLeft, true );
     }
     else
     {
-        g.setFont( juce::FontOptions( 13.f ) );
+        g.setFont( obz::font( skin, obz::Face::Label, 13.f ) );
         g.drawText( status, st, juce::Justification::centredLeft, true );
     }
 
@@ -228,11 +235,11 @@ void StageEditor::paint( juce::Graphics& g )
     const int s = proc.instrument( a ).getCurrentProgram();
     auto text = sb.withTrimmedLeft( 14 + 110 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 );
     g.setColour( colourOf( a ) );
-    g.setFont( juce::FontOptions( 15.f, juce::Font::bold ) );
-    const auto instText = juce::String( StageProcessor::info( a ).name ) + "  " + juce::String( s + 1 ) + "/" + juce::String( proc.numSounds( a ) );
+    g.setFont( obz::font( skin, obz::Face::Heading, 13.f ) );
+    const auto instText = juce::String( StageProcessor::info( a ).name ).toUpperCase() + "  " + juce::String( s + 1 ) + "/" + juce::String( proc.numSounds( a ) );
     g.drawText( instText, text.removeFromLeft( 150 ), juce::Justification::centredLeft );
     g.setColour( cream );
-    g.setFont( juce::FontOptions( 24.f, juce::Font::bold ) );
+    g.setFont( obz::font( skin, obz::Face::Display, 36.f ) );
     g.drawText( proc.instrument( a ).getProgramName( s ), text, juce::Justification::centredLeft, true );
 }
 

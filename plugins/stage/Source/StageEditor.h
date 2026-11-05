@@ -6,6 +6,7 @@
 #pragma once
 
 #include "StageProcessor.h"
+#include "OBZSkin.h"
 
 class StageEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -44,6 +45,7 @@ private:
     void refresh();
 
     StageProcessor& proc;
+    obz::SkinLook   look{ obz::house() };
     std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;
     juce::TextButton browseButton{ "Sounds" }, prevButton{ "<" }, nextButton{ ">" };
     std::unique_ptr<juce::AudioProcessorEditor> inner; // the picked instrument's own screen

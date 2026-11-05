@@ -11,12 +11,13 @@
 
 const StageProcessor::Info& StageProcessor::info( int i )
 {
+    // colours = each instrument's skin accent (plugins/common/OBZSkin.h)
     static const Info table[NumInstruments] = {
-        { "E-Piano", "tine, reed & electric grand keys", 0xffd9a35b, keylab::EPiano },
-        { "Mono", "fat 3-osc mono bass & lead", 0xffff9f43, keylab::Bass },
-        { "Poly", "warm 80s poly, chorus", 0xffff7b54, keylab::Pads },
-        { "Penta", "2-osc analog poly, sync & poly-mod", 0xffe8b04a, keylab::Lead },
-        { "FM", "6-op FM, loads .syx banks", 0xff63c5b5, keylab::Keys },
+        { "E-Piano", "tine, reed & electric grand keys", 0xffc9573f, keylab::EPiano },
+        { "Mono", "fat 3-osc mono bass & lead", 0xffa87452, keylab::Bass },
+        { "Poly", "warm 80s poly, chorus", 0xffe3913d, keylab::Pads },
+        { "Penta", "2-osc analog poly, sync & poly-mod", 0xffff4b3e, keylab::Lead },
+        { "FM", "6-op FM, loads .syx banks", 0xff4f9a8f, keylab::Keys },
     };
     return table[juce::jlimit( 0, NumInstruments - 1, i )];
 }

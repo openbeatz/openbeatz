@@ -6,62 +6,16 @@ namespace fm = openbeat::fm;
 
 namespace colours
 {
-    const juce::Colour bg{ 0xff12141c };      // midnight
-    const juce::Colour panel{ 0xff1d2130 };
-    const juce::Colour screen{ 0xff0b1612 };  // dark green-black LCD
-    const juce::Colour text{ 0xffe8ecf4 };
-    const juce::Colour dim{ 0xff8a93a8 };
-    const juce::Colour accent{ 0xff4fd1c5 };  // teal (modulators, knobs)
-    const juce::Colour carrier{ 0xffff7aa2 }; // pink (operators you hear)
-}
-
-FMLook::FMLook()
-{
-    setColour( juce::Slider::textBoxTextColourId, colours::dim );
-    setColour( juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack );
-    setColour( juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack );
-    setColour( juce::TextEditor::outlineColourId, juce::Colours::transparentBlack );
-    setColour( juce::ComboBox::backgroundColourId, colours::panel );
-    setColour( juce::ComboBox::textColourId, colours::text );
-    setColour( juce::ComboBox::outlineColourId, colours::accent.withAlpha( 0.5f ) );
-    setColour( juce::ComboBox::arrowColourId, colours::accent );
-    setColour( juce::PopupMenu::backgroundColourId, colours::panel );
-    setColour( juce::PopupMenu::textColourId, colours::text );
-    setColour( juce::PopupMenu::headerTextColourId, colours::accent );
-    setColour( juce::PopupMenu::highlightedBackgroundColourId, colours::accent );
-    setColour( juce::PopupMenu::highlightedTextColourId, colours::bg );
-    setColour( juce::TextButton::buttonColourId, colours::panel );
-    setColour( juce::TextButton::buttonOnColourId, colours::accent );
-    setColour( juce::TextButton::textColourOffId, colours::text );
-    setColour( juce::TextButton::textColourOnId, colours::bg );
-    setColour( juce::Label::outlineColourId, juce::Colours::transparentBlack );
-    setColour( juce::Label::textColourId, colours::text );
-}
-
-void FMLook::drawRotarySlider( juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& )
-{
-    const auto  bounds = juce::Rectangle<int>( x, y, w, h ).toFloat().reduced( 4.f );
-    const float radius = juce::jmin( bounds.getWidth(), bounds.getHeight() ) / 2.f;
-    const auto  centre = bounds.getCentre();
-    const float angle  = start + pos * ( end - start );
-    const float track  = juce::jmax( 3.f, radius * 0.12f );
-
-    juce::Path bgArc, valArc;
-    bgArc.addCentredArc( centre.x, centre.y, radius - track, radius - track, 0.f, start, end, true );
-    valArc.addCentredArc( centre.x, centre.y, radius - track, radius - track, 0.f, start, angle, true );
-    g.setColour( colours::panel.brighter( 0.15f ) );
-    g.strokePath( bgArc, juce::PathStrokeType( track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded ) );
-    g.setColour( colours::accent );
-    g.strokePath( valArc, juce::PathStrokeType( track, juce::PathStrokeType::curved, juce::PathStrokeType::rounded ) );
-
-    const float knobR = radius - track * 2.2f;
-    g.setColour( colours::panel.brighter( 0.05f ) );
-    g.fillEllipse( centre.x - knobR, centre.y - knobR, knobR * 2, knobR * 2 );
-
-    juce::Path pointer;
-    pointer.addRoundedRectangle( -1.5f, -knobR, 3.f, knobR * 0.55f, 1.5f );
-    g.setColour( colours::text );
-    g.fillPath( pointer, juce::AffineTransform::rotation( angle ).translated( centre ) );
+    static const auto&        skin    = obz::membrane();
+    const juce::Colour bg      = skin.bg;
+    const juce::Colour panel   = skin.field;
+    const juce::Colour screen  = skin.extra[2]; // green LCD
+    const juce::Colour lcdInk  = skin.extra[3];
+    const juce::Colour text    = skin.ink;
+    const juce::Colour dim     = skin.muted;
+    const juce::Colour accent  = skin.accent;   // teal (modulators, tiles)
+    const juce::Colour carrier = skin.extra[0]; // maroon (operators you hear)
+    const juce::Colour beige   = skin.extra[1];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -76,25 +30,30 @@ void PatchDisplay::setPatch( const fm::Patch& p, const juce::String& t, const ju
 
 void PatchDisplay::paint( juce::Graphics& g )
 {
-    auto area = getLocalBounds().toFloat();
-    g.setColour( colours::screen );
-    g.fillRoundedRectangle( area, 8.f );
-    g.setColour( colours::accent.withAlpha( 0.25f ) );
-    g.drawRoundedRectangle( area.reduced( 0.5f ), 8.f, 1.f );
+    const auto& skin = colours::skin;
+    auto inner = getLocalBounds();
+    auto lcd   = inner.removeFromLeft( juce::jmax( 200, inner.getWidth() * 3 / 5 ) ).toFloat();
+    inner.removeFromLeft( 16 );
 
-    auto inner = getLocalBounds().reduced( 12, 8 );
-    auto text  = inner.removeFromLeft( juce::jmax( 160, inner.getWidth() / 2 ) );
+    // the one nod: a green backlit LCD
+    g.setColour( juce::Colour( 0xff2b2724 ) );
+    g.fillRoundedRectangle( lcd, 4.f );
+    auto glass = lcd.reduced( 4.f );
+    g.setGradientFill( juce::ColourGradient( colours::screen.brighter( 0.06f ), glass.getCentreX(), glass.getCentreY(), colours::screen.darker( 0.18f ),
+                                             glass.getX(), glass.getY(), true ) );
+    g.fillRoundedRectangle( glass, 2.f );
 
-    g.setColour( colours::accent );
-    g.setFont( juce::FontOptions( 12.f ) );
-    g.drawText( source, text.removeFromTop( 16 ), juce::Justification::centredLeft );
-    g.setColour( colours::text );
-    g.setFont( juce::FontOptions( juce::jlimit( 16.f, 30.f, (float)text.getHeight() * 0.36f ), juce::Font::bold ) );
-    g.drawFittedText( title, text.removeFromTop( text.getHeight() * 2 / 3 ), juce::Justification::centredLeft, 2 );
-    g.setColour( colours::dim );
-    g.setFont( juce::FontOptions( 13.f ) );
-    g.drawText( "ALGORITHM " + juce::String( patch.algorithm + 1 ) + "   FEEDBACK " + juce::String( patch.feedback ),
-                text, juce::Justification::centredLeft );
+    auto text = glass.reduced( 14.f, 8.f ).toNearestInt();
+    g.setColour( colours::lcdInk.withAlpha( 0.7f ) );
+    g.setFont( obz::font( skin, obz::Face::Lcd, 18.f ) );
+    g.drawText( source.toUpperCase(), text.removeFromTop( 18 ), juce::Justification::centredLeft );
+    g.setColour( colours::lcdInk );
+    g.setFont( obz::font( skin, obz::Face::Lcd, juce::jlimit( 22.f, 46.f, (float)text.getHeight() * 0.5f ) ) );
+    g.drawFittedText( title.toUpperCase(), text.removeFromTop( text.getHeight() * 3 / 5 ), juce::Justification::centredLeft, 1 );
+    g.setColour( colours::lcdInk.withAlpha( 0.8f ) );
+    g.setFont( obz::font( skin, obz::Face::Lcd, 22.f ) );
+    g.drawText( "ALG " + juce::String( patch.algorithm + 1 ).paddedLeft( '0', 2 ) + "  FB " + juce::String( patch.feedback ), text,
+                juce::Justification::centredLeft );
 
     // --- algorithm drawing ---
     const auto& alg = fm::algorithm( patch.algorithm );
@@ -139,7 +98,7 @@ void PatchDisplay::paint( juce::Graphics& g )
         return juce::Point<float>( diagram.getX() + xpos[i] * cellW, diagram.getBottom() - ( depth[i] + 0.5f ) * cellH );
     };
 
-    g.setColour( colours::dim );
+    g.setColour( colours::text.withAlpha( 0.5f ) );
     for( int t = 0; t < fm::kNumOps; ++t )
         for( int m = 0; m < fm::kNumOps; ++m )
             if( ( alg.modulators[t] >> m ) & 1 )
@@ -158,26 +117,24 @@ void PatchDisplay::paint( juce::Graphics& g )
         p.lineTo( juce::jmax( from.x, to.x ) + r + 7.f, to.y - r - 5.f );
         p.lineTo( to.x, to.y - r - 5.f );
         p.lineTo( to.x, to.y - r );
-        g.setColour( patch.feedback > 0 ? colours::accent : colours::dim.withAlpha( 0.5f ) );
+        g.setColour( patch.feedback > 0 ? colours::text.withAlpha( 0.7f ) : colours::dim.withAlpha( 0.4f ) );
         g.strokePath( p, juce::PathStrokeType( 1.3f ) );
     }
 
     for( int i = 0; i < fm::kNumOps; ++i )
     {
-        const auto c       = centreOf( i );
-        const bool isCarr  = ( alg.carriers >> i ) & 1;
-        const bool silent  = patch.op[i].outputLevel == 0;
-        const auto colour  = isCarr ? colours::carrier : colours::accent;
-        auto       r       = juce::Rectangle<float>( box, box ).withCentre( c );
-        g.setColour( colours::screen );
-        g.fillRoundedRectangle( r, 4.f );
-        g.setColour( silent ? colour.withAlpha( 0.3f ) : colour );
-        g.drawRoundedRectangle( r, 4.f, 1.6f );
-        g.setFont( juce::FontOptions( box * 0.55f, juce::Font::bold ) );
+        const auto c      = centreOf( i );
+        const bool isCarr = ( alg.carriers >> i ) & 1;
+        const bool silent = patch.op[i].outputLevel == 0;
+        auto       r      = juce::Rectangle<float>( box * 1.4f, box ).withCentre( c );
+        g.setColour( ( isCarr ? colours::carrier : colours::accent ).withMultipliedAlpha( silent ? 0.35f : 1.f ) );
+        g.fillRoundedRectangle( r, 2.5f );
+        g.setColour( isCarr ? juce::Colour( 0xfff1e6dc ) : juce::Colour( 0xff11211f ) );
+        g.setFont( obz::font( colours::skin, obz::Face::Heading, box * 0.6f ) );
         g.drawText( juce::String( i + 1 ), r, juce::Justification::centred );
     }
     // Carriers go to the output: a line along the bottom.
-    g.setColour( colours::carrier.withAlpha( 0.6f ) );
+    g.setColour( colours::dim );
     float lx = 1e9f, rx = -1e9f;
     for( int i = 0; i < fm::kNumOps; ++i )
         if( ( alg.carriers >> i ) & 1 ) { lx = juce::jmin( lx, centreOf( i ).x ); rx = juce::jmax( rx, centreOf( i ).x ); }
@@ -253,12 +210,16 @@ FMEditor::FMEditor( FMProcessor& p )
         addAndMakeVisible( k->slider ); // first, so the value box picks up this look
         addAndMakeVisible( k->label );
         k->slider.setSliderStyle( juce::Slider::RotaryVerticalDrag );
-        k->slider.setTextBoxStyle( juce::Slider::TextBoxBelow, true, 48, 16 );
+        k->slider.setTextBoxStyle( juce::Slider::NoTextBox, true, 0, 0 ); // the tile shows its own value
         k->slider.setDoubleClickReturnValue( true, neutral[(size_t)i] );
+        // tile colours, in membrane-key groups: shape (teal), colour (beige), motion (maroon), playing (beige)
+        const auto tile = i < 5 ? colours::accent : i == 5 ? colours::beige : i < 10 ? colours::carrier : colours::beige;
+        k->slider.getProperties().set( "colour", (juce::int64)tile.getARGB() );
+        k->label.setColour( juce::Label::textColourId, tile.getPerceivedBrightness() > 0.55f ? juce::Colour( 0xff2a2623 ) : juce::Colour( 0xfff1e6dc ) );
         k->attachment = std::make_unique<SliderAttachment>( proc.params, FMProcessor::paramId( i ), k->slider );
         k->label.setText( fm::macroLabel( i ), juce::dontSendNotification );
-        k->label.setJustificationType( juce::Justification::centred );
-        k->label.setFont( juce::FontOptions( 13.f, juce::Font::bold ) );
+        k->label.setJustificationType( juce::Justification::centredLeft );
+        k->label.setFont( juce::FontOptions( 12.f, juce::Font::bold ) );
         k->label.setInterceptsMouseClicks( false, false );
         knobs.push_back( std::move( k ) );
     }
@@ -447,14 +408,10 @@ void FMEditor::saveFile()
 
 void FMEditor::paint( juce::Graphics& g )
 {
-    g.fillAll( colours::bg );
+    const auto& skin = colours::skin;
+    obz::background( g, getLocalBounds(), skin );
     auto top = getLocalBounds().removeFromTop( 48 ).reduced( 16, 0 );
-    g.setColour( colours::text );
-    g.setFont( juce::FontOptions( 22.f, juce::Font::bold ) );
-    g.drawText( "OpenBeatz", top, juce::Justification::centredLeft );
-    g.setColour( colours::accent );
-    g.setFont( juce::FontOptions( 15.f ) );
-    g.drawText( "FM", top.withTrimmedLeft( 118 ), juce::Justification::centredLeft );
+    obz::brand( g, top, skin, "FM", skin.accent, 17.f );
 
     if( learning )
     {
@@ -512,14 +469,14 @@ void FMEditor::resized()
         learnHint.setBounds( row );
     }
 
-    auto      grid = area.reduced( 12, 4 );
-    const int cols = 6, rows = 2;
-    const int cw = grid.getWidth() / cols, rh = grid.getHeight() / rows;
+    auto      grid = area.reduced( 14, 6 );
+    const int cols = 6, rows = 2, gap = 8;
+    const int cw = ( grid.getWidth() - gap * ( cols - 1 ) ) / cols, rh = ( grid.getHeight() - gap ) / rows;
     for( size_t i = 0; i < knobs.size(); ++i )
     {
-        auto cell = juce::Rectangle<int>( grid.getX() + (int)( i % cols ) * cw, grid.getY() + (int)( i / cols ) * rh, cw, rh ).reduced( 4 );
+        auto cell = juce::Rectangle<int>( grid.getX() + (int)( i % cols ) * ( cw + gap ), grid.getY() + (int)( i / cols ) * ( rh + gap ), cw, rh );
         knobs[i]->cell = cell;
-        knobs[i]->label.setBounds( cell.removeFromTop( 18 ) );
         knobs[i]->slider.setBounds( cell );
+        knobs[i]->label.setBounds( cell.reduced( juce::jmin( 12, cw / 12 ) - 3, 6 ).removeFromTop( 18 ) );
     }
 }

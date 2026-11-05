@@ -3,12 +3,13 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "OBZSkin.h"
 
-class EPianoLook : public juce::LookAndFeel_V4
+// Felt skin (see plugins/common/OBZSkin.h).
+class EPianoLook : public obz::SkinLook
 {
 public:
-    EPianoLook();
-    void drawRotarySlider( juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& ) override;
+    EPianoLook() : obz::SkinLook( obz::felt() ) {}
 };
 
 class EPianoEditor : public juce::AudioProcessorEditor, private juce::Timer
@@ -44,6 +45,20 @@ private:
     juce::ComboBox                   presetBox, modelBox;
     std::unique_ptr<ComboAttachment> modelAttachment;
     std::vector<std::unique_ptr<Knob>> knobs;
+
+    // The models as words you tap (the drop-down stays hidden underneath and does the work).
+    std::vector<std::unique_ptr<juce::TextButton>> modelTabs;
+    void syncModelTabs();
+
+    // Knobs in small named groups.
+    struct Group
+    {
+        juce::String         title;
+        std::vector<int>     params;
+        juce::Rectangle<int> bounds;
+    };
+    std::vector<std::vector<Group>> groups;
+    Knob* knobFor( int param );
     juce::MidiKeyboardComponent      keyboard;
 
     // MIDI learn: tap "MIDI Learn", tap a setting, move a control on the keyboard.

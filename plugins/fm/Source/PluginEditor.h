@@ -3,12 +3,13 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "OBZSkin.h"
 
-class FMLook : public juce::LookAndFeel_V4
+// Membrane skin (see plugins/common/OBZSkin.h).
+class FMLook : public obz::SkinLook
 {
 public:
-    FMLook();
-    void drawRotarySlider( juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& ) override;
+    FMLook() : obz::SkinLook( obz::membrane() ) {}
 };
 
 // The patch "screen": name, algorithm number and a drawing of how the six operators connect.
