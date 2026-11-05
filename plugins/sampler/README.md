@@ -1,0 +1,63 @@
+# OB SPL3000
+
+A pad sampler and drum sequencer in the spirit of the early-90s boom-bap machines, the last piece of
+the OpenBeatz LOFI pack. iPad AUv3 + app, Mac AU + app. Version 1 is the quick-to-use one: get a
+sound in, trim it, put it on a pad, get a beat looping.
+
+## What it does
+
+- **4 banks x 16 pads.** Pad 1 is bottom-left. Each pad: start / end trim, tune, fine, level, pan,
+  attack, decay, low-pass filter + reso, velocity amount, one-shot or note-on, loop, reverse, mono /
+  poly, choke groups (closed hat cuts the open hat).
+- **Sounds in:** import audio files or **the sound of a video** (screen recordings, phone videos:
+  mp4 / mov / m4v, through Apple's AVFoundation), pick a video straight **from Photos** on iPad,
+  **record** from the mic / audio interface (starts when it hears sound), or **resample** the beat.
+  Then **Crop** keeps just the trimmed part, **Chop** cuts it into 2-16 slices on the next pads.
+- **Starter kit:** 16 dusty drums made from scratch in code (nothing to license) and a starter beat,
+  so Play makes a beat the moment it opens.
+- **Sequencer:** 16 sequences of 1-16 bars, 96 ticks a beat. Record live from the pads (overdub,
+  quantize 1/8 to 1/32 with triplets, swing 50-75%), note repeat, erase while playing, undo / redo,
+  x2 (double with a copy), step grid. Sequences switch at the end of the loop. Follows the host's
+  tempo and transport inside a DAW / AUM.
+- **16 levels** (one sound across all pads, by pitch or by velocity) and **full level**.
+- **Character:** Clean, Warm 16, Gritty 12 (12-bit, 40 kHz), Dusty 26k (12-bit, 26 kHz).
+- **Resample** records the whole sequence from its top onto a pad, so it loops. **Export beat** writes
+  a loop-ready WAV.
+- Mod wheel muffles the whole beat (low-pass), pitch bend bends it. MIDI Learn for every knob and
+  button.
+
+## KeyLab Essential mk3 (DAW mode)
+
+| Control | Does |
+|---|---|
+| Pads (bank A / B) | pads 1-8 / 9-16 of the current bank (they also pick the pad for editing) |
+| Knobs 1-7 | Tune, Decay, Filter, Reso, Attack, Start, End of the picked pad |
+| Knob 8 / 9 | Swing / Tempo |
+| Faders 1-8 | levels of pads 1-8 (or 9-16 after Pad Bank) |
+| Fader 9 | master |
+| Play / Stop / Rec | start-stop / stop (twice: silence) / overdub record |
+| Tap / Metronome | tap tempo / click |
+| Loop | note repeat while held |
+| << / >> | previous / next sequence |
+| Save / Punch | full level / erase while held |
+| Undo / Redo | undo / redo |
+| Big knob / press | pick a pad / hear it |
+| Screen buttons | bank down, bank up, 16 levels, full level |
+
+Keys outside 36-51 play the picked pad up and down (C3 = as recorded).
+
+## Working with OB Stage, the Looper and OB Studio (later)
+
+The engine (`engine/SamplerEngine.*`) is plain C++ with no screen, so OB Stage / OB Studio can host
+it. `SamplerEngine::assignSample(pad, sample)` is the hand-over point for audio from the looper (a
+looper loop resampled onto a pad), and `resample()` / `render()` give the sampler's sound to anyone
+who records it. Recording the whole session to WAV / MP3 is the looper's master recorder.
+
+## Building
+
+- Tests (Linux / Mac): `cmake -S plugins/sampler -B build/sampler -DOBZ_BUILD_TESTS=ON`, build, run
+  `SamplerEngineTest` and `OBSPL3000Test` (`--screenshot f.png W H [sample|steps|setup|learn]`,
+  `--demos folder`).
+- iPad: `plugins/sampler/ios/open-in-xcode.sh` (free account: reuse an app id you freed, e.g.
+  `OBZ_BUNDLE_ID=com.openbeatz.poly`).
+- Icon: `python3 icon/make_icon.py icon/OBSPL3000.png`.

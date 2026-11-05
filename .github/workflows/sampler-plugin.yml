@@ -1,0 +1,60 @@
+# Builds OB SPL3000 (pad sampler + drum sequencer): engine tests on Linux, the Mac AU + smoke test, and
+# an iPad AUv3 compile check (unsigned; to put it on your iPad use plugins/sampler/ios/open-in-xcode.sh).
+name: SPL3000 sampler plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/sampler/**'
+      - 'plugins/common/**'
+      - 'plugins/stage/Source/KeyLab.*'
+      - '.github/workflows/sampler-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+      - name: Build and test
+        run: |
+          cmake -S plugins/sampler -B build/sampler -DCMAKE_BUILD_TYPE=Release -DOBZ_BUILD_TESTS=ON
+          cmake --build build/sampler --target SamplerEngineTest OBSPL3000Test -j4
+          build/sampler/SamplerEngineTest_artefacts/Release/SamplerEngineTest
+          build/sampler/OBSPL3000Test_artefacts/Release/OBSPL3000Test
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU, standalone app and smoke test
+        run: |
+          cmake -S plugins/sampler -B build/sampler -G Xcode -DOBZ_BUILD_TESTS=ON
+          cmake --build build/sampler --config Release -- -quiet
+      - name: Smoke test
+        run: |
+          "$(find build/sampler -path '*Release*' -name OBSPL3000Test -type f -perm -u+x | head -1)"
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/sampler/OBSPL3000_artefacts/Release/AU/OB SPL3000.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObSp Obtz
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/sampler -B build/sampler-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/sampler-ios --config Release --target OBSPL3000_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO

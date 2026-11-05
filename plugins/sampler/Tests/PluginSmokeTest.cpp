@@ -1,0 +1,328 @@
+// Runs the whole OB SPL3000 plugin without a host: the starter beat plays, KeyLab pads / transport /
+// knobs do their thing, MIDI Learn, saving and loading a session (with an imported sound), importing a
+// WAV, exporting the beat. Also draws the screen and renders demo beats.
+//   OBSPL3000Test                                  checks
+//   OBSPL3000Test --screenshot f.png [W H [tab]]   tab: sample, steps, setup, learn
+//   OBSPL3000Test --demos <folder>                 demo WAVs
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "PluginEditor.h"
+#include "PluginProcessor.h"
+#include "MediaImport.h"
+#include "StarterKit.h"
+
+using namespace obzspl;
+
+static int failures = 0;
+static void check( bool ok, const char* what )
+{
+    std::printf( "%-58s %s\n", what, ok ? "ok" : "FAIL" );
+    if( !ok ) ++failures;
+}
+
+constexpr double SR = 48000.0;
+constexpr int Block = 256;
+
+static float run( SplProcessor& p, double seconds, juce::MidiBuffer* first = nullptr, juce::AudioBuffer<float>* record = nullptr )
+{
+    juce::AudioBuffer<float> buf( 2, Block );
+    juce::MidiBuffer midi;
+    float peak = 0;
+    const int blocks = (int)( seconds * SR / Block ) + 1;
+    for( int b = 0; b < blocks; ++b )
+    {
+        if( b == 0 && first != nullptr ) midi.swapWith( *first );
+        buf.clear();
+        p.processBlock( buf, midi );
+        midi.clear();
+        peak = std::max( peak, buf.getMagnitude( 0, Block ) );
+        if( record != nullptr )
+        {
+            const int at = record->getNumSamples();
+            record->setSize( 2, at + Block, true, false, true );
+            for( int c = 0; c < 2; ++c ) record->copyFrom( c, at, buf, c, 0, Block );
+        }
+    }
+    juce::MessageManager::getInstance()->runDispatchLoopUntil( 1 );
+    return peak;
+}
+
+static juce::MidiBuffer one( const juce::MidiMessage& m )
+{
+    juce::MidiBuffer b;
+    b.addEvent( m, 0 );
+    return b;
+}
+
+static void screenshot( SplProcessor& proc, const juce::String& file, int w, int h, const juce::String& tab )
+{
+    std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
+    ed->setSize( w, h );
+    for( auto* c : ed->getChildren() )
+        if( auto* b = dynamic_cast<juce::TextButton*>( c ) )
+            if( ( tab == "steps" && b->getButtonText() == "Steps" ) || ( tab == "setup" && b->getButtonText() == "Setup" )
+                || ( tab == "learn" && b->getButtonText() == "MIDI Learn" ) )
+                b->onClick();
+    if( tab == "learn" ) proc.setLearnTarget( SplProcessor::TDecay );
+    if( auto* t = dynamic_cast<juce::Timer*>( ed.get() ) ) for( int i = 0; i < 3; ++i ) t->getTimerInterval(), juce::ignoreUnused( t );
+    juce::MessageManager::getInstance()->runDispatchLoopUntil( 200 );
+    auto img = ed->createComponentSnapshot( ed->getLocalBounds(), true, 2.f );
+    juce::File out( juce::File::getCurrentWorkingDirectory().getChildFile( file ) );
+    out.deleteFile();
+    juce::FileOutputStream os( out );
+    juce::PNGImageFormat().writeImageToStream( img, os );
+}
+
+// ---- demo beats -----------------------------------------------------------------------------------
+
+static void renderEngine( SamplerEngine& e, const juce::File& f, double seconds )
+{
+    juce::AudioBuffer<float> all( 2, (int)( seconds * SR ) ), block( 2, Block );
+    int done = 0;
+    while( done < all.getNumSamples() )
+    {
+        const int n = juce::jmin( Block, all.getNumSamples() - done );
+        e.render( block, n );
+        for( int c = 0; c < 2; ++c ) all.copyFrom( c, done, block, c, 0, n );
+        done += n;
+        e.collectGarbage();
+        e.collectRecording();
+    }
+    // a short fade at the end
+    const int fade = (int)( 0.05 * SR );
+    for( int c = 0; c < 2; ++c ) all.applyGainRamp( c, all.getNumSamples() - fade, fade, 1.f, 0.f );
+    media::writeWav( f, all, SR );
+    std::printf( "wrote %s\n", f.getFullPathName().toRawUTF8() );
+}
+
+static void demos( const juce::File& dir )
+{
+    dir.createDirectory();
+    const double barSecs = 4 * 60.0 / 90.0;
+    auto fresh = [&]( SamplerEngine& e, Character c, float swing ) {
+        e.prepare( SR, Block );
+        kit::load( e, 44100.0 );
+        std::vector<SequenceView> s( NumSequences );
+        s[0] = kit::starterBeat();
+        e.setSequences( s );
+        e.setTempo( 90.0 );
+        e.setSwing( swing );
+        e.setCharacter( c );
+        e.setClick( false );
+    };
+    const char* names[] = { "1_Starter_Beat_Clean", "2_Starter_Beat_Warm16", "3_Starter_Beat_Gritty12", "4_Starter_Beat_Dusty26k" };
+    for( int c = 0; c < 4; ++c )
+    {
+        SamplerEngine e;
+        fresh( e, (Character)c, 56.f );
+        e.play();
+        renderEngine( e, dir.getChildFile( juce::String( names[c] ) + ".wav" ), barSecs * 4 );
+    }
+    {
+        // the same beat with heavy swing
+        SamplerEngine e;
+        fresh( e, Character::Warm, 66.f );
+        e.play();
+        renderEngine( e, dir.getChildFile( "5_Starter_Beat_Swing66.wav" ), barSecs * 4 );
+    }
+    {
+        // resample the beat onto a pad, chop it into 8, then play the slices in a new order with a muffled
+        // filter and a sub line from 16 levels
+        SamplerEngine e;
+        fresh( e, Character::Gritty, 56.f );
+        juce::AudioBuffer<float> block( 2, Block );
+        e.resample( 16 );
+        for( int i = 0; i < (int)( barSecs * 2.2 * SR / Block ); ++i ) { e.render( block, Block ); e.collectRecording(); }
+        e.stop();
+        e.chop( 16, 8 );
+        for( int k = 0; k < 8; ++k ) e.setPadParam( 16 + k, Cutoff, 0.78f );
+        std::vector<SequenceView> s( NumSequences );
+        auto& v = s[0];
+        v.bars = 2;
+        const int order[16] = { 0, 1, 2, 3, 0, 1, 6, 7, 0, 5, 2, 3, 4, 4, 6, 7 }; // eighth-note slices, flipped
+        unsigned int id = 1;
+        for( int i = 0; i < 16; ++i )
+        {
+            Event ev; ev.tick = i * TicksPerBar / 8; ev.pad = (short)( 16 + order[i] ); ev.vel = 110; ev.length = TicksPerBar / 8; ev.id = id++;
+            v.events.push_back( ev );
+        }
+        const int bass[4] = { 0, -5, -2, -7 }; // sub notes, one per half bar
+        for( int i = 0; i < 4; ++i )
+        {
+            Event ev; ev.tick = i * TicksPerBar / 2; ev.pad = 12; ev.semis = (signed char)bass[i]; ev.vel = 120; ev.length = TicksPerBar / 2; ev.id = id++;
+            v.events.push_back( ev );
+        }
+        std::stable_sort( v.events.begin(), v.events.end(), []( const Event& a, const Event& b ) { return a.tick < b.tick; } );
+        e.setSequences( s );
+        e.play();
+        renderEngine( e, dir.getChildFile( "6_Resampled_Chopped_Flip_with_Sub.wav" ), barSecs * 4 );
+    }
+    {
+        // the starter kit, one pad after another
+        SamplerEngine e;
+        fresh( e, Character::Warm, 50.f );
+        std::vector<SequenceView> s( NumSequences );
+        s[0].bars = 4;
+        for( int p = 0; p < 16; ++p )
+        {
+            Event ev; ev.tick = p * TicksPerBeat; ev.pad = (short)p; ev.vel = 115; ev.length = 24; ev.id = (unsigned)p + 1;
+            s[0].events.push_back( ev );
+        }
+        e.setSequences( s );
+        e.play();
+        renderEngine( e, dir.getChildFile( "7_Starter_Kit_all_16_pads.wav" ), barSecs * 4 + 1.0 );
+    }
+}
+
+int main( int argc, char** argv )
+{
+    juce::ScopedJuceInitialiser_GUI init;
+
+    if( argc > 2 && juce::String( argv[1] ) == "--demos" )
+    {
+        demos( juce::File::getCurrentWorkingDirectory().getChildFile( argv[2] ) );
+        return 0;
+    }
+
+    SplProcessor proc;
+    proc.setPlayConfigDetails( 0, 2, SR, Block );
+    proc.prepareToPlay( SR, Block );
+
+    if( argc > 2 && juce::String( argv[1] ) == "--screenshot" )
+    {
+        // something playing, so the pads and the LCD show life
+        proc.engine.play();
+        run( proc, 1.3 );
+        screenshot( proc, argv[2], argc > 4 ? atoi( argv[3] ) : 1180, argc > 4 ? atoi( argv[4] ) : 800, argc > 5 ? argv[5] : "sample" );
+        return 0;
+    }
+
+    // ---- the starter beat ----
+    check( proc.engine.sampleOn( 0 ) != nullptr && proc.engine.eventCount( 0 ) > 10, "starter kit + starter beat are there" );
+    {
+        auto m = one( juce::MidiMessage::controllerEvent( 1, keylab::PlayButton, 127 ) );
+        const float peak = run( proc, 2.0, &m );
+        check( proc.engine.isRunning() && peak > 0.2f && peak < 1.5f, "KeyLab Play starts the beat" );
+        auto up = one( juce::MidiMessage::controllerEvent( 1, keylab::PlayButton, 0 ) );
+        run( proc, 0.05, &up );
+        auto stop = one( juce::MidiMessage::controllerEvent( 1, keylab::StopButton, 127 ) );
+        run( proc, 0.05, &stop );
+        auto stopUp = one( juce::MidiMessage::controllerEvent( 1, keylab::StopButton, 0 ) );
+        run( proc, 3.0, &stopUp );
+        check( !proc.engine.isRunning(), "KeyLab Stop stops it" );
+    }
+
+    // ---- KeyLab pads (channel 11) ----
+    {
+        auto m = one( juce::MidiMessage::noteOn( keylab::PadChannel, 38, (juce::uint8)110 ) ); // bottom row, third pad
+        const float peak = run( proc, 0.3, &m );
+        check( peak > 0.1f && proc.selectedPad.load() == 2, "KeyLab pad plays pad 3 and picks it" );
+        auto off = one( juce::MidiMessage::noteOff( keylab::PadChannel, 38 ) );
+        run( proc, 1.0, &off );
+        proc.setBank( 1 );
+        auto m2 = one( juce::MidiMessage::noteOn( keylab::PadChannel, 36, (juce::uint8)110 ) );
+        const float p2 = run( proc, 0.3, &m2 );
+        check( p2 == 0.f && proc.selectedPad.load() == 16, "bank B pads are empty at first" );
+        auto off2 = one( juce::MidiMessage::noteOff( keylab::PadChannel, 36 ) );
+        run( proc, 0.1, &off2 );
+        proc.setBank( 0 );
+        proc.selectPad( 2 );
+    }
+
+    // ---- knob 1 = tune of the picked pad ----
+    {
+        auto m = one( juce::MidiMessage::controllerEvent( 1, 96, 127 ) );
+        run( proc, 0.05, &m );
+        check( std::abs( proc.engine.padParam( 2, Tune ) - 24.f ) < 0.01f, "KeyLab knob 1 tunes the picked pad" );
+        auto m2 = one( juce::MidiMessage::controllerEvent( 1, 96, 64 ) );
+        run( proc, 0.05, &m2 );
+        proc.engine.setPadParam( 2, Tune, 0.f );
+    }
+
+    // ---- fader 3 = level of pad 3 ----
+    {
+        auto m = one( juce::MidiMessage::controllerEvent( 1, 107, 32 ) );
+        run( proc, 0.05, &m );
+        check( std::abs( proc.engine.padParam( 2, Level ) - 32.f / 127.f ) < 0.01f, "KeyLab fader 3 sets pad 3's level" );
+    }
+
+    // ---- MIDI learn ----
+    {
+        proc.setLearnTarget( SplProcessor::TCutoff );
+        auto m = one( juce::MidiMessage::controllerEvent( 1, 74, 10 ) );
+        run( proc, 0.05, &m );
+        check( proc.getCC( SplProcessor::TCutoff ) == 74 && proc.getLearnTarget() == -1, "MIDI learn: filter on CC74" );
+        auto m2 = one( juce::MidiMessage::controllerEvent( 1, 74, 0 ) );
+        run( proc, 0.05, &m2 );
+        check( proc.engine.padParam( 2, Cutoff ) < 0.01f, "...and CC74 now moves it" );
+        proc.engine.setPadParam( 2, Cutoff, 1.f );
+    }
+
+    // ---- record from the KeyLab, then undo ----
+    {
+        const int before = proc.engine.eventCount( 0 );
+        auto rec = one( juce::MidiMessage::controllerEvent( 1, keylab::RecordButton, 127 ) );
+        run( proc, 0.5, &rec );
+        auto recUp = one( juce::MidiMessage::controllerEvent( 1, keylab::RecordButton, 0 ) );
+        run( proc, 0.05, &recUp );
+        auto hit = one( juce::MidiMessage::noteOn( keylab::PadChannel, 43, (juce::uint8)100 ) ); // top row, 4th = pad 8 (rim)
+        run( proc, 0.1, &hit );
+        auto hitOff = one( juce::MidiMessage::noteOff( keylab::PadChannel, 43 ) );
+        run( proc, 0.1, &hitOff );
+        check( proc.engine.isRecording() && proc.engine.eventCount( 0 ) == before + 1, "Rec + a pad hit records it into the sequence" );
+        auto undo = one( juce::MidiMessage::controllerEvent( 1, keylab::UndoButton, 127 ) );
+        run( proc, 0.05, &undo );
+        auto undoUp = one( juce::MidiMessage::controllerEvent( 1, keylab::UndoButton, 0 ) );
+        run( proc, 0.05, &undoUp );
+        check( proc.engine.eventCount( 0 ) == before, "KeyLab Undo takes it back" );
+        proc.engine.stop();
+        run( proc, 0.1 );
+    }
+
+    // ---- import a WAV ----
+    juce::File tmp = juce::File::getSpecialLocation( juce::File::tempDirectory ).getChildFile( "obspl_test" );
+    tmp.createDirectory();
+    {
+        juce::AudioBuffer<float> a( 1, 22050 );
+        for( int i = 0; i < 22050; ++i ) a.setSample( 0, i, 0.5f * (float)std::sin( i * 0.03 ) * ( 1.f - i / 22050.f ) );
+        auto f = tmp.getChildFile( "tone.wav" );
+        media::writeWav( f, a, 44100.0 );
+        proc.importFile( f, 20 );
+        for( int i = 0; i < 100 && proc.engine.sampleOn( 20 ) == nullptr; ++i ) juce::MessageManager::getInstance()->runDispatchLoopUntil( 20 );
+        auto s = proc.engine.sampleOn( 20 );
+        check( s != nullptr && s->frames() == 22050 && s->name == "tone", "importing a WAV puts it on the pad" );
+        proc.engine.setPadParam( 20, Tune, 5.f );
+    }
+
+    // ---- export ----
+    {
+        auto f = tmp.getChildFile( "beat.wav" );
+        const bool ok = proc.exportBeat( f, 2 );
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r( fm.createReaderFor( f ) );
+        const double expect = 2 * 2 * 4 * 60.0 / proc.engine.tempo() * SR;
+        check( ok && r != nullptr && std::abs( (double)r->lengthInSamples - expect ) < 4, "export writes the beat (2 loops of 2 bars)" );
+    }
+
+    // ---- save and load ----
+    {
+        proc.engine.chop( 20, 2 );
+        run( proc, 0.05 );
+        juce::MemoryBlock state;
+        proc.getStateInformation( state );
+        SplProcessor other;
+        other.setStateInformation( state.getData(), (int)state.getSize() );
+        auto a = other.engine.sampleOn( 20 ), b = other.engine.sampleOn( 21 );
+        check( a != nullptr && b != nullptr && a->frames() == 22050 && a == b && std::abs( other.engine.padParam( 21, Start ) - 0.5f ) < 0.001f,
+               "a session keeps imported (and chopped) sounds" );
+        check( other.engine.sampleOn( 0 ) != nullptr && other.engine.sampleOn( 0 )->builtin == "kick-boom", "starter sounds come back from their names" );
+        check( other.engine.eventCount( 0 ) == proc.engine.eventCount( 0 ) && other.getCC( SplProcessor::TCutoff ) == 74, "sequences and the MIDI map come back" );
+        check( std::abs( other.engine.padParam( 20, Tune ) - 5.f ) < 0.01f, "pad settings come back" );
+        std::printf( "   (session size %d KB)\n", (int)( state.getSize() / 1024 ) );
+    }
+    tmp.deleteRecursively();
+
+    std::printf( failures == 0 ? "\nall good\n" : "\n%d FAILED\n", failures );
+    return failures == 0 ? 0 : 1;
+}
