@@ -19,6 +19,7 @@ public:
     void setFx( bool on ); // show / hide the effects page
 
     static constexpr int BarHeight = 46, SoundBarHeight = 54, FavBarHeight = 76;
+    int favBarHeight() const { return proc.showFavorites.load() ? FavBarHeight : 0; }
 
     // One column of the sound browser.
     class SoundColumn : public juce::Component, private juce::ListBoxModel
@@ -88,6 +89,9 @@ private:
     juce::TextButton browseButton{ "Sounds" }, fxButton{ "FX" }, prevButton{ "<" }, nextButton{ ">" };
     std::array<juce::TextButton, StageProcessor::NumFavorites> favButtons;
     juce::TextButton editFavsButton{ "Edit" }, stageMidiButton{ "MIDI" };
+    juce::TextButton keysButton{ "Keys" }, padsButton{ "Pads" };
+    void layoutInner( juce::Rectangle<int> area );
+    bool shownKeys = false, shownPads = true;
     std::unique_ptr<juce::AudioProcessorEditor> inner; // the picked instrument's own screen
     juce::OwnedArray<SoundColumn> columns;
     juce::Component browser;

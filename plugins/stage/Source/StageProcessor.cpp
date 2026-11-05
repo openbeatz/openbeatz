@@ -547,6 +547,8 @@ void StageProcessor::getStateInformation( juce::MemoryBlock& destData )
     juce::StringArray cols;
     for( const auto& col : colours ) cols.add( juce::String::toHexString( (int)col.load() ) );
     state.setProperty( "colours", cols.joinIntoString( "," ), nullptr );
+    state.setProperty( "showKeys", showKeys.load(), nullptr );
+    state.setProperty( "showFavs", showFavorites.load(), nullptr );
     for( int i = 0; i < NumInstruments; ++i )
     {
         juce::StringArray fxs;
@@ -604,6 +606,8 @@ void StageProcessor::setStateInformation( const void* data, int sizeInBytes )
                 if( kv.upToFirstOccurrenceOf( "=", false, false ) == stagefx::paramKey( p ) )
                     setFxValue( i, p, kv.fromFirstOccurrenceOf( "=", false, false ).getFloatValue() );
     }
+    if( state.hasProperty( "showKeys" ) ) showKeys.store( (bool)state.getProperty( "showKeys" ) );
+    if( state.hasProperty( "showFavs" ) ) showFavorites.store( (bool)state.getProperty( "showFavs" ) );
     padsShownFor = -2;
     ++changed;
 }

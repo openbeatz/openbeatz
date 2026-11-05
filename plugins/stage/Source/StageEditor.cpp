@@ -345,8 +345,24 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     addAndMakeVisible( editFavsButton );
     addAndMakeVisible( stageMidiButton );
 
+    // Keys / Pads: hide the on-screen keyboards and the favorites row for more room (saved)
+    for( auto* b : { &keysButton, &padsButton } )
+    {
+        styleButton( *b, cream );
+        b->setClickingTogglesState( true );
+        addAndMakeVisible( *b );
+    }
+    keysButton.setTooltip( "Show or hide the instruments' on-screen keyboards" );
+    padsButton.setTooltip( "Show or hide the favorites row (the KeyLab pads still work)" );
+    keysButton.onClick = [this] { proc.showKeys.store( keysButton.getToggleState() ); resized(); };
+    padsButton.onClick = [this] { proc.showFavorites.store( padsButton.getToggleState() ); resized(); repaint(); };
+    shownKeys = proc.showKeys.load();
+    shownPads = proc.showFavorites.load();
+    keysButton.setToggleState( shownKeys, juce::dontSendNotification );
+    padsButton.setToggleState( shownPads, juce::dontSendNotification );
+
     setResizable( true, true );
-    setResizeLimits( 760, 520 + BarHeight + SoundBarHeight + FavBarHeight, 1800, 1300 + BarHeight + SoundBarHeight + FavBarHeight );
+    setResizeLimits( 700, 480 + BarHeight + SoundBarHeight, 1800, 1300 + BarHeight + SoundBarHeight + FavBarHeight );
     setSize( 1100, 780 + BarHeight + SoundBarHeight + FavBarHeight );
 
     refresh();
@@ -412,6 +428,13 @@ void StageEditor::refresh()
     if( fxOn ) fxPage.refresh();
     refreshFavorites();
     repaint( 0, 0, getWidth(), BarHeight + SoundBarHeight + FavBarHeight );
+    if( proc.showKeys.load() != shownKeys || proc.showFavorites.load() != shownPads ) // changed by a restored session
+    {
+        keysButton.setToggleState( proc.showKeys.load(), juce::dontSendNotification );
+        padsButton.setToggleState( proc.showFavorites.load(), juce::dontSendNotification );
+        resized();
+        repaint();
+    }
 }
 
 void StageEditor::showColourMenu( int inst )
@@ -582,7 +605,7 @@ void StageEditor::paint( juce::Graphics& g )
     g.fillRect( sb.removeFromBottom( 1 ) );
     const int a = proc.getActiveInstrument();
     const int s = proc.instrument( a ).getCurrentProgram();
-    auto text = sb.withTrimmedLeft( 14 + 110 + 8 + 64 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 );
+    auto text = sb.withTrimmedLeft( 14 + 110 + 8 + 64 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 + 2 * ( 70 + 8 ) );
     g.setColour( colourOf( proc, a ) );
     g.setFont( obz::font( skin, obz::Face::Heading, 13.f ) );
     const auto instText = juce::String( StageProcessor::info( a ).name ).toUpperCase() + "  " + juce::String( s + 1 ) + "/" + juce::String( proc.numSounds( a ) );
@@ -598,7 +621,7 @@ void StageEditor::paint( juce::Graphics& g )
     else
         g.drawText( proc.instrument( a ).getProgramName( s ), text, juce::Justification::centredLeft, true );
 
-    auto fb = getLocalBounds().withTrimmedTop( BarHeight + SoundBarHeight ).removeFromTop( FavBarHeight );
+    auto fb = getLocalBounds().withTrimmedTop( BarHeight + SoundBarHeight ).removeFromTop( favBarHeight() );
     g.setColour( barLine );
     g.fillRect( fb.removeFromBottom( 1 ) );
 }
@@ -623,8 +646,17 @@ void StageEditor::resized()
     sb.removeFromLeft( 10 );
     prevButton.setBounds( sb.removeFromLeft( 52 ) );
     nextButton.setBounds( sb.removeFromRight( 52 ) );
+    sb.removeFromRight( 10 );
+    padsButton.setBounds( sb.removeFromRight( 70 ) );
+    sb.removeFromRight( 8 );
+    keysButton.setBounds( sb.removeFromRight( 70 ) );
 
-    auto fb = area.removeFromTop( FavBarHeight ).reduced( 14, 7 );
+    shownKeys = proc.showKeys.load();
+    shownPads = proc.showFavorites.load();
+    for( auto& b : favButtons ) b.setVisible( shownPads );
+    editFavsButton.setVisible( shownPads );
+    stageMidiButton.setVisible( shownPads );
+    auto fb = area.removeFromTop( favBarHeight() ).reduced( 14, 7 );
     auto side = fb.removeFromRight( 64 );
     editFavsButton.setBounds( side.removeFromTop( side.getHeight() / 2 - 2 ) );
     side.removeFromTop( 4 );
@@ -649,5 +681,35 @@ void StageEditor::resized()
         cols.removeFromLeft( 8 );
     }
     fxPage.setBounds( area );
-    if( inner ) inner->setBounds( area );
+    layoutInner( area );
+}
+
+// The instrument's own screen. With Keys off its keyboard is pushed below the window: the screen is
+// made taller by the keyboard's height, so the controls get all the room (the instrument's code is
+// unchanged; its keyboard row simply falls outside the window).
+void StageEditor::layoutInner( juce::Rectangle<int> area )
+{
+    if( !inner ) return;
+    inner->setBounds( area );
+    juce::Component* kb = nullptr;
+    std::function<void( juce::Component& )> find = [&]( juce::Component& c ) {
+        for( auto* ch : c.getChildren() )
+        {
+            if( kb ) return;
+            if( dynamic_cast<juce::KeyboardComponentBase*>( ch ) ) kb = ch;
+            else find( *ch );
+        }
+    };
+    find( *inner );
+    if( kb == nullptr ) return;
+    kb->setVisible( shownKeys );
+    if( shownKeys ) return;
+    // the keyboard height can depend on the screen height, so settle it in a few steps
+    for( int i = 0; i < 12; ++i )
+    {
+        const int kbTop = inner->getLocalArea( kb->getParentComponent(), kb->getBounds() ).getY();
+        const int h = area.getHeight() + ( inner->getHeight() - kbTop );
+        if( std::abs( h - inner->getHeight() ) <= 1 ) break;
+        inner->setBounds( area.withHeight( h ) );
+    }
 }

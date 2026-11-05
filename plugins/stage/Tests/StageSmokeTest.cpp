@@ -69,6 +69,7 @@ int main( int argc, char** argv )
         if( fxShot ) { proc.setFxValue( proc.getActiveInstrument(), stagefx::DelayOn, 1.f ); proc.setFxValue( proc.getActiveInstrument(), stagefx::ReverbOn, 1.f ); }
         for( int f : { 0, 1, 5, 9 } ) { proc.selectSound( f % 5, f ); proc.saveFavorite( f ); } // a few favorites to look at
         proc.selectSound( 0, 0 );
+        proc.selectInstrument( argc > 3 ? atoi( argv[3] ) : 0 );
         std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
         ed->setSize( argc > 5 ? atoi( argv[4] ) : 1100, argc > 5 ? atoi( argv[5] ) : 880 );
         if( fxShot ) if( auto* se = dynamic_cast<StageEditor*>( ed.get() ) ) se->setFx( true );

@@ -55,6 +55,10 @@ public:
     void stepFavorite( int delta );        // next / previous filled slot
     int currentFavorite();                 // slot holding what's playing, or -1
 
+    // Screen options, saved with the app: the instruments' on-screen keyboards and the favorites row
+    // can be hidden to leave more room for the controls (you play from the KeyLab anyway).
+    std::atomic<bool> showKeys{ false }, showFavorites{ true };
+
     // ---- Effects: each instrument has its own chain (drive, mod, delay, reverb), see StageFX.h ----
     float fxValue( int inst, int param ) const;
     void setFxValue( int inst, int param, float v ); // any thread; the audio picks it up next block
