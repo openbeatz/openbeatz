@@ -116,6 +116,8 @@ public:
     juce::File saveBeatToFolder(); // renders the sequence into the folder; empty file on failure
     int  recordTarget() const;     // the pad a resample / recording goes to: the first empty one
     std::atomic<float> shownBend{ 0.f }, shownWheel{ 0.f };
+    std::atomic<int> lastCC{ -1 }; // the last controller that came in (cc | value << 8 | channel << 16), for the status line
+    juce::String lastMidiText() const;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -183,6 +185,15 @@ private:
 
     std::array<std::atomic<int>, NumTargets> ccForTarget{};
     std::array<bool, NumTargets> buttonDown{};
+    std::array<juce::uint32, NumTargets> lastPressMs{};
+    int knobDelta( int t, int v );
+    std::array<int, NumTargets> knobLast = [] { std::array<int, NumTargets> a{}; a.fill( -1 ); return a; }();
+    std::array<bool, NumTargets> knobRelative{};
+    std::array<juce::uint32, NumTargets> knobMs{};
+    std::atomic<int> editPad{ 0 }, editParam{ 0 }, editStamp{ 0 };
+    int shownEditStamp = 0;
+    bool auditioned = true;
+    std::array<juce::uint32, 128> lastNoteOnMs{};
     std::atomic<int> learnTarget{ -1 };
     std::array<std::atomic<float>*, 5> raw{};
 

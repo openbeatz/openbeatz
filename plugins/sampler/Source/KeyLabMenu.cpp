@@ -34,6 +34,14 @@ namespace
     }
 }
 
+juce::String SplProcessor::lastMidiText() const
+{
+    const int v = lastCC.load();
+    if( v < 0 ) return {};
+    if( ( v >> 16 ) == 0x7f ) return "MIDI in: MMC " + juce::String( v & 0xff );
+    return "MIDI in: CC" + juce::String( v & 0xff ) + "=" + juce::String( ( v >> 8 ) & 0xff ) + " ch" + juce::String( v >> 16 );
+}
+
 juce::File SplProcessor::userFolder()
 {
     return juce::File::getSpecialLocation( juce::File::userDocumentsDirectory ).getChildFile( "OB SPL3000" );

@@ -212,6 +212,22 @@ int main( int argc, char** argv )
         check( !proc.engine.isRunning(), "KeyLab Stop stops it" );
     }
 
+    // ---- one Play press arriving through two MIDI ports still starts the beat; MMC works too ----
+    {
+        juce::Thread::sleep( 200 ); // the earlier Play press is long gone
+        juce::MidiBuffer twice;
+        twice.addEvent( juce::MidiMessage::controllerEvent( 1, keylab::PlayButton, 127 ), 0 );
+        twice.addEvent( juce::MidiMessage::controllerEvent( 1, keylab::PlayButton, 127 ), 1 );
+        twice.addEvent( juce::MidiMessage::controllerEvent( 1, keylab::PlayButton, 0 ), 2 );
+        twice.addEvent( juce::MidiMessage::controllerEvent( 1, keylab::PlayButton, 0 ), 3 );
+        run( proc, 0.1, &twice );
+        check( proc.engine.isRunning(), "a doubled Play press (two ports) still plays" );
+        const juce::uint8 mmcStop[] = { 0x7f, 0x7f, 0x06, 0x01 };
+        auto stop = one( juce::MidiMessage::createSysExMessage( mmcStop, 4 ) );
+        run( proc, 0.1, &stop );
+        check( !proc.engine.isRunning(), "MMC Stop stops it" );
+    }
+
     // ---- KeyLab pads (channel 11) ----
     {
         auto m = one( juce::MidiMessage::noteOn( keylab::PadChannel, 38, (juce::uint8)110 ) ); // bottom row, third pad
@@ -231,12 +247,22 @@ int main( int argc, char** argv )
 
     // ---- knob 1 = tune of the picked pad ----
     {
-        auto m = one( juce::MidiMessage::controllerEvent( 1, 96, 127 ) );
+        auto m = one( juce::MidiMessage::controllerEvent( 1, 96, 70 ) );
         run( proc, 0.05, &m );
-        check( std::abs( proc.engine.padParam( 2, Tune ) - 24.f ) < 0.01f, "KeyLab knob 1 tunes the picked pad" );
-        auto m2 = one( juce::MidiMessage::controllerEvent( 1, 96, 64 ) );
+        check( std::abs( proc.engine.padParam( 2, Tune ) ) < 0.01f, "KeyLab knob 1: the first touch doesn't jump" );
+        auto m2 = one( juce::MidiMessage::controllerEvent( 1, 96, 73 ) );
         run( proc, 0.05, &m2 );
+        check( std::abs( proc.engine.padParam( 2, Tune ) - 3.f ) < 0.01f, "...turning it 3 clicks tunes up 3 semitones" );
         proc.engine.setPadParam( 2, Tune, 0.f );
+        // an endless knob sending 65 65 65 (right) / 63 (left)
+        for( int i = 0; i < 4; ++i ) { juce::Thread::sleep( 70 ); auto r = one( juce::MidiMessage::controllerEvent( 1, 101, 65 ) ); run( proc, 0.01, &r ); }
+        const float st = proc.engine.padParam( 2, Start );
+        check( st > 0.f && st < 0.002f, "Start moves in fine steps with an endless knob" );
+        juce::Thread::sleep( 70 );
+        auto l = one( juce::MidiMessage::controllerEvent( 1, 101, 63 ) );
+        run( proc, 0.01, &l );
+        check( proc.engine.padParam( 2, Start ) < st, "...and back the other way" );
+        proc.engine.setPadParam( 2, Start, 0.f );
     }
 
     // ---- fader 3 = level of pad 3 ----
@@ -309,9 +335,11 @@ int main( int argc, char** argv )
         auto m = one( juce::MidiMessage::controllerEvent( 1, 74, 10 ) );
         run( proc, 0.05, &m );
         check( proc.getCC( SplProcessor::TCutoff ) == 74 && proc.getLearnTarget() == -1, "MIDI learn: filter on CC74" );
+        auto m1 = one( juce::MidiMessage::controllerEvent( 1, 74, 40 ) );
+        run( proc, 0.05, &m1 );
         auto m2 = one( juce::MidiMessage::controllerEvent( 1, 74, 0 ) );
         run( proc, 0.05, &m2 );
-        check( proc.engine.padParam( 2, Cutoff ) < 0.01f, "...and CC74 now moves it" );
+        check( proc.engine.padParam( 2, Cutoff ) < 0.9f, "...and CC74 now moves it" );
         proc.engine.setPadParam( 2, Cutoff, 1.f );
     }
 

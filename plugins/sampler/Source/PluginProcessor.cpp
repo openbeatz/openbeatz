@@ -214,6 +214,10 @@ void SplProcessor::handleMidi( const juce::MidiMessage& m, int offset )
         int pad = -1, semis = 0;
         if( on )
         {
+            // the same note twice within 15 ms = one press arriving through two MIDI ports
+            const auto now = juce::Time::getMillisecondCounter();
+            if( now - lastNoteOnMs[(size_t)note] < 15 ) return;
+            lastNoteOnMs[(size_t)note] = now;
             const bool padNote = note >= 36 && note <= 51;
             const bool padChannel = ch == 10 || ch == keylab::PadChannel;
             if( padNote && ( padChannel || keysMode.load() == (int)KeysMode::Pads ) )
@@ -247,7 +251,18 @@ void SplProcessor::handleMidi( const juce::MidiMessage& m, int offset )
         shownBend = b;
     }
     else if( m.isController() )
+    {
+        lastCC = m.getControllerNumber() | ( m.getControllerValue() << 8 ) | ( m.getChannel() << 16 );
         handleController( m.getControllerNumber(), m.getControllerValue() );
+    }
+    else if( m.isSysEx() && m.getSysExDataSize() >= 4 && m.getSysExData()[0] == 0x7f && m.getSysExData()[2] == 0x06 )
+    {
+        // MIDI Machine Control (what many controllers' transport buttons send outside DAW mode)
+        const int cmd = m.getSysExData()[3];
+        const int t = cmd == 0x01 ? TStop : ( cmd == 0x02 || cmd == 0x03 ) ? TPlay : cmd == 0x06 ? TRecord : -1;
+        if( t >= 0 ) { runTarget( t, 127 ); runTarget( t, 0 ); }
+        lastCC = 0x7f0000 | cmd; // shown as "MMC"
+    }
     else if( m.isProgramChange() )
         engine.selectSequence( m.getProgramChangeNumber() % NumSequences );
     else if( m.isAllNotesOff() || m.isAllSoundOff() )
@@ -275,13 +290,42 @@ void SplProcessor::handleController( int cc, int value )
     if( cc == 1 ) { engine.setWheel( value / 127.f ); shownWheel = value / 127.f; }
 }
 
+int SplProcessor::knobDelta( int t, int v )
+{
+    const int last = knobLast[(size_t)t];
+    knobLast[(size_t)t] = v;
+    if( last == v && v != 0 && v != 127 ) knobRelative[(size_t)t] = true; // only endless knobs send the same value twice
+    if( knobRelative[(size_t)t] ) return v - 64;
+    if( last < 0 ) return 0;
+    return v - last;
+}
+
 void SplProcessor::runTarget( int t, int v )
 {
     const float x = juce::jlimit( 0, 127, v ) / 127.f;
     const int sel = selectedPad.load();
+    // Pad knobs move the value from where it is (no jump when you pick another pad), in fine steps
+    // when turned slowly and bigger ones when turned fast. Works for endless knobs that send
+    // 63 / 65 (found out from them repeating a value) and for ordinary ones.
     auto setPad = [&]( int p, int pp ) {
+        const int d = knobDelta( t, v );
+        if( d == 0 ) return;
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto dt = now - knobMs[(size_t)t];
+        knobMs[(size_t)t] = now;
+        const int speed = dt > 60 ? 0 : dt > 30 ? 1 : dt > 15 ? 2 : 3;
         const auto& info = padParamInfo( pp );
-        engine.setPadParam( p, pp, info.min + x * ( info.max - info.min ) );
+        static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 1, 4, 12, 40 }, knobSteps[] = { 1, 3, 8, 20 };
+        float step;
+        if( pp == Tune ) step = 1.f;
+        else if( pp == Fine ) step = (float)fineSteps[speed];
+        else if( pp == Start || pp == End ) step = (float)trimSteps[speed] / 8000.f;
+        else step = ( info.max - info.min ) * (float)knobSteps[speed] / 200.f;
+        float nv = juce::jlimit( info.min, info.max, engine.padParam( p, pp ) + step * (float)d );
+        if( pp == Start ) nv = juce::jmin( nv, engine.padParam( p, End ) - 0.0005f );
+        if( pp == End ) nv = juce::jmax( nv, engine.padParam( p, Start ) + 0.0005f );
+        engine.setPadParam( p, pp, nv );
+        editPad = p; editParam = pp; editStamp = (int)now;
         ++uiChanged;
     };
     auto setParam = [&]( const char* id, float plain ) {
@@ -313,8 +357,15 @@ void SplProcessor::runTarget( int t, int v )
     }
 
     // buttons: act on press (repeat and erase while held)
-    const bool down = v >= 64;
+    const bool down = v > 0;
     const bool was = buttonDown[(size_t)t];
+    if( down && !was && !targetIsHeld( t ) )
+    {
+        // a second press within 150 ms is the same press coming in through another MIDI port
+        const auto now = juce::Time::getMillisecondCounter();
+        if( now - lastPressMs[(size_t)t] < 150 ) return;
+        lastPressMs[(size_t)t] = now;
+    }
     buttonDown[(size_t)t] = down;
     if( targetIsHeld( t ) )
     {
@@ -389,6 +440,27 @@ void SplProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiBuf
 void SplProcessor::timerCallback()
 {
     engine.collectGarbage();
+    // a pad knob turned: show its value on the KeyLab; after a trim, play the pad from its new start
+    {
+        const int stamp = editStamp.load();
+        if( stamp != shownEditStamp )
+        {
+            shownEditStamp = stamp;
+            auditioned = false;
+            const int pad = editPad.load(), pp = editParam.load();
+            juce::String text = padValueText( pp, engine.padParam( pad, pp ) );
+            if( pp == Start || pp == End )
+                if( auto smp = engine.sampleOn( pad ) )
+                    text = juce::String( engine.padParam( pad, pp ) * smp->frames() / smp->rate, 3 ) + " s";
+            popup( juce::String( padParamInfo( pp ).label ) + " " + padName( pad ).substring( 0, 6 ), text );
+        }
+        else if( !auditioned && stamp != 0 && (int)juce::Time::getMillisecondCounter() - stamp > 300 )
+        {
+            auditioned = true;
+            const int pp = editParam.load();
+            if( ( pp == Start || pp == End ) && !engine.isRunning() ) engine.audition( editPad.load() );
+        }
+    }
     // the browser: hear the file once the knob has stopped for a moment; free old previews
     if( previewCountdown > 0 && --previewCountdown == 0 )
     {

@@ -738,7 +738,8 @@ void SplEditor::paint( juce::Graphics& g )
     g.setFont( obz::font( s, obz::Face::Label, 13.f ) );
     g.drawFittedText( st, statusArea, juce::Justification::centredLeft, 1, 0.7f );
     g.setColour( proc.keyLabConnected() ? s.extra[4] : s.muted.withAlpha( 0.5f ) );
-    g.drawText( proc.keyLabConnected() ? "KeyLab linked" : "", statusArea, juce::Justification::centredRight );
+    g.drawText( ( proc.lastMidiText().isNotEmpty() ? proc.lastMidiText() + "   " : juce::String() ) + ( proc.keyLabConnected() ? "KeyLab linked" : "" ),
+                statusArea, juce::Justification::centredRight );
 
     if( tab == 2 )
     {
