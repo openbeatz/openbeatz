@@ -64,6 +64,8 @@ int main( int argc, char** argv )
     {
         proc.selectInstrument( argc > 3 ? atoi( argv[3] ) : 0 );
         if( argc > 6 ) proc.handleKeyLab( { keylab::Turn, 3 } ); // show the browser with the knob cursor
+        for( int f : { 0, 1, 5, 9 } ) { proc.selectSound( f % 5, f ); proc.saveFavorite( f ); } // a few favorites to look at
+        proc.selectSound( 0, 0 );
         std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
         ed->setSize( argc > 5 ? atoi( argv[4] ) : 1100, argc > 5 ? atoi( argv[5] ) : 880 );
         
@@ -209,12 +211,12 @@ int main( int argc, char** argv )
         const bool loadOk = !st.isBrowsing() && st.getActiveInstrument() == 1 && st.instrument( 1 ).getCurrentProgram() == 1;
         st.handleKeyLab( { keylab::Turn, -3 } ); // back across the start: E-Piano's last sounds
         const bool backOk = st.browseInstrument() == 0 && st.browseSound() == st.numSounds( 0 ) - 2;
-        st.handleKeyLab( { keylab::Context2, 1 } ); // next instrument
+        st.stepInstrument( +1 ); // next instrument
         st.handleKeyLab( { keylab::Context4, 1 } ); // next sound
         { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; st.processBlock( b, m ); }
         const bool btnOk = !st.isBrowsing() && st.getActiveInstrument() == 2 && st.instrument( 2 ).getCurrentProgram() == 1;
-        st.handleKeyLab( { keylab::Context1, 1 } );
-        st.handleKeyLab( { keylab::Context1, 1 } );
+        st.stepInstrument( -1 );
+        st.stepInstrument( -1 );
         st.handleKeyLab( { keylab::Context3, 1 } ); // previous sound
         { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; st.processBlock( b, m ); }
         const bool wrapOk = st.getActiveInstrument() == 0 && st.instrument( 0 ).getCurrentProgram() == st.numSounds( 0 ) - 2;
@@ -222,6 +224,49 @@ int main( int argc, char** argv )
         std::printf( "KeyLab browsing: %s (cursor %d, load %d, back %d, buttons %d, wrap %d)\n",
                      cursorOk && loadOk && backOk && btnOk && wrapOk ? "ok" : "FAIL", cursorOk, loadOk, backOk, btnOk, wrapOk );
         failures += cursorOk && loadOk && backOk && btnOk && wrapOk ? 0 : 1;
+    }
+
+    // Favorites: save, recall from a KeyLab pad, step, learn a control, save and restore.
+    {
+        StageProcessor st;
+        prepare( st );
+        auto play = [&]( const juce::MidiMessage& m ) {
+            juce::AudioBuffer<float> b( 2, Block );
+            juce::MidiBuffer mb;
+            mb.addEvent( m, 0 );
+            st.processBlock( b, mb );
+            st.runPendingStageActions();
+            juce::MidiBuffer none;
+            st.processBlock( b, none );
+        };
+        st.selectSound( 1, 3 ); st.saveFavorite( 0 );   // fav 1 = Mono sound 4
+        st.selectSound( 4, 2 ); st.saveFavorite( 4 );   // fav 5 = FM sound 3
+        st.selectSound( 0, 1 ); st.saveFavorite( 8 );   // fav 9 = E-Piano sound 2
+        st.selectSound( 2, 0 );
+        play( juce::MidiMessage::noteOn( keylab::PadChannel, keylab::padNote( 0 ), (juce::uint8)127 ) ); // pad 1 (top left, note 40)
+        const bool padOk = keylab::padNote( 0 ) == 40 && keylab::padNote( 4 ) == 36 && keylab::padNote( 8 ) == 48 && keylab::padNote( 15 ) == 47
+                           && st.getActiveInstrument() == 1 && st.instrument( 1 ).getCurrentProgram() == 3 && st.currentFavorite() == 0;
+        play( juce::MidiMessage::noteOn( keylab::PadChannel, 36, (juce::uint8)100 ) ); // pad 5
+        const bool pad5Ok = st.getActiveInstrument() == 4 && st.instrument( 4 ).getCurrentProgram() == 2;
+        st.handleKeyLab( { keylab::Context2, 1 } ); // next favorite -> fav 9
+        { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; st.processBlock( b, m ); }
+        const bool stepOk = st.currentFavorite() == 8 && st.getActiveInstrument() == 0;
+        st.handleKeyLab( { keylab::Context2, 1 } ); // wraps to fav 1
+        const bool wrapOk = st.currentFavorite() == 0;
+        // learn CC 20 as "previous favorite" (it must not reach the instrument)
+        st.learnTarget( StageProcessor::PrevFav );
+        play( juce::MidiMessage::controllerEvent( 1, 20, 127 ) );
+        play( juce::MidiMessage::controllerEvent( 1, 20, 127 ) ); // now does "previous favorite": fav 1 -> fav 9
+        const bool learnOk = st.learningTarget() < 0 && st.describeTarget( StageProcessor::PrevFav ) == "CC 20 ch1" && st.currentFavorite() == 8;
+        juce::MemoryBlock saved;
+        st.getStateInformation( saved );
+        StageProcessor other;
+        other.setStateInformation( saved.getData(), (int)saved.getSize() );
+        const bool restoreOk = other.favorite( 4 ).inst == 4 && other.favorite( 4 ).sound == 2 && other.favorite( 1 ).isEmpty()
+                               && other.describeTarget( StageProcessor::PrevFav ) == "CC 20 ch1" && other.describeTarget( 0 ) == "note 40 ch11";
+        const bool ok = padOk && pad5Ok && stepOk && wrapOk && learnOk && restoreOk;
+        std::printf( "favorites: %s (pad %d, pad5 %d, step %d, wrap %d, learn %d, restore %d)\n", ok ? "ok" : "FAIL", padOk, pad5Ok, stepOk, wrapOk, learnOk, restoreOk );
+        failures += ok ? 0 : 1;
     }
 
     // Screens: every instrument's own screen opens inside the window.

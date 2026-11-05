@@ -40,6 +40,28 @@ public:
     int browseSound() const { return cursorSound; }
     std::atomic<int> keyLabLoads{ 0 }; // bumped when the knob press loads a sound (the screen closes the list)
 
+    // ---- Favorites: 16 slots (one per KeyLab pad, both pad banks), each an instrument + sound ----
+    static constexpr int NumFavorites = 16;
+    struct Favorite { int inst = -1, sound = 0; bool isEmpty() const { return inst < 0; } };
+    const Favorite& favorite( int slot ) const { return favs[(size_t)juce::jlimit( 0, NumFavorites - 1, slot )]; }
+    juce::String favoriteName( int slot ); // sound name, or "" when empty
+    void saveFavorite( int slot );         // the playing sound goes into this slot
+    void clearFavorite( int slot );
+    void recallFavorite( int slot );
+    void stepFavorite( int delta );        // next / previous filled slot
+    int currentFavorite();                 // slot holding what's playing, or -1
+
+    // ---- Stage MIDI Learn: any note, CC or program change can pick a favorite or step ----
+    // Targets 0-15 = favorite 1-16, then the steps below. Mapped messages don't reach the instruments.
+    enum StageTarget { NextFav = NumFavorites, PrevFav, NextSound, PrevSound, NextInst, PrevInst, NumTargets };
+    static juce::String targetName( int target );
+    void learnTarget( int target );        // the next note / CC that comes in gets this job; -1 = stop
+    int learningTarget() const { return learning.load(); }
+    void forgetTarget( int target );
+    void resetStageMidi();                 // back to the defaults (KeyLab pads -> favorites)
+    juce::String describeTarget( int target ) const; // e.g. "note 36 ch11"
+    void runPendingStageActions() { runStageActions(); } // normally a timer does this (tests call it)
+
     void prepareToPlay( double sampleRate, int samplesPerBlock ) override;
     void releaseResources() override;
     bool isBusesLayoutSupported( const BusesLayout& layouts ) const override;
@@ -70,12 +92,16 @@ private:
     void showOnKeyLab();
     void moveCursor( int steps );
     void watch(); // notices sound changes made on an instrument's own screen
+    void runStageActions(); // message thread: favorites / steps triggered from MIDI, finished learns
+    void runTarget( int target );
+    void showPads();
+    static int keyFor( const juce::MidiMessage& ); // note / CC / program change -> a number, 0 = not mappable
 
     std::array<std::unique_ptr<juce::AudioProcessor>, NumInstruments> instruments;
     std::atomic<int> active{ 0 }, wanted{ 0 };
     int fadingOut = -1, fadeLeft = 0, fadeTotal = 1, quietBlocks = 0; // the instrument you just left fades out
     juce::AudioBuffer<float> fadeBuffer;
-    juce::MidiBuffer offMidi;
+    juce::MidiBuffer offMidi, stageMidi;
     double rate = 48000.0;
     int blockSize = 512;
     bool prepared = false;
@@ -84,6 +110,13 @@ private:
     std::atomic<bool> keyLabActive{ false };
     juce::SpinLock knobLock;
     juce::MidiBuffer knobMidi; // KeyLab knob / fader moves waiting for the audio thread
+
+    std::array<Favorite, NumFavorites> favs;
+    std::array<std::atomic<int>, NumTargets> stageMap; // key per target (see keyFor), 0 = none
+    std::atomic<int> learning{ -1 };
+    juce::AbstractFifo actionFifo{ 64 };
+    std::array<int, 64> actions{}; // target index, or 1000000 + key for a finished learn
+    int padsShownFor = -2;
 
     bool browsing = false;
     int cursorInst = 0, cursorSound = 0;

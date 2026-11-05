@@ -33,8 +33,10 @@ StageProcessor::StageProcessor()
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
     link.onConnected = [this] {
         shownInst = shownSound = -1;
-        link.send( keylab::footer( { "<Inst", "Inst>", "<Snd", "Snd>" } ) );
+        link.send( keylab::footer( { "<Fav", "Fav>", "<Snd", "Snd>" } ) );
         showOnKeyLab();
+        padsShownFor = -2;
+        showPads();
     };
     link.onStatusChanged = [this] { keyLabActive = link.isConnected(); ++changed; };
     link.onKnob = [this]( const juce::MidiMessage& m ) {
@@ -42,7 +44,9 @@ StageProcessor::StageProcessor()
         knobMidi.addEvent( m, 0 );
     };
 
+    resetStageMidi();
     if( wrapperType == wrapperType_Standalone ) startKeyLab();
+    watcher.startTimerHz( 15 ); // favorites / steps from MIDI, and following sound changes
 }
 
 StageProcessor::~StageProcessor()
@@ -56,7 +60,6 @@ void StageProcessor::startKeyLab()
 {
     knobMidi.ensureSize( 2048 );
     link.start();
-    watcher.startTimerHz( 10 );
 }
 
 void StageProcessor::selectInstrument( int index )
@@ -134,8 +137,8 @@ void StageProcessor::handleKeyLab( keylab::Event e )
                 ++keyLabLoads;
             }
             break;
-        case keylab::Context1: browsing = false; stepInstrument( -1 ); break;
-        case keylab::Context2: browsing = false; stepInstrument( +1 ); break;
+        case keylab::Context1: browsing = false; stepFavorite( -1 ); break;
+        case keylab::Context2: browsing = false; stepFavorite( +1 ); break;
         case keylab::Context3: browsing = false; stepSound( -1 ); break;
         case keylab::Context4: browsing = false; stepSound( +1 ); break;
         default: break;
@@ -148,13 +151,19 @@ void StageProcessor::showOnKeyLab()
     const int inst = browsing ? cursorInst : wanted.load();
     const int sound = browsing ? cursorSound : instrument( inst ).getCurrentProgram();
     const auto name = instrument( inst ).getProgramName( sound );
-    const auto line1 = juce::String( info( inst ).name ) + " " + juce::String( sound + 1 );
+    int fav = -1;
+    for( int i = 0; i < NumFavorites && fav < 0; ++i )
+        if( favs[(size_t)i].inst == inst && favs[(size_t)i].sound == sound ) fav = i;
+    const auto line1 = fav >= 0 ? "Fav" + juce::String( fav + 1 ) + " " + info( inst ).name
+                                : juce::String( info( inst ).name ) + " " + juce::String( sound + 1 );
     link.send( keylab::screen( line1, ( browsing ? "> " : "" ) + name, info( inst ).keylabIcon ) );
     if( !browsing ) { shownInst = inst; shownSound = sound; }
 }
 
 void StageProcessor::watch()
 {
+    runStageActions();
+    showPads();
     // A sound picked on an instrument's own screen, or by the host: show it on the keyboard too.
     if( browsing ) return;
     const int inst = wanted.load(), sound = instrument( inst ).getCurrentProgram();
@@ -162,6 +171,168 @@ void StageProcessor::watch()
     {
         ++changed;
         showOnKeyLab();
+    }
+}
+
+// ---- favorites ---------------------------------------------------------------------------------
+
+juce::String StageProcessor::favoriteName( int slot )
+{
+    const auto& f = favorite( slot );
+    return f.isEmpty() ? juce::String() : instrument( f.inst ).getProgramName( f.sound );
+}
+
+void StageProcessor::saveFavorite( int slot )
+{
+    if( !juce::isPositiveAndBelow( slot, NumFavorites ) ) return;
+    const int inst = wanted.load();
+    favs[(size_t)slot] = { inst, instrument( inst ).getCurrentProgram() };
+    ++changed;
+    shownInst = -1; // redraw the KeyLab screen (it shows the favorite number)
+}
+
+void StageProcessor::clearFavorite( int slot )
+{
+    if( !juce::isPositiveAndBelow( slot, NumFavorites ) ) return;
+    favs[(size_t)slot] = {};
+    ++changed;
+    shownInst = -1;
+}
+
+void StageProcessor::recallFavorite( int slot )
+{
+    if( !juce::isPositiveAndBelow( slot, NumFavorites ) || favs[(size_t)slot].isEmpty() ) return;
+    browsing = false;
+    browseTimeout.stopTimer();
+    selectSound( favs[(size_t)slot].inst, favs[(size_t)slot].sound );
+    ++keyLabLoads; // the screen goes back to the instrument, like a knob press
+}
+
+void StageProcessor::stepFavorite( int delta )
+{
+    const int now = currentFavorite();
+    for( int k = 1; k <= NumFavorites; ++k )
+    {
+        // from the playing favorite (or from the start / end when none is playing)
+        const int base = now >= 0 ? now : ( delta > 0 ? -1 : NumFavorites );
+        const int slot = ( ( base + delta * k ) % NumFavorites + NumFavorites ) % NumFavorites;
+        if( !favs[(size_t)slot].isEmpty() ) { recallFavorite( slot ); return; }
+    }
+}
+
+int StageProcessor::currentFavorite()
+{
+    const int inst = wanted.load(), sound = instrument( inst ).getCurrentProgram();
+    for( int i = 0; i < NumFavorites; ++i )
+        if( favs[(size_t)i].inst == inst && favs[(size_t)i].sound == sound ) return i;
+    return -1;
+}
+
+// KeyLab pads show the favorites: off = empty, dim = filled, bright = playing (in the instrument's colour).
+void StageProcessor::showPads()
+{
+    if( !link.isConnected() ) return;
+    const int cur = currentFavorite();
+    int sig = cur + 1;
+    for( int i = 0; i < NumFavorites; ++i ) sig = sig * 31 + favs[(size_t)i].inst;
+    if( sig == padsShownFor ) return;
+    padsShownFor = sig;
+    for( int i = 0; i < NumFavorites; ++i )
+    {
+        juce::Colour c = juce::Colours::black;
+        if( !favs[(size_t)i].isEmpty() )
+            c = juce::Colour( info( favs[(size_t)i].inst ).colour ).withMultipliedBrightness( i == cur ? 1.0f : 0.18f );
+        link.send( keylab::padColour( i, c ) );
+    }
+}
+
+// ---- stage MIDI Learn ----------------------------------------------------------------------------
+
+juce::String StageProcessor::targetName( int t )
+{
+    if( juce::isPositiveAndBelow( t, NumFavorites ) ) return "Favorite " + juce::String( t + 1 );
+    switch( t )
+    {
+        case NextFav: return "Next favorite";
+        case PrevFav: return "Previous favorite";
+        case NextSound: return "Next sound";
+        case PrevSound: return "Previous sound";
+        case NextInst: return "Next instrument";
+        case PrevInst: return "Previous instrument";
+        default: return {};
+    }
+}
+
+int StageProcessor::keyFor( const juce::MidiMessage& m )
+{
+    if( m.isNoteOnOrOff() ) return ( 1 << 16 ) | ( m.getChannel() << 8 ) | m.getNoteNumber();
+    if( m.isController() ) return ( 2 << 16 ) | ( m.getChannel() << 8 ) | m.getControllerNumber();
+    if( m.isProgramChange() ) return ( 3 << 16 ) | ( m.getChannel() << 8 ) | m.getProgramChangeNumber();
+    return 0;
+}
+
+juce::String StageProcessor::describeTarget( int t ) const
+{
+    if( !juce::isPositiveAndBelow( t, (int)NumTargets ) ) return {};
+    const int k = stageMap[(size_t)t].load();
+    if( k == 0 ) return "-";
+    const int type = k >> 16, ch = ( k >> 8 ) & 0xff, num = k & 0xff;
+    const char* names[] = { "", "note ", "CC ", "program " };
+    return juce::String( names[juce::jlimit( 0, 3, type )] ) + juce::String( num ) + " ch" + juce::String( ch );
+}
+
+void StageProcessor::learnTarget( int t ) { learning.store( juce::isPositiveAndBelow( t, (int)NumTargets ) ? t : -1 ); ++changed; }
+
+void StageProcessor::forgetTarget( int t )
+{
+    if( juce::isPositiveAndBelow( t, (int)NumTargets ) ) stageMap[(size_t)t].store( 0 );
+    ++changed;
+}
+
+void StageProcessor::resetStageMidi()
+{
+    for( auto& k : stageMap ) k.store( 0 );
+    // KeyLab Essential mk3 pads in DAW mode: notes 36-51 on channel 11 (bank A, then bank B)
+    for( int i = 0; i < NumFavorites; ++i ) stageMap[(size_t)i].store( ( 1 << 16 ) | ( keylab::PadChannel << 8 ) | keylab::padNote( i ) );
+    ++changed;
+}
+
+void StageProcessor::runTarget( int t )
+{
+    if( juce::isPositiveAndBelow( t, NumFavorites ) ) { recallFavorite( t ); return; }
+    switch( t )
+    {
+        case NextFav: stepFavorite( +1 ); break;
+        case PrevFav: stepFavorite( -1 ); break;
+        case NextSound: stepSound( +1 ); break;
+        case PrevSound: stepSound( -1 ); break;
+        case NextInst: stepInstrument( +1 ); break;
+        case PrevInst: stepInstrument( -1 ); break;
+        default: break;
+    }
+}
+
+void StageProcessor::runStageActions()
+{
+    int s1, n1, s2, n2;
+    actionFifo.prepareToRead( actionFifo.getNumReady(), s1, n1, s2, n2 );
+    std::vector<int> todo;
+    for( int i = 0; i < n1; ++i ) todo.push_back( actions[(size_t)( s1 + i )] );
+    for( int i = 0; i < n2; ++i ) todo.push_back( actions[(size_t)( s2 + i )] );
+    actionFifo.finishedRead( n1 + n2 );
+    for( int a : todo )
+    {
+        if( a >= 1000000 ) // a learn finished: this control now does the armed job (and only that one)
+        {
+            const int key = a - 1000000, t = learning.exchange( -1 );
+            if( t < 0 ) continue;
+            for( auto& k : stageMap )
+                if( k.load() == key ) k.store( 0 );
+            stageMap[(size_t)t].store( key );
+            ++changed;
+        }
+        else
+            runTarget( a );
     }
 }
 
@@ -187,6 +358,7 @@ void StageProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
     for( auto& s : instruments ) prepareChild( *s );
     fadeBuffer.setSize( juce::jmax( 2, getTotalNumOutputChannels() ), juce::jmax( 1, samplesPerBlock ) );
     offMidi.ensureSize( 4096 ); // room for the note-offs, so switching never allocates while playing
+    stageMidi.ensureSize( 4096 );
     fadingOut = -1;
     active.store( wanted.load() );
     prepared = true;
@@ -221,6 +393,49 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
         {
             midi.addEvents( knobMidi, 0, -1, 0 );
             knobMidi.clear();
+        }
+    }
+
+    // Stage MIDI: controls mapped to favorites / steps (and the one being learned) are taken out here.
+    {
+        const bool isLearning = learning.load() >= 0;
+        bool any = false;
+        for( const auto meta : midi )
+        {
+            const auto m = meta.getMessage();
+            const int key = keyFor( m );
+            if( key == 0 ) continue;
+            const bool on = m.isNoteOn() || ( m.isController() && m.getControllerValue() > 0 ) || m.isProgramChange();
+            if( isLearning && on && !m.isNoteOff() ) { any = true; break; }
+            for( const auto& k : stageMap )
+                if( k.load() == key ) { any = true; break; }
+            if( any ) break;
+        }
+        if( any )
+        {
+            stageMidi.clear();
+            bool learned = false;
+            for( const auto meta : midi )
+            {
+                const auto m = meta.getMessage();
+                const int key = keyFor( m );
+                const bool on = m.isNoteOn() || ( m.isController() && m.getControllerValue() > 0 ) || m.isProgramChange();
+                int target = -1;
+                if( key != 0 )
+                    for( int t = 0; t < (int)NumTargets && target < 0; ++t )
+                        if( stageMap[(size_t)t].load() == key ) target = t;
+                auto push = [this]( int v ) {
+                    int s1, n1, s2, n2;
+                    actionFifo.prepareToWrite( 1, s1, n1, s2, n2 );
+                    if( n1 > 0 ) actions[(size_t)s1] = v;
+                    actionFifo.finishedWrite( n1 );
+                };
+                if( isLearning && on && key != 0 && !learned ) { push( 1000000 + key ); learned = true; continue; }
+                if( isLearning && key != 0 && m.isNoteOff() ) continue;
+                if( target >= 0 ) { if( on ) push( target ); continue; }
+                stageMidi.addEvent( m, meta.samplePosition );
+            }
+            midi.swapWith( stageMidi );
         }
     }
 
@@ -287,6 +502,11 @@ void StageProcessor::getStateInformation( juce::MemoryBlock& destData )
         instrument( i ).getStateInformation( child );
         state.setProperty( juce::String( "state_" ) + juce::String( info( i ).name ).removeCharacters( "-" ), child.toBase64Encoding(), nullptr );
     }
+    juce::StringArray f, map;
+    for( const auto& fav : favs ) f.add( fav.isEmpty() ? juce::String() : juce::String( info( fav.inst ).name ) + ":" + juce::String( fav.sound ) );
+    for( const auto& k : stageMap ) map.add( juce::String( k.load() ) );
+    state.setProperty( "favorites", f.joinIntoString( "|" ), nullptr );
+    state.setProperty( "stageMidi", map.joinIntoString( "," ), nullptr );
     if( auto xml = state.createXml() ) copyXmlToBinary( *xml, destData );
 }
 
@@ -305,6 +525,25 @@ void StageProcessor::setStateInformation( const void* data, int sizeInBytes )
     const auto name = state.getProperty( "instrument" ).toString();
     for( int i = 0; i < NumInstruments; ++i )
         if( name == info( i ).name ) selectInstrument( i );
+
+    if( state.hasProperty( "favorites" ) )
+    {
+        const auto f = juce::StringArray::fromTokens( state.getProperty( "favorites" ).toString(), "|", "" );
+        for( int s = 0; s < NumFavorites; ++s )
+        {
+            favs[(size_t)s] = {};
+            const auto inst = f[s].upToFirstOccurrenceOf( ":", false, false );
+            for( int i = 0; i < NumInstruments; ++i )
+                if( inst == info( i ).name ) favs[(size_t)s] = { i, f[s].fromFirstOccurrenceOf( ":", false, false ).getIntValue() };
+        }
+    }
+    if( state.hasProperty( "stageMidi" ) )
+    {
+        const auto map = juce::StringArray::fromTokens( state.getProperty( "stageMidi" ).toString(), ",", "" );
+        if( map.size() == (int)NumTargets )
+            for( int t = 0; t < (int)NumTargets; ++t ) stageMap[(size_t)t].store( map[t].getIntValue() );
+    }
+    padsShownFor = -2;
     ++changed;
 }
 

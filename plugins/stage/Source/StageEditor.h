@@ -16,7 +16,7 @@ public:
     void paint( juce::Graphics& ) override;
     void resized() override;
 
-    static constexpr int BarHeight = 46, SoundBarHeight = 54;
+    static constexpr int BarHeight = 46, SoundBarHeight = 54, FavBarHeight = 76;
 
     // One column of the sound browser.
     class SoundColumn : public juce::Component, private juce::ListBoxModel
@@ -24,6 +24,9 @@ public:
     public:
         SoundColumn( StageProcessor&, int instrument );
         void refresh();
+    void favoriteClicked( int slot );
+    void showStageMidiMenu();
+    void refreshFavorites();
         void resized() override;
         void paint( juce::Graphics& ) override;
 
@@ -42,10 +45,15 @@ private:
     void showInstrument( int index );
     void setBrowser( bool on );
     void refresh();
+    void favoriteClicked( int slot );
+    void showStageMidiMenu();
+    void refreshFavorites();
 
     StageProcessor& proc;
     std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;
     juce::TextButton browseButton{ "Sounds" }, prevButton{ "<" }, nextButton{ ">" };
+    std::array<juce::TextButton, StageProcessor::NumFavorites> favButtons;
+    juce::TextButton editFavsButton{ "Edit" }, stageMidiButton{ "MIDI" };
     std::unique_ptr<juce::AudioProcessorEditor> inner; // the picked instrument's own screen
     juce::OwnedArray<SoundColumn> columns;
     juce::Component browser;

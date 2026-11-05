@@ -21,6 +21,17 @@ instrument's settings; your session saves all of them plus which one is picked.
 - Under it: the playing sound, with `<` / `>` for the previous / next sound.
 - **Sounds**: every instrument's sounds side by side. Tap one to play it.
 
+## Favorites
+
+16 favorite slots, laid out like the KeyLab's pads (bank A: 1-4 on top, 5-8 below; bank B: 9-16).
+Each holds an instrument and a sound.
+
+- Tap a filled slot to play it. Tap an empty slot to save the playing sound there.
+- **Edit** on: tapping a slot offers "Save here", "Clear", and picking a pad / control for it.
+- **MIDI**: pick a pad, button or key (any controller) for next / previous favorite, sound or
+  instrument. Picked controls don't play notes on the instruments. "Back to the defaults" sets the
+  KeyLab pads to favorites 1-16 again (pads send notes 36-51 on channel 11 in DAW mode).
+
 ## From the KeyLab Essential mk3
 
 1. Plug the KeyLab into the iPad (USB) or Mac and open the **OB Stage** app (the stand-alone app;
@@ -31,8 +42,10 @@ instrument's settings; your session saves all of them plus which one is picked.
    - **Turn the big knob**: browse every sound of every instrument (one long list). The name shows
      on the KeyLab with a `>` in front, and the app opens the sound list so you can see where you are.
    - **Press the big knob**: load that sound. (No press for 6 seconds: back to what's playing.)
-   - **Buttons under the screen**: `<Inst` / `Inst>` jump to the previous / next instrument,
+   - **Buttons under the screen**: `<Fav` / `Fav>` load the previous / next favorite,
      `<Snd` / `Snd>` load the previous / next sound right away.
+   - **Pads**: favorites 1-8 (press Pad Bank for 9-16). A pad lights in its instrument's colour,
+     bright for the one playing.
 4. The other knobs and faders reach the instrument as usual, so MIDI Learn works with them.
 
 How it works: the KeyLab has a second USB-MIDI port called "DAW". The app opens that port, says

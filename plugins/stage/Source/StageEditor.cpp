@@ -110,9 +110,25 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     nextButton.onClick = [this] { proc.stepSound( +1 ); };
     for( auto* b : { &browseButton, &prevButton, &nextButton } ) addAndMakeVisible( *b );
 
+    for( int i = 0; i < StageProcessor::NumFavorites; ++i )
+    {
+        auto& b = favButtons[(size_t)i];
+        b.onClick = [this, i] { favoriteClicked( i ); };
+        addAndMakeVisible( b );
+    }
+    styleButton( editFavsButton, cream );
+    editFavsButton.setClickingTogglesState( true );
+    editFavsButton.setTooltip( "Tap a favorite to save the playing sound there, clear it, or give it a pad / control" );
+    editFavsButton.onClick = [this] { refreshFavorites(); };
+    styleButton( stageMidiButton, cream );
+    stageMidiButton.setTooltip( "Pick controls for next / previous favorite, sound and instrument" );
+    stageMidiButton.onClick = [this] { showStageMidiMenu(); };
+    addAndMakeVisible( editFavsButton );
+    addAndMakeVisible( stageMidiButton );
+
     setResizable( true, true );
-    setResizeLimits( 760, 520 + BarHeight + SoundBarHeight, 1800, 1300 + BarHeight + SoundBarHeight );
-    setSize( 1100, 780 + BarHeight + SoundBarHeight );
+    setResizeLimits( 760, 520 + BarHeight + SoundBarHeight + FavBarHeight, 1800, 1300 + BarHeight + SoundBarHeight + FavBarHeight );
+    setSize( 1100, 780 + BarHeight + SoundBarHeight + FavBarHeight );
 
     refresh();
     seenLoads = proc.keyLabLoads.load();
@@ -160,7 +176,70 @@ void StageEditor::refresh()
         buttons[(size_t)i].setToggleState( i == a, juce::dontSendNotification );
     showInstrument( a );
     for( auto* c : columns ) { c->refresh(); c->repaint(); }
-    repaint( 0, 0, getWidth(), BarHeight + SoundBarHeight );
+    refreshFavorites();
+    repaint( 0, 0, getWidth(), BarHeight + SoundBarHeight + FavBarHeight );
+}
+
+void StageEditor::refreshFavorites()
+{
+    const int cur = proc.currentFavorite();
+    const bool edit = editFavsButton.getToggleState();
+    for( int i = 0; i < StageProcessor::NumFavorites; ++i )
+    {
+        auto& b = favButtons[(size_t)i];
+        const auto& f = proc.favorite( i );
+        const auto name = proc.favoriteName( i );
+        b.setButtonText( juce::String( i + 1 ) + ( name.isEmpty() ? juce::String( edit ? "  +" : "" ) : "  " + name ) );
+        b.setTooltip( f.isEmpty() ? "Empty: tap to save the playing sound here"
+                                  : juce::String( StageProcessor::info( f.inst ).name ) + ": " + name + "   (" + proc.describeTarget( i ) + ")" );
+        const auto col = f.isEmpty() ? juce::Colour( 0xff1e1e22 ) : juce::Colour( StageProcessor::info( f.inst ).colour );
+        b.setColour( juce::TextButton::buttonColourId, i == cur ? col : ( f.isEmpty() ? col : col.withMultipliedBrightness( 0.32f ) ) );
+        b.setColour( juce::TextButton::textColourOffId, i == cur ? juce::Colours::black : ( f.isEmpty() ? dim : cream ) );
+    }
+}
+
+void StageEditor::favoriteClicked( int slot )
+{
+    if( !editFavsButton.getToggleState() )
+    {
+        if( proc.favorite( slot ).isEmpty() )
+        {
+            // empty slot outside Edit: offer to save there right away
+            proc.saveFavorite( slot );
+            return;
+        }
+        proc.recallFavorite( slot );
+        return;
+    }
+    juce::PopupMenu m;
+    const int a = proc.getActiveInstrument();
+    m.addItem( 1, "Save here: " + juce::String( StageProcessor::info( a ).name ) + " / " + proc.instrument( a ).getProgramName( proc.instrument( a ).getCurrentProgram() ) );
+    m.addItem( 2, "Clear", !proc.favorite( slot ).isEmpty() );
+    m.addSeparator();
+    m.addItem( 3, "Pick a pad / control for it (now: " + proc.describeTarget( slot ) + ")" );
+    m.addItem( 4, "Forget its pad / control", proc.describeTarget( slot ) != "-" );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( favButtons[(size_t)slot] ), [this, slot]( int r ) {
+        if( r == 1 ) proc.saveFavorite( slot );
+        if( r == 2 ) proc.clearFavorite( slot );
+        if( r == 3 ) proc.learnTarget( slot );
+        if( r == 4 ) proc.forgetTarget( slot );
+    } );
+}
+
+void StageEditor::showStageMidiMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader( "Tap a job, then press the pad / button / key you want for it" );
+    for( int t = StageProcessor::NextFav; t < StageProcessor::NumTargets; ++t )
+        m.addItem( 100 + t, StageProcessor::targetName( t ) + "   (" + proc.describeTarget( t ) + ")" );
+    m.addSeparator();
+    if( proc.learningTarget() >= 0 ) m.addItem( 1, "Stop picking" );
+    m.addItem( 2, "Back to the defaults (KeyLab pads = favorites 1-16)" );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( stageMidiButton ), [this]( int r ) {
+        if( r >= 100 ) proc.learnTarget( r - 100 );
+        if( r == 1 ) proc.learnTarget( -1 );
+        if( r == 2 ) proc.resetStageMidi();
+    } );
 }
 
 void StageEditor::timerCallback()
@@ -251,7 +330,18 @@ void StageEditor::paint( juce::Graphics& g )
     g.drawText( instText, text.removeFromLeft( 150 ), juce::Justification::centredLeft );
     g.setColour( cream );
     g.setFont( juce::FontOptions( 24.f, juce::Font::bold ) );
-    g.drawText( proc.instrument( a ).getProgramName( s ), text, juce::Justification::centredLeft, true );
+    if( proc.learningTarget() >= 0 )
+    {
+        g.setColour( warn );
+        g.setFont( juce::FontOptions( 18.f, juce::Font::bold ) );
+        g.drawText( "Press a pad / button / key for: " + StageProcessor::targetName( proc.learningTarget() ), text, juce::Justification::centredLeft, true );
+    }
+    else
+        g.drawText( proc.instrument( a ).getProgramName( s ), text, juce::Justification::centredLeft, true );
+
+    auto fb = getLocalBounds().withTrimmedTop( BarHeight + SoundBarHeight ).removeFromTop( FavBarHeight );
+    g.setColour( barLine );
+    g.fillRect( fb.removeFromBottom( 1 ) );
 }
 
 void StageEditor::resized()
@@ -272,6 +362,22 @@ void StageEditor::resized()
     sb.removeFromLeft( 10 );
     prevButton.setBounds( sb.removeFromLeft( 52 ) );
     nextButton.setBounds( sb.removeFromRight( 52 ) );
+
+    auto fb = area.removeFromTop( FavBarHeight ).reduced( 14, 7 );
+    auto side = fb.removeFromRight( 64 );
+    editFavsButton.setBounds( side.removeFromTop( side.getHeight() / 2 - 2 ) );
+    side.removeFromTop( 4 );
+    stageMidiButton.setBounds( side );
+    fb.removeFromRight( 12 );
+    // laid out like the KeyLab pads: bank A (pads 1-4 on top, 5-8 below), then bank B
+    const int fgap = 4, bankGap = 16;
+    const int fw = ( fb.getWidth() - 6 * fgap - bankGap ) / 8, fh = ( fb.getHeight() - fgap ) / 2;
+    for( int i = 0; i < StageProcessor::NumFavorites; ++i )
+    {
+        const int bank = i / 8, j = i % 8, row = j / 4, col = j % 4 + bank * 4;
+        const int x = fb.getX() + col * ( fw + fgap ) + ( bank ? bankGap - fgap : 0 );
+        favButtons[(size_t)i].setBounds( x, fb.getY() + row * ( fh + fgap ), fw, fh );
+    }
 
     browser.setBounds( area );
     auto cols = browser.getLocalBounds().reduced( 8 );

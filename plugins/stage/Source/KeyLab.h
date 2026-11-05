@@ -21,6 +21,10 @@ namespace keylab
     juce::MidiMessage popup( const juce::String& line1, const juce::String& line2 );
     // Labels for the four buttons under the screen (max 6 characters each; longer ones are cut).
     juce::MidiMessage footer( const juce::StringArray& labels );
+    // Pads (DAW mode, MIDI channel 11): pad 0-7 = bank A, 8-15 = bank B. The note each pad plays, and its light.
+    constexpr int PadChannel = 11;
+    int padNote( int pad );
+    juce::MidiMessage padColour( int pad, juce::Colour c );
 
     // A few of the keyboard's built-in icons.
     enum Icon { NoIcon = 0, Bass = 0x03, Brass = 0x05, EPiano = 0x0D, Keys = 0x18, Lead = 0x1A, Organ = 0x1F, Pads = 0x21, Strings = 0x31 };
