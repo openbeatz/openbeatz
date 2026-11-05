@@ -1,6 +1,7 @@
 // OpenBeatz Stage effects: the chain after the instrument, like a stage keyboard's effects section.
 //   Drive (tube overdrive) -> Mod (phaser, flanger, chorus, tremolo, auto-pan)
 //   -> Delay (tape, digital, ping-pong) -> Reverb (spring, room, hall, studio plate)
+//   -> Lofi (tape deck, vinyl record, old 12-bit sampler): prints the whole sound, tails too, "to tape"
 // Every effect is our own small DSP (no outside code). All settings are 0..1 numbers so they can be
 // saved, shown on knobs and later mapped to controllers. Each instrument in Stage keeps its own set.
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -9,6 +10,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
+#include <cstdint>
 #include <vector>
 
 namespace stagefx
@@ -19,12 +21,14 @@ namespace stagefx
         ModOn, ModType, ModRate, ModDepth, ModMix,
         DelayOn, DelayType, DelayTime, DelayFeedback, DelayTone, DelayMix,
         ReverbOn, ReverbType, ReverbDecay, ReverbTone, ReverbMix,
+        LofiOn, LofiType, LofiAge, LofiWobble, LofiNoise, LofiTone,
         NumParams
     };
 
     enum ModKind { Phaser, Flanger, Chorus, Tremolo, AutoPan, NumModKinds };
     enum DelayKind { Tape, Digital, PingPong, NumDelayKinds };
     enum ReverbKind { Spring, Room, Hall, Plate, NumReverbKinds };
+    enum LofiKind { TapeDeck, Vinyl, Sampler, NumLofiKinds };
 
     const char* paramName( int p );     // "Drive", "Tone", ...
     const char* paramKey( int p );      // for saving: "driveOn", ...
@@ -58,6 +62,62 @@ namespace stagefx
         float lp( float x ) { z = x + a * ( z - x ); return z; }
     };
 
+    // Two-pole filter (RBJ cookbook), transposed direct form II
+    struct Biquad
+    {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        void lowpass( float hz, float q, float sr );
+        void highpass( float hz, float q, float sr );
+        void bandpass( float hz, float q, float sr );
+        void peak( float hz, float q, float db, float sr );
+        void highShelf( float hz, float db, float sr );
+        float run( float x ) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+        void clear() { z1 = z2 = 0; }
+    };
+
+    // The Lofi box: everything a tape deck, a worn record or an old sampler does to a sound.
+    class Lofi
+    {
+    public:
+        void prepare( float sampleRate );
+        void reset();
+        // on: 0..1 fade (the chain's switch), knobs ramp from "from" to "to" over the chunk
+        void process( float* l, float* r, int n, float onFrom, float onTo, const Settings& from, const Settings& to );
+
+    private:
+        float noise(); // white, -1..1
+        float uni();   // 0..1
+        float sr = 48000.f;
+        uint32_t seed = 0x1234567u;
+        int kindBuilt = -1;
+        // transport (wow and flutter): a short delay line read with a moving tap
+        Delay line[2];
+        double wowPh = 0, flutPh = 0, flut2Ph = 0;
+        float wowDrift = 0, wowDrift2 = 0, flutDrift = 0, flutDrift2 = 0;
+        // tape
+        Biquad preEmph[2], deEmph[2], headBump[2], gapLoss[2];
+        float satPrev[2]{};
+        OnePole satDc[2];
+        float dropGain = 1.f, dropTarget = 1.f; int dropLeft = 0;
+        OnePole dropLp[2];
+        // vinyl
+        OnePole sideLp, wearLp[2];
+        Biquad rumbleHp[2], wearLoss[2];
+        Biquad clickRes[2]; float clickEnv = 0, clickDecay = 0, clickPanL = 1, clickPanR = 1, clickAmp = 0;
+        Biquad popRes[2]; float popEnv = 0, popDecay = 0, popAmp = 0;
+        OnePole rumbleLp;
+        float rumbleState = 0;
+        // sampler
+        float compEnv = 0;
+        Biquad aaf[2], recon[2];
+        double holdPh = 0;
+        float held[2]{};
+        // shared
+        Biquad toneLp[2];
+        OnePole hissLp[2], hissHp[2], surfLp[2];
+        float follow = 0, silence = 0, noiseGate = 1.f;
+    };
+
     class Effects
     {
     public:
@@ -72,6 +132,7 @@ namespace stagefx
         void mod( float* l, float* r, int n, const Settings& from );
         void delay( float* l, float* r, int n, const Settings& from );
         void reverb( float* l, float* r, int n, const Settings& from );
+        Lofi lofi;
         void processChunk( float* l, float* r, int n, const Settings& target );
 
         float sr = 48000.f;

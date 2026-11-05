@@ -33,11 +33,18 @@ namespace stagefx
             { "Decay", "reverbDecay", 0.5f, 0, false },
             { "Tone", "reverbTone", 0.55f, 0, false },
             { "Mix", "reverbMix", 0.25f, 0, false },
+            { "Lofi", "lofiOn", 0.f, 0, true },
+            { "Type", "lofiType", 0.f, NumLofiKinds, false },
+            { "Age", "lofiAge", 0.4f, 0, false },
+            { "Wobble", "lofiWobble", 0.3f, 0, false },
+            { "Noise", "lofiNoise", 0.3f, 0, false },
+            { "Tone", "lofiTone", 0.75f, 0, false },
         };
 
         const char* modNames[] = { "Phaser", "Flanger", "Chorus", "Tremolo", "Auto-Pan" };
         const char* delayNames[] = { "Tape", "Digital", "Ping-Pong" };
         const char* reverbNames[] = { "Spring", "Room", "Hall", "Studio Plate" };
+        const char* lofiNames[] = { "Tape", "Vinyl", "Sampler" };
 
         // knob -> real units
         float driveGain( float v ) { return juce::Decibels::decibelsToGain( 36.f * v ); }
@@ -47,6 +54,7 @@ namespace stagefx
         float delaySeconds( float v ) { return 0.03f * std::pow( 50.f, v ); }
         float delayToneHz( float v ) { return 1500.f * std::pow( 10.f, v ); }
         float reverbToneHz( float v ) { return 1500.f * std::pow( 10.f, v ); }
+        float lofiToneHz( float v ) { return 1800.f * std::pow( 12.f, v ); } // 1.8 kHz .. 21.6 kHz (open)
 
         int choice( float v, int n ) { return juce::jlimit( 0, n - 1, (int)std::lround( v * (float)( n - 1 ) ) ); }
 
@@ -85,6 +93,7 @@ namespace stagefx
             case ModType: return modNames[juce::jlimit( 0, (int)NumModKinds - 1, index )];
             case DelayType: return delayNames[juce::jlimit( 0, (int)NumDelayKinds - 1, index )];
             case ReverbType: return reverbNames[juce::jlimit( 0, (int)NumReverbKinds - 1, index )];
+            case LofiType: return lofiNames[juce::jlimit( 0, (int)NumLofiKinds - 1, index )];
             default: return "";
         }
     }
@@ -107,6 +116,7 @@ namespace stagefx
             case DelayTime: return juce::String( juce::roundToInt( 1000.f * delaySeconds( v ) ) ) + " ms";
             case DelayTone: return hz( delayToneHz( v ) );
             case ReverbTone: return hz( reverbToneHz( v ) );
+            case LofiTone: return v > 0.97f ? juce::String( "Open" ) : hz( lofiToneHz( v ) );
             default: return pct();
         }
     }
@@ -155,6 +165,7 @@ namespace stagefx
             springLoop[c].setMax( (int)( sr * 0.06f ) );
         }
         reverbKindBuilt = -1;
+        lofi.prepare( sr );
         reset();
     }
 
@@ -176,6 +187,7 @@ namespace stagefx
             springLp[c].z = springHp[c].z = 0;
             springFb[c] = 0;
         }
+        lofi.reset();
         first = true;
     }
 
@@ -190,7 +202,7 @@ namespace stagefx
         if( chans == 0 ) return;
         // nothing on and nothing still fading out: leave the sound exactly as it is
         bool any = false;
-        for( auto p : { DriveOn, ModOn, DelayOn, ReverbOn } )
+        for( auto p : { DriveOn, ModOn, DelayOn, ReverbOn, LofiOn } )
             any |= s[(size_t)p] > 0.5f || ( !first && cur[(size_t)p] > 0.0005f );
         if( !any )
         {
@@ -200,7 +212,7 @@ namespace stagefx
         if( first )
         {
             cur = s;
-            for( auto p : { DriveOn, ModOn, DelayOn, ReverbOn } ) cur[(size_t)p] = 0.f; // fade in
+            for( auto p : { DriveOn, ModOn, DelayOn, ReverbOn, LofiOn } ) cur[(size_t)p] = 0.f; // fade in
             dlTime = delaySeconds( s[DelayTime] );
             first = false;
         }
@@ -244,6 +256,7 @@ namespace stagefx
         if( from[ModOn] > 0.f || cur[ModOn] > 0.f ) mod( l, r, n, from );
         if( from[DelayOn] > 0.f || cur[DelayOn] > 0.f ) delay( l, r, n, from );
         if( from[ReverbOn] > 0.f || cur[ReverbOn] > 0.f ) reverb( l, r, n, from );
+        if( from[LofiOn] > 0.f || cur[LofiOn] > 0.f ) lofi.process( l, r, n, from[LofiOn], cur[LofiOn], from, cur );
     }
 
     // Ramp from the old value to the new across the chunk.
@@ -514,6 +527,372 @@ namespace stagefx
                     out = b - out;
                 }
                 ch[c][i] += w * m * out;
+            }
+        }
+    }
+
+    // ---- two-pole filters ------------------------------------------------------------------------
+    namespace
+    {
+        struct Coef { float w, cs, sn; };
+        Coef coef( float hz, float sr )
+        {
+            const float w = twoPi * juce::jlimit( 10.f, sr * 0.45f, hz ) / sr;
+            return { w, std::cos( w ), std::sin( w ) };
+        }
+    }
+
+    void Biquad::lowpass( float hz, float q, float sr )
+    {
+        const auto k = coef( hz, sr );
+        const float al = k.sn / ( 2.f * q ), a0 = 1.f + al;
+        b0 = ( 1.f - k.cs ) * 0.5f / a0; b1 = ( 1.f - k.cs ) / a0; b2 = b0;
+        a1 = -2.f * k.cs / a0; a2 = ( 1.f - al ) / a0;
+    }
+
+    void Biquad::highpass( float hz, float q, float sr )
+    {
+        const auto k = coef( hz, sr );
+        const float al = k.sn / ( 2.f * q ), a0 = 1.f + al;
+        b0 = ( 1.f + k.cs ) * 0.5f / a0; b1 = -( 1.f + k.cs ) / a0; b2 = b0;
+        a1 = -2.f * k.cs / a0; a2 = ( 1.f - al ) / a0;
+    }
+
+    void Biquad::bandpass( float hz, float q, float sr )
+    {
+        const auto k = coef( hz, sr );
+        const float al = k.sn / ( 2.f * q ), a0 = 1.f + al;
+        b0 = al / a0; b1 = 0; b2 = -al / a0;
+        a1 = -2.f * k.cs / a0; a2 = ( 1.f - al ) / a0;
+    }
+
+    void Biquad::peak( float hz, float q, float db, float sr )
+    {
+        const auto k = coef( hz, sr );
+        const float A = std::pow( 10.f, db / 40.f ), al = k.sn / ( 2.f * q ), a0 = 1.f + al / A;
+        b0 = ( 1.f + al * A ) / a0; b1 = -2.f * k.cs / a0; b2 = ( 1.f - al * A ) / a0;
+        a1 = b1; a2 = ( 1.f - al / A ) / a0;
+    }
+
+    void Biquad::highShelf( float hz, float db, float sr )
+    {
+        const auto k = coef( hz, sr );
+        const float A = std::pow( 10.f, db / 40.f ), sq = std::sqrt( A ), al = k.sn * 0.70710678f;
+        const float a0 = ( A + 1.f ) - ( A - 1.f ) * k.cs + 2.f * sq * al;
+        b0 = A * ( ( A + 1.f ) + ( A - 1.f ) * k.cs + 2.f * sq * al ) / a0;
+        b1 = -2.f * A * ( ( A - 1.f ) + ( A + 1.f ) * k.cs ) / a0;
+        b2 = A * ( ( A + 1.f ) + ( A - 1.f ) * k.cs - 2.f * sq * al ) / a0;
+        a1 = 2.f * ( ( A - 1.f ) - ( A + 1.f ) * k.cs ) / a0;
+        a2 = ( ( A + 1.f ) - ( A - 1.f ) * k.cs - 2.f * sq * al ) / a0;
+    }
+
+    // ---- Lofi: tape deck, vinyl record, old sampler ---------------------------------------------
+    // Everything here copies what the real machines do to a sound, not a "bit crusher" effect:
+    //  Tape:    the record head boosts the highs (pre-emphasis), the tape squashes them first as it
+    //           saturates, playback takes the boost back off, so loud highs soften and round like on
+    //           a real deck. Plus the low "head bump", gap loss in the highs, wow and flutter that
+    //           drift instead of looping, hiss that breathes with the music, and dropouts on old tape.
+    //  Vinyl:   bass folded to mono (as records are cut), worn-groove distortion that only touches the
+    //           highs, the slow pitch sway of an off-centre record (33 1/3 rpm = 0.56 Hz), crackle,
+    //           the odd pop, surface noise and rumble. Every click is different (random size, pitch, side).
+    //  Sampler: a 12-bit-era sampler: input compressor that squashes and pumps a little, a soft input
+    //           filter that still lets some grit through, sample-and-hold at a low rate, coarse levels,
+    //           then the warm analog output filter those machines had. As if sampled off a record.
+    // Age = how worn / how hard (tape drive, groove wear, bits and rate), Wobble = wow and flutter,
+    // Noise = hiss / crackle, Tone = playback brightness.
+
+    namespace
+    {
+        // 4-point Hermite read: smooth enough that wow and flutter never add their own fizz
+        inline float hermite( const Delay& d, float samplesAgo )
+        {
+            const int i = (int)samplesAgo;
+            const float f = samplesAgo - (float)i;
+            const float xm1 = d.tapInt( i - 1 ), x0 = d.tapInt( i ), x1 = d.tapInt( i + 1 ), x2 = d.tapInt( i + 2 );
+            const float c1 = 0.5f * ( x1 - xm1 );
+            const float c2 = xm1 - 2.5f * x0 + 2.f * x1 - 0.5f * x2;
+            const float c3 = 0.5f * ( x2 - xm1 ) + 1.5f * ( x0 - x1 );
+            return ( ( c3 * f + c2 ) * f + c1 ) * f + x0;
+        }
+        inline float db( float d ) { return std::pow( 10.f, d / 20.f ); }
+    }
+
+    float Lofi::uni()
+    {
+        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+        return (float)( seed >> 8 ) * ( 1.f / 16777216.f );
+    }
+
+    float Lofi::noise() { return 2.f * uni() - 1.f; }
+
+    void Lofi::prepare( float sampleRate )
+    {
+        sr = sampleRate;
+        for( auto& d : line ) d.setMax( (int)( sr * 0.03f ) );
+        reset();
+    }
+
+    void Lofi::reset()
+    {
+        for( int c = 0; c < 2; ++c )
+        {
+            line[c].clear();
+            for( auto* b : { &preEmph[c], &deEmph[c], &headBump[c], &gapLoss[c], &rumbleHp[c], &wearLoss[c], &clickRes[c],
+                             &popRes[c], &aaf[c], &recon[c], &toneLp[c] } )
+                b->clear();
+            satPrev[c] = 0; satDc[c].z = 0; dropLp[c].z = 0; wearLp[c].z = 0;
+            hissLp[c].z = hissHp[c].z = surfLp[c].z = 0;
+            held[c] = 0;
+        }
+        sideLp.z = rumbleLp.z = 0;
+        rumbleState = 0;
+        clickEnv = popEnv = 0;
+        compEnv = 0;
+        holdPh = 0;
+        dropGain = dropTarget = 1.f; dropLeft = 0;
+        follow = silence = 0; noiseGate = 1.f;
+        kindBuilt = -1;
+    }
+
+    void Lofi::process( float* l, float* r, int n, float onFrom, float onTo, const Settings& from, const Settings& to )
+    {
+        const int kind = choice( to[LofiType], NumLofiKinds );
+        if( kind != kindBuilt )
+        {
+            const auto keepLine0 = line[0].buf, keepLine1 = line[1].buf; // the transport keeps running
+            reset();
+            line[0].buf = keepLine0; line[1].buf = keepLine1;
+            kindBuilt = kind;
+        }
+        const float age = to[LofiAge];
+
+        // filters for this chunk (they follow the knobs every 256 samples at most)
+        for( int c = 0; c < 2; ++c )
+        {
+            toneLp[c].lowpass( lofiToneHz( to[LofiTone] ), 0.707f, sr );
+            hissLp[c].set( 7500.f, sr );
+            hissHp[c].set( 350.f, sr );
+            surfLp[c].set( 2200.f, sr );
+            if( kind == TapeDeck )
+            {
+                preEmph[c].highShelf( 2800.f, 9.f, sr );
+                deEmph[c].highShelf( 2800.f, -9.f, sr );
+                headBump[c].peak( 62.f + 20.f * age, 0.9f, 1.2f + 2.8f * age, sr );
+                gapLoss[c].lowpass( 17000.f * std::pow( 0.38f, age ), 0.62f, sr );
+                dropLp[c].set( 1800.f, sr );
+                satDc[c].set( 8.f, sr );
+            }
+            else if( kind == Vinyl )
+            {
+                wearLp[c].set( 3000.f, sr );
+                wearLoss[c].lowpass( 18000.f * std::pow( 0.45f, age ), 0.6f, sr );
+                rumbleHp[c].highpass( 24.f, 0.6f, sr );
+            }
+            else
+            {
+                const float rate = juce::jmin( sr, 44100.f * std::pow( 0.18f, age ) );
+                aaf[c].lowpass( 0.5f * rate, 0.75f, sr );
+                recon[c].lowpass( 0.42f * rate, 0.95f, sr );
+            }
+        }
+        sideLp.set( 150.f, sr );
+        rumbleLp.set( 30.f, sr );
+
+        // sampler: rate and bits
+        const float holdRate = juce::jmin( sr, 44100.f * std::pow( 0.18f, age ) );
+        const float levels = std::pow( 2.f, 15.f - 8.5f * age ); // 16 bits .. about 7.5
+        const float thr = db( -9.f - 14.f * age );
+        const float makeup = std::pow( 1.f / thr, 0.22f );
+        const float atk = 1.f - std::exp( -1.f / ( sr * 0.002f ) ), rel = 1.f - std::exp( -1.f / ( sr * 0.12f ) );
+
+        // transport: wow (slow sway) and flutter (fast shimmer), as pitch deviation
+        const float wowHz = kind == TapeDeck ? 0.62f : kind == Vinyl ? 0.5556f : 0.3f;
+        const float wowMax = kind == TapeDeck ? 0.011f : kind == Vinyl ? 0.008f : 0.004f;
+        const float flutHz = 7.3f, flutMax = kind == TapeDeck ? 0.0016f : kind == Vinyl ? 0.0005f : 0.f;
+        const float driftGlide = 1.f / ( sr * 0.45f ), driftChance = 1.f / ( sr * 0.8f );
+
+        // noise levels
+        const float followRel = std::exp( -1.f / ( sr * 0.3f ) );
+        const float gateGlide = 1.f / ( sr * 0.6f );
+
+        Ramp on( onFrom, onTo, n );
+        Ramp wob( from[LofiWobble], to[LofiWobble], n );
+        Ramp nzr( from[LofiNoise], to[LofiNoise], n );
+        Ramp ager( from[LofiAge], to[LofiAge], n );
+        float* ch[2] = { l, r };
+
+        for( int i = 0; i < n; ++i )
+        {
+            const float w = on.next(), wb = wob.next(), nz = nzr.next(), ag = ager.next();
+            const float x[2] = { l[i], r[i] };
+            float y[2] = { x[0], x[1] };
+
+            // the noise rests (down to a third) after a few seconds of silence, like a gate on a stage rig
+            const float lvl = juce::jmax( std::abs( x[0] ), std::abs( x[1] ) );
+            follow = lvl > follow ? lvl : follow * followRel;
+            silence = follow > 0.001f ? 0.f : silence + 1.f / sr;
+            noiseGate += ( ( silence < 2.5f ? 1.f : 0.35f ) - noiseGate ) * gateGlide;
+
+            if( kind == TapeDeck )
+            {
+                const float g = db( 16.f * ag );
+                const float comp = 0.3f / std::tanh( 0.3f * g );
+                // dropouts: worn tape now and then loses touch with the head for a moment
+                if( dropLeft > 0 ) { if( --dropLeft == 0 ) dropTarget = 1.f; }
+                else if( ag > 0.55f && uni() < ( ag - 0.55f ) * 1.4f / sr )
+                {
+                    dropLeft = (int)( sr * ( 0.025f + 0.09f * uni() ) );
+                    dropTarget = 0.3f + 0.45f * uni();
+                }
+                dropGain += ( dropTarget - dropGain ) * ( 1.f / ( sr * 0.006f ) );
+                for( int c = 0; c < 2; ++c )
+                {
+                    const float u = preEmph[c].run( y[c] ) * g;
+                    // magnetic saturation: soft, a touch lopsided (bias), and a little slow to follow
+                    // (hysteresis): the core reacts to where it was a moment ago, not only to now
+                    const float m = u + 0.1f * ( u - satPrev[c] );
+                    satPrev[c] = u;
+                    float s = std::tanh( m + 0.06f ) - 0.05992810f; // tanh(0.06)
+                    s -= satDc[c].lp( s );
+                    s = deEmph[c].run( s * comp );
+                    s = headBump[c].run( s );
+                    s = gapLoss[c].run( s );
+                    y[c] = dropGain * s + ( 1.f - dropGain ) * 0.6f * dropLp[c].lp( s );
+                }
+            }
+            else if( kind == Vinyl )
+            {
+                // bass in the middle (records are cut that way)
+                const float mid = 0.5f * ( y[0] + y[1] );
+                float side = 0.5f * ( y[0] - y[1] );
+                side -= sideLp.lp( side );
+                y[0] = mid + side; y[1] = mid - side;
+                const float k = 1.f + 9.f * ag;
+                for( int c = 0; c < 2; ++c )
+                {
+                    // worn grooves: the stylus can't trace loud highs cleanly any more
+                    const float low = wearLp[c].lp( y[c] );
+                    const float hf = std::tanh( ( y[c] - low ) * k ) / k;
+                    float s = low + hf;
+                    s = std::tanh( s * 1.15f ) / 1.15f;
+                    s = wearLoss[c].run( s );
+                    y[c] = rumbleHp[c].run( s );
+                }
+            }
+            else
+            {
+                // input compressor (linked)
+                const float a = juce::jmax( std::abs( y[0] ), std::abs( y[1] ) );
+                compEnv += ( a - compEnv ) * ( a > compEnv ? atk : rel );
+                const float gr = compEnv > thr ? std::pow( thr / compEnv, 0.72f ) : 1.f;
+                for( int c = 0; c < 2; ++c ) y[c] = aaf[c].run( y[c] * gr * makeup );
+                holdPh += holdRate / sr;
+                if( holdPh >= 1.0 )
+                {
+                    holdPh -= 1.0;
+                    for( int c = 0; c < 2; ++c )
+                        held[c] = std::round( juce::jlimit( -1.2f, 1.2f, y[c] ) * levels ) / levels;
+                }
+                for( int c = 0; c < 2; ++c )
+                {
+                    const float s = recon[c].run( held[c] );
+                    y[c] = std::tanh( s * 1.1f ) / 1.1f;
+                }
+            }
+
+            // transport: wow and flutter drift like a real motor and belt, never a clean loop
+            if( uni() < driftChance ) wowDrift2 = noise();
+            if( uni() < driftChance * 6.f ) flutDrift2 = noise();
+            wowDrift += ( wowDrift2 - wowDrift ) * driftGlide;
+            flutDrift += ( flutDrift2 - flutDrift ) * driftGlide * 4.f;
+            wowPh += wowHz * ( 1.f + ( kind == Vinyl ? 0.02f : 0.3f ) * wowDrift ) / sr;
+            flutPh += flutHz * ( 1.f + 0.25f * flutDrift ) / sr;
+            flut2Ph += 11.7f * ( 1.f - 0.2f * flutDrift ) / sr;
+            if( wowPh >= 1.0 ) wowPh -= 1.0;
+            if( flutPh >= 1.0 ) flutPh -= 1.0;
+            if( flut2Ph >= 1.0 ) flut2Ph -= 1.0;
+            float wowShape;
+            if( kind == TapeDeck ) wowShape = std::sin( twoPi * (float)wowPh ) * ( 0.7f + 0.3f * wowDrift );
+            else if( kind == Vinyl ) wowShape = std::sin( twoPi * (float)wowPh );
+            else wowShape = 0.6f * std::sin( twoPi * (float)wowPh ) + 0.4f * wowDrift;
+            const float flutShape = 0.7f * std::sin( twoPi * (float)flutPh ) + 0.3f * std::sin( twoPi * (float)flut2Ph );
+            const float wDepth = wowMax * wb * std::sqrt( wb ) / ( twoPi * wowHz ) * sr;
+            const float fDepth = flutMax * wb / ( twoPi * flutHz ) * sr;
+            const float d = juce::jlimit( 2.f, (float)line[0].mask - 4.f, 2.f + wDepth * ( 1.f + wowShape ) + fDepth * ( 1.f + flutShape ) );
+            for( int c = 0; c < 2; ++c )
+            {
+                line[c].push( y[c] );
+                y[c] = hermite( line[c], d );
+            }
+
+            // noise
+            float nsum[2] = { 0, 0 };
+            if( nz > 0.f )
+            {
+                const float hissAmp = kind == TapeDeck ? db( -76.f + 42.f * nz ) * ( 1.f + 2.5f * juce::jmin( follow, 0.3f ) )
+                                    : kind == Vinyl ? db( -84.f + 34.f * nz ) : db( -84.f + 32.f * nz );
+                for( int c = 0; c < 2; ++c )
+                {
+                    float h = hissLp[c].lp( noise() );
+                    h -= hissHp[c].lp( h );
+                    nsum[c] += h * hissAmp * 2.f;
+                }
+                if( kind != TapeDeck )
+                {
+                    const float scale = kind == Vinyl ? 1.f : 0.6f;
+                    // crackle: little clicks, each one a different size, pitch and place
+                    const float rate = nz * ( 3.f + 45.f * nz + 25.f * ag ) * scale;
+                    if( uni() < rate / sr )
+                    {
+                        const float u = juce::jmax( 1.0e-4f, uni() );
+                        clickAmp = db( -42.f + 20.f * nz ) * juce::jmin( 5.f, 0.25f - 0.8f * std::log( u ) ) * ( uni() < 0.5f ? -1.f : 1.f );
+                        const float f = 1000.f * std::pow( 7.f, uni() );
+                        const float q = 0.8f + 1.5f * uni();
+                        for( auto& b : clickRes ) b.bandpass( f, q, sr );
+                        clickEnv = 1.f;
+                        clickDecay = std::exp( -1.f / ( sr * ( 0.00015f + 0.0007f * uni() ) ) );
+                        const float pan = uni();
+                        clickPanL = std::sqrt( 1.f - 0.7f * pan ); clickPanR = std::sqrt( 0.3f + 0.7f * pan );
+                    }
+                    // pops: the rare bigger thump of dust or a scratch
+                    if( uni() < nz * nz * 0.5f * scale / sr )
+                    {
+                        popAmp = db( -32.f + 12.f * nz ) * ( 0.5f + uni() ) * ( uni() < 0.5f ? -1.f : 1.f );
+                        const float f = 220.f + 700.f * uni();
+                        for( auto& b : popRes ) b.bandpass( f, 0.9f, sr );
+                        popEnv = 1.f;
+                        popDecay = std::exp( -1.f / ( sr * ( 0.0015f + 0.004f * uni() ) ) );
+                    }
+                    if( clickEnv > 1.0e-4f )
+                    {
+                        const float e = noise() * clickEnv * clickAmp;
+                        clickEnv *= clickDecay;
+                        nsum[0] += clickRes[0].run( e ) * clickPanL * 3.f;
+                        nsum[1] += clickRes[1].run( e ) * clickPanR * 3.f;
+                    }
+                    else { nsum[0] += clickRes[0].run( 0.f ) * 3.f * clickPanL; nsum[1] += clickRes[1].run( 0.f ) * 3.f * clickPanR; }
+                    {
+                        const float e = popEnv > 1.0e-4f ? ( 0.6f + 0.4f * noise() ) * popEnv * popAmp : 0.f;
+                        popEnv *= popDecay;
+                        const float p = popRes[0].run( e ) * 2.f;
+                        nsum[0] += p; nsum[1] += p;
+                    }
+                    // surface noise and rumble (records only)
+                    if( kind == Vinyl )
+                    {
+                        const float surf = db( -78.f + 30.f * nz );
+                        for( int c = 0; c < 2; ++c ) nsum[c] += surfLp[c].lp( noise() ) * surf * 2.f;
+                        rumbleState = rumbleState * 0.9995f + noise() * 0.03f;
+                        const float rb = rumbleLp.lp( rumbleState ) * db( -50.f + 14.f * nz );
+                        nsum[0] += rb; nsum[1] += rb;
+                    }
+                }
+            }
+
+            for( int c = 0; c < 2; ++c )
+            {
+                const float s = toneLp[c].run( y[c] + nsum[c] * noiseGate );
+                ch[c][i] = x[c] + w * ( s - x[c] );
             }
         }
     }

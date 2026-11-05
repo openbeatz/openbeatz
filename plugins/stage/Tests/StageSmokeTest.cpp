@@ -312,7 +312,7 @@ int main( int argc, char** argv )
             }
         };
         struct Case { int on, type, kinds; };
-        const Case cases[] = { { DriveOn, -1, 1 }, { ModOn, ModType, NumModKinds }, { DelayOn, DelayType, NumDelayKinds }, { ReverbOn, ReverbType, NumReverbKinds } };
+        const Case cases[] = { { DriveOn, -1, 1 }, { ModOn, ModType, NumModKinds }, { DelayOn, DelayType, NumDelayKinds }, { ReverbOn, ReverbType, NumReverbKinds }, { LofiOn, LofiType, NumLofiKinds } };
         for( const auto& cs : cases )
             for( int k = 0; k < cs.kinds; ++k )
                 for( float knob : { 0.f, 0.5f, 1.f } )
@@ -345,7 +345,7 @@ int main( int argc, char** argv )
                 for( int c = 0; c < 2; ++c )
                     for( int i = 0; i < Block; ++i ) dry.setSample( c, i, 0.3f * (float)std::sin( 0.05 * ( blk * Block + i ) + c ) );
                 b.makeCopyOf( dry );
-                s[ReverbOn] = s[DelayOn] = s[ModOn] = s[DriveOn] = ( blk >= 20 && blk < 100 ) ? 1.f : 0.f;
+                s[LofiOn] = s[ReverbOn] = s[DelayOn] = s[ModOn] = s[DriveOn] = ( blk >= 20 && blk < 100 ) ? 1.f : 0.f;
                 e.process( b, s );
                 for( int c = 0; c < 2; ++c )
                     for( int i = 0; i < Block; ++i )

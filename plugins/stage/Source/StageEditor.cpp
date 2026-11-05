@@ -96,6 +96,11 @@ namespace
             case ModOn: return "vibrato";
             case DelayOn: case DelayTime: return "time";
             case ReverbOn: return "space";
+            case LofiOn: return "tape";
+            case LofiAge: return "warmth";
+            case LofiWobble: return "wow";
+            case LofiNoise: return "hiss";
+            case LofiTone: return "tone";
             case DriveTone: case DelayTone: case ReverbTone: return "tone";
             case DriveLevel: return "level";
             case ModRate: return "rate";
@@ -111,9 +116,11 @@ namespace
         static const char* mod[] = { "phaser", "flanger", "chorus", "tremolo", "autopan" };
         static const char* dly[] = { "dly-tape", "dly-digital", "pingpong" };
         static const char* rev[] = { "spring", "room", "hall", "plate" };
+        static const char* lofi[] = { "dly-tape", "vinyl", "crush" };
         if( typeParam == stagefx::ModType && k < 5 ) return mod[k];
         if( typeParam == stagefx::DelayType && k < 3 ) return dly[k];
         if( typeParam == stagefx::ReverbType && k < 4 ) return rev[k];
+        if( typeParam == stagefx::LofiType && k < 3 ) return lofi[k];
         return "";
     }
 }
@@ -135,6 +142,7 @@ StageEditor::FxPage::Section::Section( FxPage& pg, const char* t, int on, int ty
         {
             auto* b = typeButtons.add( new juce::TextButton( stagefx::choiceName( typeParam, k ) ) );
             styleButton( *b, cream );
+            b->getProperties().set( "obzTextIndent", 18 ); // the text sits beside its icon
             b->onClick = [this, k] {
                 page.proc.setFxValue( page.inst, typeParam, stagefx::choiceValue( typeParam, k ) );
                 // picking a type also switches the effect on
@@ -214,7 +222,7 @@ void StageEditor::FxPage::Section::resized()
         for( int k = 0; k < typeButtons.size(); ++k )
         {
             typeButtons[k]->setBounds( tb.getX() + ( k % perRow ) * ( bw + g ), tb.getY() + ( k / perRow ) * ( bh + g ), bw, bh );
-            typeIcons[k]->setBounds( 6, ( bh - 20 ) / 2, 20, 20 );
+            typeIcons[k]->setBounds( 6, ( bh - 18 ) / 2, 18, 18 );
         }
         r.removeFromTop( 14 );
     }
@@ -255,6 +263,7 @@ StageEditor::FxPage::FxPage( StageProcessor& p ) : proc( p )
     sections.add( new Section( *this, "Mod", ModOn, ModType, { ModRate, ModDepth, ModMix } ) );
     sections.add( new Section( *this, "Delay", DelayOn, DelayType, { DelayTime, DelayFeedback, DelayTone, DelayMix } ) );
     sections.add( new Section( *this, "Reverb", ReverbOn, ReverbType, { ReverbDecay, ReverbTone, ReverbMix } ) );
+    sections.add( new Section( *this, "Lofi", LofiOn, LofiType, { LofiAge, LofiWobble, LofiNoise, LofiTone } ) );
     for( auto* sct : sections ) addAndMakeVisible( sct );
     styleButton( resetButton, cream );
     resetButton.setTooltip( "Switch every effect of this instrument off and put the knobs back" );
@@ -279,7 +288,7 @@ void StageEditor::FxPage::paint( juce::Graphics& g )
     g.drawText( t, head, juce::Justification::centredLeft );
     g.setColour( dim );
     g.setFont( obz::font( skin, obz::Face::Label, 13.f ) );
-    g.drawText( "Drive > Mod > Delay > Reverb   (each instrument keeps its own)", head.withTrimmedLeft( 210 ).withTrimmedRight( 110 ),
+    g.drawText( "Drive > Mod > Delay > Reverb > Lofi   (each instrument keeps its own)", head.withTrimmedLeft( 210 ).withTrimmedRight( 110 ),
                 juce::Justification::centredLeft, true );
 }
 
@@ -320,7 +329,7 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     browseButton.setTooltip( "Every sound of every instrument; tap one to play it" );
     browseButton.onClick = [this] { setBrowser( !browserOn ); };
     styleButton( fxButton, cream );
-    fxButton.setTooltip( "Effects of the playing instrument: drive, phaser / flanger / chorus, delay, reverb" );
+    fxButton.setTooltip( "Effects of the playing instrument: drive, phaser / flanger / chorus, delay, reverb, tape / vinyl / sampler" );
     fxButton.onClick = [this] { setFx( !fxOn ); };
     addChildComponent( fxPage );
     styleButton( prevButton, cream );

@@ -155,4 +155,11 @@ if(OBZ_BUILD_TESTS)
     target_compile_definitions(OpenBeatzStageTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzStageTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
     obz_use_skin(OpenBeatzStageTest)
+
+    # Renders a WAV through the effects (before/after demos): OpenBeatzFxRender in.wav out.wav lofiOn=1 ...
+    juce_add_console_app(OpenBeatzFxRender PRODUCT_NAME "OpenBeatzFxRender")
+    target_sources(OpenBeatzFxRender PRIVATE tools/fx_render.cpp Source/StageFX.cpp)
+    target_include_directories(OpenBeatzFxRender PRIVATE Source)
+    target_compile_definitions(OpenBeatzFxRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(OpenBeatzFxRender PRIVATE juce::juce_audio_formats juce::juce_recommended_config_flags)
 endif()
