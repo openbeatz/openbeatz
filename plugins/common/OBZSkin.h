@@ -135,10 +135,19 @@ namespace obz
 
     // ---- fonts ----------------------------------------------------------------------------------
 
+    // Fonts and the grain tile are kept until JUCE shuts down, then let go with it. (Held in plain
+    // statics they would be destroyed after JUCE has shut down, which crashes the app on quit.)
+    struct SkinCache : juce::DeletedAtShutdown
+    {
+        std::map<juce::String, juce::Typeface::Ptr> fonts;
+        juce::Image                                 grain;
+        ~SkinCache() override { clearSingletonInstance(); }
+        JUCE_DECLARE_SINGLETON_INLINE( SkinCache, false )
+    };
+
     inline juce::Typeface::Ptr typeface( const char* resource )
     {
-        static std::map<juce::String, juce::Typeface::Ptr> cache;
-        auto& t = cache[resource];
+        auto& t = SkinCache::getInstance()->fonts[resource];
         if( t == nullptr )
         {
             int size = 0;
@@ -160,7 +169,8 @@ namespace obz
     // Fine film grain over an area (a small tile of noise, made once).
     inline void grain( juce::Graphics& g, juce::Rectangle<int> r, float amount )
     {
-        static const juce::Image tile = [] {
+        auto& tile = SkinCache::getInstance()->grain;
+        if( tile.isNull() ) tile = [] {
             juce::Image img( juce::Image::ARGB, 128, 128, true );
             juce::Random rnd( 7 );
             for( int y = 0; y < 128; ++y )
