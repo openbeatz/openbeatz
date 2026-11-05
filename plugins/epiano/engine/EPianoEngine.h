@@ -120,6 +120,7 @@ namespace openbeat::epiano
         std::vector<Zone>     zones;    // sorted by key, then soft to hard
         std::vector<int>      roots;    // recorded keys, low to high
         std::vector<int16_t>  audio;
+        float                 typicalRange{ 20 }; // median soft-to-hard span of a key, in dB
 
         bool parse( const void* Data, size_t Bytes )
         {
@@ -166,8 +167,11 @@ namespace openbeat::epiano
             for( auto& z : zones ) z.db = z.rel;
             std::stable_sort( zones.begin(), zones.end(), []( const Zone& a, const Zone& c ) { return a.root != c.root ? a.root < c.root : a.db < c.db; } );
             roots.clear();
+            std::vector<float> spans;
             for( const auto& z : zones )
-                if( roots.empty() || roots.back() != z.root ) roots.push_back( z.root );
+                if( roots.empty() || roots.back() != z.root ) roots.push_back( z.root ), spans.push_back( -z.db );
+            std::sort( spans.begin(), spans.end() );
+            typicalRange = std::max( 1.f, spans[spans.size() / 2] );
             return true;
         }
     };
@@ -980,29 +984,52 @@ namespace openbeat::epiano
         }
 
         // Studio: pick the recording for this key and touch.
-        // - The nearest recorded key, shifted to this one's pitch (at most a couple of keys).
+        // - The nearest recorded key, shifted to this one's pitch.
         // - The recorded touch that matches how hard you played, so soft notes are the real soft
         //   sound and hard notes the real bark. Bark leans the choice toward harder or softer takes.
         // - Vel Sens sets how much loudness follows touch, as in the other models.
-        // - When two takes are close, one is picked at random, so repeated notes never sound copied.
         void setupStudio( Voice& v, const ParamSet& p, const SampleBank& b, int Note, float vel )
         {
+            // Which take on a recorded key: touch moves from its softest take (lightest touch) to
+            // its hardest (full hit), switching halfway between two takes. There is no random
+            // choice, so the same touch always gives the same sound. (Two recordings of a note are
+            // never in phase with each other, so blending them would hollow the sound out.)
+            const float bark = ( p[Bark] - 0.35f ) * 10.f;
+            auto pickOn = [&]( int root, int& best, float& softest )
+            {
+                int lo = -1, hi = -1;
+                for( int i = 0; i < (int)b.zones.size(); ++i )
+                    if( b.zones[i].root == root ) { if( lo < 0 ) lo = i; hi = i; }
+                softest = b.zones[(size_t)lo].db;
+                const float range  = std::max( 0.1f, -softest );
+                const float pickDb = std::clamp( -range * ( 1.f - vel ) + bark, -range, 0.f );
+                best = lo;
+                for( int i = lo; i <= hi; ++i )
+                    if( std::fabs( b.zones[i].db - pickDb ) < std::fabs( b.zones[best].db - pickDb ) ) best = i;
+            };
+            // Which key: the nearest recorded one. But if that key has no soft take (a pack can be
+            // missing one) and you played softly, a neighbour within a few keys that does have the
+            // soft sound is used instead, so a light touch never jumps to a hard, bright take.
             int root = b.roots.front();
             for( int r : b.roots )
                 if( std::abs( r - Note ) < std::abs( root - Note ) || ( std::abs( r - Note ) == std::abs( root - Note ) && r > root ) ) root = r;
-            int lo = -1, hi = -1;
-            for( int i = 0; i < (int)b.zones.size(); ++i )
-                if( b.zones[i].root == root ) { if( lo < 0 ) lo = i; hi = i; }
-
-            // Which take: touch moves from the softest take (lightest touch) to the hardest (full
-            // hit), switching halfway between two takes. There is no random choice, so the same
-            // touch always gives the same sound. (Two recordings of a note are never in phase with
-            // each other, so blending them would hollow the sound out instead of smoothing it.)
-            const float range  = std::max( 0.1f, -b.zones[lo].db );
-            const float pickDb = std::clamp( -range * ( 1.f - vel ) + ( p[Bark] - 0.35f ) * 10.f, -range, 0.f );
-            int best = lo;
-            for( int i = lo; i <= hi; ++i )
-                if( std::fabs( b.zones[i].db - pickDb ) < std::fabs( b.zones[best].db - pickDb ) ) best = i;
+            int best; float softest;
+            pickOn( root, best, softest );
+            const float wanted   = std::clamp( -b.typicalRange * ( 1.f - vel ) + bark, -b.typicalRange, 0.f );
+            float       shortBy  = softest - wanted; // dB this key can't go as soft as asked
+            if( -softest < 0.4f * b.typicalRange && shortBy > 4.f )
+            {
+                const int near = std::abs( root - Note );
+                for( int r : b.roots )
+                {
+                    const int dist = std::abs( r - Note );
+                    if( r == root || dist > 5 ) continue;
+                    int bi; float so;
+                    pickOn( r, bi, so );
+                    const float cost = std::max( 0.f, so - wanted ) + 2.f * (float)( dist - near );
+                    if( cost < shortBy ) shortBy = cost, root = r, best = bi;
+                }
+            }
             const auto& z = b.zones[(size_t)best];
             // How loud: the same curve as the modelled pianos (Vel Sens sets it, about 35 dB from a
             // whisper to a full hit at the default), applied exactly to whichever take plays, so
