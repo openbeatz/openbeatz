@@ -171,6 +171,12 @@ void StageEditor::timerCallback()
         seenChange = c;
         refresh();
     }
+    const auto last = proc.keyLab().lastReceived();
+    if( last != lastSeen )
+    {
+        lastSeen = last;
+        repaint( 0, 0, getWidth(), BarHeight );
+    }
     // KeyLab browsing opens the browser so you can see where the knob is
     if( proc.isBrowsing() && !browserOn ) setBrowser( true );
 }
@@ -196,12 +202,23 @@ void StageEditor::paint( juce::Graphics& g )
     juce::Colour dot = dim;
     if( link.isConnected() && !link.isInDawMode() ) { status = "KeyLab: press Prog until DAW"; dot = warn; }
     else if( link.isConnected() ) { status = "KeyLab linked"; dot = good; }
-    auto st = top.reduced( 14, 0 ).removeFromRight( 230 );
+    auto st = top.reduced( 14, 0 ).withLeft( buttons.back().getRight() + 18 );
     g.setColour( dot );
     g.fillEllipse( st.removeFromLeft( 12 ).withSizeKeepingCentre( 10, 10 ).toFloat() );
+    st.removeFromLeft( 8 );
     g.setColour( dim );
-    g.setFont( juce::FontOptions( 13.f ) );
-    g.drawText( status, st.withTrimmedLeft( 8 ), juce::Justification::centredLeft );
+    if( link.isConnected() ) // second line: what the keyboard last sent, to check the knob gets through
+    {
+        g.setFont( juce::FontOptions( 13.f ) );
+        g.drawText( status, st.removeFromTop( st.getHeight() / 2 ), juce::Justification::bottomLeft, true );
+        g.setFont( juce::FontOptions( 11.f ) );
+        g.drawText( "last: " + ( lastSeen.isEmpty() ? juce::String( "nothing yet" ) : lastSeen ), st, juce::Justification::topLeft, true );
+    }
+    else
+    {
+        g.setFont( juce::FontOptions( 13.f ) );
+        g.drawText( status, st, juce::Justification::centredLeft, true );
+    }
 
     // the playing sound
     auto sb = getLocalBounds().withTrimmedTop( BarHeight ).removeFromTop( SoundBarHeight );

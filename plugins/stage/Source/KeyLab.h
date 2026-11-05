@@ -45,6 +45,10 @@ namespace keylab
 
     // Finds the KeyLab's DAW port among the computer's / iPad's MIDI ports. Empty id = not found.
     juce::MidiDeviceInfo findDawPort( const juce::Array<juce::MidiDeviceInfo>& ports );
+    // Every KeyLab port (the DAW port first). Port names differ between Mac and iPad, so the link
+    // listens to all of them and sends to all of them.
+    juce::Array<juce::MidiDeviceInfo> findKeyLabPorts( const juce::Array<juce::MidiDeviceInfo>& ports );
+    juce::String describe( const juce::MidiMessage& ); // short text for the status line, e.g. "CC116=65"
 }
 
 // Keeps the KeyLab connected: finds it (and finds it again after unplugging), forwards its events.
@@ -57,9 +61,10 @@ public:
 
     void start(); // starts looking for the keyboard (checks every 2 seconds)
     void stop();
-    bool isConnected() const { return output != nullptr && input != nullptr; }
+    bool isConnected() const { return !outputs.empty() && !inputs.empty(); }
     bool isInDawMode() const { return dawMode; }
     juce::String portName() const { return connectedName; }
+    juce::String lastReceived() const; // what the keyboard last sent (for checking it works)
 
     void send( const juce::MidiMessage& m );
 
@@ -78,9 +83,10 @@ private:
     void tryConnect();
     void dropConnection();
 
-    std::unique_ptr<juce::MidiInput> input;
-    std::unique_ptr<juce::MidiOutput> output;
-    juce::String connectedName;
+    std::vector<std::unique_ptr<juce::MidiInput>> inputs;
+    std::vector<std::unique_ptr<juce::MidiOutput>> outputs;
+    juce::StringArray inputIds;
+    juce::String connectedName, lastText;
     bool dawMode = true, running = false, askedForDaw = false;
     int scanTick = 0;
 

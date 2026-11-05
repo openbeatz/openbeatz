@@ -131,6 +131,29 @@ juce::MidiDeviceInfo findDawPort( const juce::Array<juce::MidiDeviceInfo>& ports
     if( keylabs.size() >= 2 ) return keylabs[1];
     return {};
 }
+
+juce::Array<juce::MidiDeviceInfo> findKeyLabPorts( const juce::Array<juce::MidiDeviceInfo>& ports )
+{
+    juce::Array<juce::MidiDeviceInfo> out;
+    const auto daw = findDawPort( ports );
+    if( daw.identifier.isNotEmpty() ) out.add( daw );
+    for( const auto& p : ports )
+        if( ( p.name.containsIgnoreCase( "keylab" ) || p.name.containsIgnoreCase( "kl essential" ) || p.name.containsIgnoreCase( "arturia" ) )
+            && p.identifier != daw.identifier )
+            out.add( p );
+    return out;
+}
+
+juce::String describe( const juce::MidiMessage& m )
+{
+    if( m.isController() ) return "CC" + juce::String( m.getControllerNumber() ) + "=" + juce::String( m.getControllerValue() ) + " ch" + juce::String( m.getChannel() );
+    if( m.isNoteOn() ) return "note " + juce::String( m.getNoteNumber() ) + " ch" + juce::String( m.getChannel() );
+    if( m.isNoteOff() ) return "note off " + juce::String( m.getNoteNumber() );
+    if( m.isSysEx() ) return "sysex " + juce::String::toHexString( m.getSysExData(), juce::jmin( 12, m.getSysExDataSize() ) );
+    if( m.isPitchWheel() ) return "pitch bend";
+    if( m.isProgramChange() ) return "program " + juce::String( m.getProgramChangeNumber() );
+    return "other";
+}
 } // namespace keylab
 
 // ------------------------------------------------------------------------------------------------
@@ -155,15 +178,22 @@ void KeyLabLink::stop()
 
 void KeyLabLink::send( const juce::MidiMessage& m )
 {
-    if( output ) output->sendMessageNow( m );
+    for( auto& o : outputs ) o->sendMessageNow( m );
+}
+
+juce::String KeyLabLink::lastReceived() const
+{
+    const juce::ScopedLock sl( lock );
+    return lastText;
 }
 
 void KeyLabLink::dropConnection()
 {
-    if( output ) output->sendMessageNow( keylab::disconnect() );
-    if( input ) input->stop();
-    input.reset();
-    output.reset();
+    send( keylab::disconnect() );
+    for( auto& i : inputs ) i->stop();
+    inputs.clear();
+    outputs.clear();
+    inputIds.clear();
     const bool had = connectedName.isNotEmpty();
     connectedName = {};
     if( had && onStatusChanged ) onStatusChanged();
@@ -171,37 +201,51 @@ void KeyLabLink::dropConnection()
 
 void KeyLabLink::tryConnect()
 {
-    const auto inInfo = keylab::findDawPort( juce::MidiInput::getAvailableDevices() );
-    const auto outInfo = keylab::findDawPort( juce::MidiOutput::getAvailableDevices() );
+    const auto ins = keylab::findKeyLabPorts( juce::MidiInput::getAvailableDevices() );
+    const auto outs = keylab::findKeyLabPorts( juce::MidiOutput::getAvailableDevices() );
 
     if( isConnected() )
     {
-        if( inInfo.identifier.isNotEmpty() && outInfo.identifier.isNotEmpty() ) return; // still there
-        dropConnection(); // unplugged
+        juce::StringArray now;
+        for( const auto& p : ins ) now.add( p.identifier );
+        if( now == inputIds && !outs.isEmpty() ) return; // still there
+        dropConnection(); // unplugged or changed: connect again next time
         return;
     }
-    if( inInfo.identifier.isEmpty() || outInfo.identifier.isEmpty() ) return;
+    if( ins.isEmpty() || outs.isEmpty() ) return;
 
-    input = juce::MidiInput::openDevice( inInfo.identifier, this );
-    output = juce::MidiOutput::openDevice( outInfo.identifier );
-    if( !input || !output )
+    juce::StringArray names;
+    for( const auto& p : ins )
+        if( auto in = juce::MidiInput::openDevice( p.identifier, this ) )
+        {
+            in->start();
+            inputs.push_back( std::move( in ) );
+            inputIds.add( p.identifier );
+            names.add( p.name );
+        }
+    for( const auto& p : outs )
+        if( auto out = juce::MidiOutput::openDevice( p.identifier ) ) outputs.push_back( std::move( out ) );
+    if( !isConnected() )
     {
-        input.reset();
-        output.reset();
+        dropConnection();
         return;
     }
-    input->start();
-    connectedName = inInfo.name;
+    connectedName = names.joinIntoString( " + " );
     dawMode = true;
     askedForDaw = false;
-    output->sendMessageNow( keylab::connect() );
-    output->sendMessageNow( keylab::requestProgram() );
+    send( keylab::connect() );
+    send( keylab::requestProgram() );
     if( onConnected ) onConnected();
     if( onStatusChanged ) onStatusChanged();
 }
 
-void KeyLabLink::handleIncomingMidiMessage( juce::MidiInput*, const juce::MidiMessage& m )
+void KeyLabLink::handleIncomingMidiMessage( juce::MidiInput* source, const juce::MidiMessage& m )
 {
+    if( m.isActiveSense() || m.isMidiClock() ) return;
+    {
+        const juce::ScopedLock sl( lock );
+        lastText = keylab::describe( m ) + ( source != nullptr ? " (" + source->getName() + ")" : juce::String() );
+    }
     if( keylab::isKnobOrFader( m ) )
     {
         if( onKnob ) onKnob( m );
