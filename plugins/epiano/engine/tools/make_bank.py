@@ -60,10 +60,19 @@ def prepare(path, max_seconds):
     elif sr != OUT_SR:
         x = resample_linear(x, sr, OUT_SR)
     sr = OUT_SR
-    peak = np.abs(x).max()
-    # start: 1 ms before the signal first reaches 2% of its peak
-    first = int(np.argmax(np.abs(x) > 0.02 * peak))
-    x = x[max(0, first - sr // 1000):]
+    # Start: the hammer hit, not a stray click or noise before it. Find the first 1 ms frame that
+    # reaches 10% of the loudest frame, then step back to where it rose out of the background (at most 25 ms),
+    # and keep 1 ms before that.
+    fr = sr // 1000
+    nf = len(x) // fr
+    rms = np.sqrt(np.mean(x[:nf * fr].reshape(nf, fr) ** 2, 1))
+    hit = int(np.argmax(rms > 0.1 * rms.max()))
+    start = hit
+    while start > 0 and hit - start < 25 and rms[start - 1] > 0.004 * rms.max():
+        start -= 1
+    x = x[max(0, (start - 1) * fr):].copy()
+    fin = fr // 2
+    x[:fin] *= np.linspace(0, 1, fin)
     # tail: 50 ms RMS envelope; fade out over 0.8 s ending where it gets within 10 dB of the floor
     hop = sr // 200
     nfr = len(x) // hop
