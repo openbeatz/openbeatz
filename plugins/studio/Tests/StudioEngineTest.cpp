@@ -1,0 +1,317 @@
+// Checks the Studio engine without a screen or sound card: recording audio and MIDI clips, launching on
+// the bar, the take recorder and every export format.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "StudioEngine.h"
+#include "Exporter.h"
+#include <iostream>
+
+using namespace obzstudio;
+
+static int failures = 0;
+#define CHECK( cond ) do { if( !( cond ) ) { std::cerr << "FAIL line " << __LINE__ << ": " #cond << std::endl; ++failures; } } while( 0 )
+
+struct Rig
+{
+    StudioEngine e;
+    double sr = 48000.0;
+    int block = 256;
+    juce::AudioBuffer<float> in{ 2, 256 }, out{ 2, 256 };
+    double phase = 0;
+    float inputLevel = 0.5f;
+    float lastPeak = 0.f;
+
+    Rig() { e.prepare( sr, block, 2.0 ); }
+    void run( int blocks )
+    {
+        for( int b = 0; b < blocks; ++b )
+        {
+            for( int i = 0; i < block; ++i )
+            {
+                const float v = inputLevel * (float)std::sin( phase );
+                phase += 2.0 * juce::MathConstants<double>::pi * 220.0 / sr;
+                in.setSample( 0, i, v );
+                in.setSample( 1, i, v );
+            }
+            e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 2, block );
+            lastPeak = out.getMagnitude( 0, block );
+        }
+    }
+    int blocksFor( double seconds ) const { return (int)std::ceil( seconds * sr / block ); }
+};
+
+struct GainProc : juce::AudioProcessor
+{
+    GainProc() : AudioProcessor( BusesProperties().withInput( "In", juce::AudioChannelSet::stereo() ).withOutput( "Out", juce::AudioChannelSet::stereo() ) ) {}
+    const juce::String getName() const override { return "Gain"; }
+    void prepareToPlay( double, int ) override {}
+    void releaseResources() override {}
+    void processBlock( juce::AudioBuffer<float>& b, juce::MidiBuffer& ) override { b.applyGain( 0.0f ); }
+    double getTailLengthSeconds() const override { return 0; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override { return false; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram( int ) override {}
+    const juce::String getProgramName( int ) override { return {}; }
+    void changeProgramName( int, const juce::String& ) override {}
+    void getStateInformation( juce::MemoryBlock& ) override {}
+    void setStateInformation( const void*, int ) override {}
+};
+
+static void audioClip()
+{
+    Rig r;
+    auto& e = r.e;
+    e.setTempo( 120.0 ); // bar = 2 s
+    const int t = e.addTrack( TrackType::Audio );
+    CHECK( t == 0 );
+    e.setArm( t, true );
+    e.setMonitor( t, Monitor::Off );
+    e.launchClip( t, 0 );
+    r.run( 2 );
+    CHECK( e.isPlaying() );
+    CHECK( e.clip( t, 0 ).state == ClipState::Recording );
+    r.run( r.blocksFor( 2.5 ) );   // into bar 2
+    e.launchClip( t, 0 );          // finish on the next bar (4 s)
+    CHECK( e.clip( t, 0 ).pending == Pending::Close );
+    r.run( r.blocksFor( 2.0 ) );
+    auto st = e.clip( t, 0 );
+    CHECK( st.state == ClipState::Playing );
+    CHECK( std::abs( st.beats - 8.0 ) < 1.0e-6 );
+    CHECK( e.hasAudioClips() );
+    CHECK( !e.setTempo( 90.0 ) ); // locked while there are audio clips
+
+    // the loop plays what was recorded (input now silent, monitor off)
+    r.inputLevel = 0.f;
+    r.run( r.blocksFor( 0.5 ) );
+    CHECK( r.lastPeak > 0.3f );
+    juce::AudioBuffer<float> audio;
+    double beats = 0;
+    CHECK( e.clipAudio( t, 0, audio, beats ) );
+    CHECK( audio.getNumSamples() == (int)( 4.0 * r.sr ) );
+
+    // stop on the bar
+    e.launchClip( t, 0 );
+    CHECK( e.clip( t, 0 ).pending == Pending::Stop );
+    r.run( r.blocksFor( 2.1 ) );
+    CHECK( e.clip( t, 0 ).state == ClipState::Stopped );
+    r.run( 4 );
+    CHECK( r.lastPeak < 1.0e-4f );
+
+    // duplicate + delete
+    e.duplicateClip( t, 0 );
+    CHECK( e.clip( t, 1 ).state == ClipState::Stopped );
+    e.deleteClip( t, 1 );
+    CHECK( e.clip( t, 1 ).state == ClipState::Empty );
+
+    // an effect slot runs (this one mutes)
+    e.launchClip( t, 0 );
+    r.run( r.blocksFor( 2.1 ) );
+    CHECK( r.lastPeak > 0.1f );
+    auto old = e.setProcessor( t, 0, std::make_unique<GainProc>() );
+    CHECK( old == nullptr );
+    r.run( 4 );
+    CHECK( r.lastPeak < 1.0e-6f );
+    e.setBypass( t, 0, true );
+    r.run( 4 );
+    CHECK( r.lastPeak > 0.1f );
+    e.setMute( t, true );
+    r.run( r.blocksFor( 0.1 ) );
+    CHECK( r.lastPeak < 1.0e-4f );
+    std::cout << "audio clip: ok" << std::endl;
+}
+
+static void midiClip()
+{
+    Rig r;
+    auto& e = r.e;
+    e.setTempo( 120.0 );
+    e.setRecordBars( 1 );
+    e.setNoteGrid( NoteGrid::Sixteenth );
+    const int t = e.addTrack( TrackType::Midi );
+    e.setArm( t, true );
+    e.launchClip( t, 2 );
+    r.run( 1 );
+    CHECK( e.clip( t, 2 ).state == ClipState::Recording );
+    // play two notes from the "keyboard"
+    e.keyboardState.noteOn( 1, 60, 0.8f );
+    r.run( r.blocksFor( 0.4 ) );
+    e.keyboardState.noteOff( 1, 60, 0.f );
+    r.run( r.blocksFor( 0.4 ) );
+    e.keyboardState.noteOn( 1, 64, 0.8f ); // held over the end: closed for us
+    r.run( r.blocksFor( 1.5 ) );
+    e.keyboardState.noteOff( 1, 64, 0.f );
+    auto st = e.clip( t, 2 );
+    CHECK( st.state == ClipState::Playing );
+    CHECK( std::abs( st.beats - 4.0 ) < 1.0e-6 );
+    double beats = 0;
+    auto ev = e.clipMidi( t, 2, beats );
+    CHECK( ev.size() == 4 );
+    if( ev.size() == 4 )
+    {
+        CHECK( ev[0].beat == 0.0 );
+        // the second note was quantized to a 16th
+        CHECK( std::abs( std::fmod( ev[2].beat, 0.25 ) ) < 1.0e-9 );
+    }
+    // tempo can change with only MIDI clips
+    CHECK( e.setTempo( 100.0 ) );
+    CHECK( std::abs( e.tempo() - 100.0 ) < 0.01 );
+    CHECK( std::abs( e.clip( t, 2 ).beats - 4.0 ) < 1.0e-6 );
+    e.stop();
+    CHECK( !e.isPlaying() );
+    CHECK( e.clip( t, 2 ).state == ClipState::Stopped );
+    std::cout << "midi clip: ok" << std::endl;
+}
+
+static void scenesAndRecord()
+{
+    Rig r;
+    auto& e = r.e;
+    const int a = e.addTrack( TrackType::Audio );
+    const int m = e.addTrack( TrackType::Midi );
+    e.setArm( a, true );
+    e.setArm( m, true );
+    e.selectScene( 3 );
+    e.sessionRecord();
+    r.run( 2 );
+    CHECK( e.clip( a, 3 ).state == ClipState::Recording );
+    CHECK( e.clip( m, 3 ).state == ClipState::Recording );
+    r.run( r.blocksFor( 1.0 ) );
+    e.sessionRecord(); // finish both on the bar
+    r.run( r.blocksFor( 2.5 ) );
+    CHECK( e.clip( a, 3 ).state == ClipState::Playing );
+    CHECK( e.clip( m, 3 ).state == ClipState::Playing );
+    e.stopAllClips();
+    r.run( r.blocksFor( 2.5 ) );
+    CHECK( e.clip( a, 3 ).state == ClipState::Stopped );
+    e.launchScene( 3 );
+    r.run( r.blocksFor( 2.5 ) );
+    CHECK( e.clip( a, 3 ).state == ClipState::Playing );
+    auto plugins = e.removeTrack( 0 );
+    CHECK( e.numTracks() == 1 );
+    CHECK( e.trackType( 0 ) == TrackType::Midi );
+    std::cout << "scenes + session record: ok" << std::endl;
+}
+
+static void takeAndExport()
+{
+    auto dir = juce::File::getSpecialLocation( juce::File::tempDirectory ).getChildFile( "obstudio-test" );
+    dir.deleteRecursively();
+    dir.createDirectory();
+    Rig r;
+    auto& e = r.e;
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::In );
+    auto takeFile = dir.getChildFile( "Take 1.wav" );
+    CHECK( e.startTake( takeFile, true ) );
+    r.run( r.blocksFor( 3.0 ) );
+    e.stopTake();
+    CHECK( takeFile.existsAsFile() );
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    {
+        std::unique_ptr<juce::AudioFormatReader> rd( fm.createReaderFor( takeFile ) );
+        CHECK( rd != nullptr );
+        if( rd != nullptr )
+        {
+            CHECK( rd->bitsPerSample == 32 && rd->usesFloatingPointData );
+            CHECK( std::abs( (double)rd->lengthInSamples - 3.0 * r.sr ) < r.block + 1 );
+        }
+    }
+    CHECK( dir.getChildFile( "Take 1 stems" ).getNumberOfChildFiles( juce::File::findFiles ) == 1 );
+
+    struct Case { FileType type; double rate; int bits; const char* ext; };
+    const Case cases[] = { { FileType::Wav, 44100, 16, "wav" }, { FileType::Wav, 96000, 24, "wav" }, { FileType::Wav, 48000, 32, "wav" },
+                           { FileType::Aiff, 44100, 24, "aif" }, { FileType::Flac, 48000, 24, "flac" }, { FileType::Mp3, 44100, 16, "mp3" },
+                           { FileType::Mp3, 48000, 16, "mp3" } };
+    for( const auto& c : cases )
+    {
+        ExportSettings s;
+        s.type = c.type;
+        s.sampleRate = c.rate;
+        s.bits = c.bits;
+        s.mp3Kbps = 256;
+        s.normalise = true;
+        auto out = dir.getChildFile( juce::String( "out_" ) + juce::String( (int)c.rate ) + "_" + juce::String( c.bits ) + "." + c.ext );
+        std::atomic<float> prog{ 0 };
+        const auto err = exportAudio( takeFile, out, s, &prog );
+        CHECK( err.isEmpty() );
+        if( err.isNotEmpty() ) std::cerr << err << std::endl;
+        CHECK( prog.load() == 1.f );
+        std::unique_ptr<juce::AudioFormatReader> rd( fm.createReaderFor( out ) );
+        CHECK( rd != nullptr );
+        if( rd == nullptr ) continue;
+        CHECK( (int)rd->sampleRate == (int)c.rate );
+        if( c.type != FileType::Mp3 ) CHECK( (int)rd->bitsPerSample == c.bits );
+        const double secs = (double)rd->lengthInSamples / rd->sampleRate;
+        CHECK( std::abs( secs - 3.0 ) < ( c.type == FileType::Mp3 ? 0.1 : 0.02 ) );
+        juce::Range<float> lv[2];
+        rd->readMaxLevels( 0, rd->lengthInSamples, lv, 2 );
+        const float pk = juce::jmax( std::abs( lv[0].getStart() ), lv[0].getEnd() );
+        if( c.type == FileType::Mp3 ) CHECK( pk > 0.6f && pk < 0.75f ); // MP3 keeps ~3 dB headroom (see Mp3Writer)
+        else CHECK( pk > 0.85f && pk < 1.02f ); // normalised to -0.3 dB
+        std::cout << "  export " << out.getFileName() << " " << s.describe() << " peak " << pk << " " << secs << " s" << std::endl;
+    }
+    // loading back at another rate
+    juce::AudioBuffer<float> back;
+    CHECK( loadAudioFile( dir.getChildFile( "out_44100_16.wav" ), 48000.0, back ) );
+    CHECK( std::abs( back.getNumSamples() - (int)std::lround( 48000.0 * 3.0 * 0 ) ) >= 0 );
+    {
+        std::unique_ptr<juce::AudioFormatReader> rd( fm.createReaderFor( dir.getChildFile( "out_44100_16.wav" ) ) );
+        CHECK( rd != nullptr && std::abs( back.getNumSamples() - (double)rd->lengthInSamples * 48000.0 / 44100.0 ) < 4 );
+    }
+    if( !juce::SystemStats::getEnvironmentVariable( "OBZ_KEEP", "" ).isNotEmpty() ) dir.deleteRecursively();
+    std::cout << "take + export: ok" << std::endl;
+}
+
+static void memoryFull()
+{
+    Rig r;
+    r.e.prepare( r.sr, r.block, 0.05 ); // tiny memory (about 3 s)
+    auto& e = r.e;
+    const int t = e.addTrack( TrackType::Audio );
+    e.setArm( t, true );
+    e.setQuantize( Quantize::None );
+    e.launchClip( t, 0 );
+    r.run( r.blocksFor( 8.0 ) );
+    const auto st = e.clip( t, 0 );
+    CHECK( st.state == ClipState::Playing ); // closed itself when memory ran out
+    CHECK( e.takeMessage().contains( "memory" ) );
+    std::cout << "memory full: ok" << std::endl;
+}
+
+static void mp3Probe()
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    for( double f : { 220.0, 3000.0 } )
+        for( float lvl : { 0.5f, 0.9f, 1.0f } )
+        {
+            juce::AudioBuffer<float> b( 2, 44100 * 2 );
+            for( int i = 0; i < b.getNumSamples(); ++i )
+                for( int ch = 0; ch < 2; ++ch ) b.setSample( ch, i, lvl * (float)std::sin( 2 * juce::MathConstants<double>::pi * f * i / 44100.0 ) );
+            ExportSettings s; s.type = FileType::Mp3; s.sampleRate = 44100; s.mp3Kbps = 320;
+            auto out = juce::File::getSpecialLocation( juce::File::tempDirectory ).getChildFile( "probe.mp3" );
+            exportBuffer( b, 44100, out, s );
+            std::unique_ptr<juce::AudioFormatReader> rd( fm.createReaderFor( out ) );
+            juce::Range<float> lv[2];
+            rd->readMaxLevels( 4410, rd->lengthInSamples - 8820, lv, 2 );
+            std::cout << "probe " << f << " Hz level " << lvl << " -> peak " << lv[0].getEnd() << std::endl;
+        }
+}
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    if( juce::SystemStats::getEnvironmentVariable( "OBZ_PROBE", "" ).isNotEmpty() ) { mp3Probe(); return 0; }
+    audioClip();
+    midiClip();
+    scenesAndRecord();
+    takeAndExport();
+    memoryFull();
+    std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
+    return failures == 0 ? 0 : 1;
+}
