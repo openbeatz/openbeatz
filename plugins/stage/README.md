@@ -34,6 +34,14 @@ Each instrument keeps its own effects, saved with the session; everything starts
 type switches that effect on. When you change instrument, the old one's delay and reverb ring out.
 Double-tap a knob to put it back. All the effects are our own code (`Source/StageFX.cpp`).
 
+## Loop mode (looper)
+
+**Loop** (next to **FX**, or the KeyLab's **Loop** button) turns OB Stage into a looper: 8 tracks of
+audio or MIDI loops that start and stop on the bar, launched from the KeyLab pads, with the faders as
+track volumes and the transport buttons for play, stop, overdub, undo, tap tempo and click. See
+[`plugins/looper/README.md`](../looper/README.md). The app asks for the microphone once, so loops can
+also record an audio input.
+
 ## Favorites
 
 16 favorite slots, laid out like the KeyLab's pads (bank A: 1-4 on top, 5-8 below; bank B: 9-16).

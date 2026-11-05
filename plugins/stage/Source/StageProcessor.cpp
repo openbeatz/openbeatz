@@ -10,7 +10,7 @@
 #include "../../fm/Source/PluginProcessor.h"
 #include "../../organ/Source/PluginProcessor.h"
 
-#if JucePlugin_Build_Standalone && ! JUCE_IOS
+#if JucePlugin_Build_Standalone
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
 
@@ -28,8 +28,16 @@ const StageProcessor::Info& StageProcessor::info( int i )
     return table[juce::jlimit( 0, NumInstruments - 1, i )];
 }
 
+// The app has an audio input (mic / audio interface) for recording loops; the plugin in a host has none.
+juce::AudioProcessor::BusesProperties StageProcessor::stageBuses()
+{
+    auto b = BusesProperties().withOutput( "Output", juce::AudioChannelSet::stereo(), true );
+    if( juce::PluginHostType::getPluginLoadedAs() == wrapperType_Standalone ) b = b.withInput( "Input", juce::AudioChannelSet::stereo(), true );
+    return b;
+}
+
 StageProcessor::StageProcessor()
-    : AudioProcessor( BusesProperties().withOutput( "Output", juce::AudioChannelSet::stereo(), true ) )
+    : AudioProcessor( stageBuses() )
 {
     instruments[0] = std::make_unique<EPianoProcessor>();
     instruments[1] = std::make_unique<MonoProcessor>();
@@ -45,6 +53,8 @@ StageProcessor::StageProcessor()
         link.send( keylab::footer( { "<Inst", "Inst>", "<Snd", "Snd>" } ) );
         showOnKeyLab();
         padsShownFor = -2;
+        padLit.fill( 1 );
+        buttonLit.fill( 1 );
         showPads();
     };
     link.onStatusChanged = [this] { keyLabActive = link.isConnected(); ++changed; };
@@ -53,6 +63,9 @@ StageProcessor::StageProcessor()
 
     for( int i = 0; i < NumInstruments; ++i ) colours[(size_t)i].store( info( i ).colour );
     resetStageMidi();
+    padLit.fill( 1 );
+    buttonLit.fill( 1 );
+    for( int t = 4; t < obzloop::NumTracks; ++t ) loops.setTrackMidi( t, true ); // top pad row records sound, bottom row notes
     if( wrapperType == wrapperType_Standalone ) startKeyLab();
     watcher.startTimerHz( 15 ); // favorites / steps from MIDI, and following sound changes
 }
@@ -191,9 +204,13 @@ void StageProcessor::openAllMidiInputs()
 
 void StageProcessor::watch()
 {
-    if( ++midiScanTick >= 30 ) { midiScanTick = 0; openAllMidiInputs(); }
+    if( ++midiScanTick >= 30 ) { midiScanTick = 0; openAllMidiInputs(); watchAudioInput(); }
     runStageActions();
+    if( toggleLoopMode.exchange( 0 ) % 2 == 1 ) setLoopMode( !loopMode.load() );
+    const auto msg = loops.newMessage( loopMsgSeen );
+    if( msg.isNotEmpty() && link.isConnected() ) link.send( keylab::popup( "Loop", msg ) );
     showPads();
+    showLoopsOnKeyLab();
     // A sound picked on an instrument's own screen, or by the host: show it on the keyboard too.
     if( browsing ) return;
     const int inst = wanted.load(), sound = instrument( inst ).getCurrentProgram();
@@ -202,6 +219,106 @@ void StageProcessor::watch()
         ++changed;
         showOnKeyLab();
     }
+}
+
+// The app's audio input feeds the looper only (it's never passed straight to the speakers unless you
+// switch "Hear input" on), so it doesn't need JUCE's feedback guard. Its delay is measured for the looper.
+void StageProcessor::watchAudioInput()
+{
+   #if JucePlugin_Build_Standalone
+    if( wrapperType != wrapperType_Standalone || getTotalNumInputChannels() == 0 ) return;
+    if( auto* holder = juce::StandalonePluginHolder::getInstance() )
+    {
+        if( (bool)holder->getMuteInputValue().getValue() ) holder->getMuteInputValue().setValue( false );
+        if( auto* dev = holder->deviceManager.getCurrentAudioDevice() )
+            loops.setInputLatency( dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples() );
+    }
+   #endif
+}
+
+// ---- looper ------------------------------------------------------------------------------------
+
+void StageProcessor::setLoopMode( bool on )
+{
+    loopMode.store( on );
+    padsShownFor = -2; // favorites light up again when Loop mode ends
+    padLit.fill( 1 );
+    ++changed;
+    if( link.isConnected() ) link.send( keylab::popup( "Loop mode", on ? "Pads play loops" : "Pads = favorites" ) );
+}
+
+void StageProcessor::handleTransport( int cc )
+{
+    switch( cc )
+    {
+        case keylab::StopButton: loops.stopAll(); break;
+        case keylab::PlayButton: loops.togglePlay(); break;
+        case keylab::RecordButton: loops.toggleOverdub(); break;
+        case keylab::TapButton: loops.tapTempo(); break;
+        case keylab::LoopButton: ++toggleLoopMode; break;
+        case keylab::RewindButton: loops.stepTrack( -1 ); break;
+        case keylab::ForwardButton: loops.stepTrack( +1 ); break;
+        case keylab::MetronomeButton: loops.setClick( !loops.clickOn() ); break;
+        case keylab::PunchButton: // the picked track records audio <-> MIDI
+        {
+            const int t = loops.selectedTrack();
+            loops.setTrackMidi( t, !loops.trackIsMidi( t ) );
+            loops.selectTrack( t ); // (shows it on the KeyLab)
+            break;
+        }
+        case keylab::UndoButton: loops.undo(); break;
+        case keylab::RedoButton: loops.redo(); break;
+        default: break;
+    }
+    ++changed;
+}
+
+// Loop mode on the KeyLab: each pad shows its clip (red = recording, the instrument's colour = playing,
+// dim = stopped, blinking = waiting for the bar). The transport buttons light up in any mode.
+void StageProcessor::showLoopsOnKeyLab()
+{
+    if( !link.isConnected() ) return;
+    ++lightsTick;
+    const bool blink = ( lightsTick / 3 ) % 2 == 0;
+    const auto red = juce::Colour( 0xffff2a1a ), white = juce::Colours::white;
+    auto send = [this]( juce::uint32& shown, juce::Colour c, const juce::MidiMessage& m ) {
+        if( shown == c.getARGB() ) return;
+        shown = c.getARGB();
+        link.send( m );
+    };
+    if( loopMode.load() )
+    {
+        const int sel = loops.selectedTrack();
+        for( int pad = 0; pad < 16; ++pad )
+        {
+            const int c = clipForPad( pad );
+            const auto st = loops.clip( c );
+            const auto col = st.instrument >= 0 ? instrumentColour( st.instrument ) : white;
+            juce::Colour lit = white.withMultipliedBrightness( obzloop::trackOf( c ) == sel ? 0.16f : 0.05f );
+            switch( st.state )
+            {
+                case obzloop::ClipState::Recording: lit = red; break;
+                case obzloop::ClipState::Playing: lit = st.overdub ? ( blink ? red : col ) : col; break;
+                case obzloop::ClipState::Stopped: lit = col.withMultipliedBrightness( 0.22f ); break;
+                case obzloop::ClipState::Empty: break;
+            }
+            if( st.pending == obzloop::Pending::Record ) lit = blink ? red : red.withMultipliedBrightness( 0.15f );
+            if( st.pending == obzloop::Pending::Play || st.pending == obzloop::Pending::Stop ) lit = blink ? col : col.withMultipliedBrightness( 0.15f );
+            if( !loops.isRunning() && st.state == obzloop::ClipState::Playing ) lit = col.withMultipliedBrightness( 0.45f ); // paused
+            send( padLit[(size_t)pad], lit, keylab::padColour( pad, lit ) );
+        }
+    }
+    const auto green = juce::Colour( 0xff3cff4a ), amber = juce::Colour( 0xffffb020 );
+    const bool countIn = loops.isCountingIn();
+    const std::pair<int, juce::Colour> buttons[] = {
+        { keylab::PlayButton, loops.isRunning() ? ( countIn && blink ? green.withMultipliedBrightness( 0.2f ) : green ) : white.withMultipliedBrightness( 0.1f ) },
+        { keylab::StopButton, white.withMultipliedBrightness( 0.25f ) },
+        { keylab::RecordButton, loops.isRecordingAnything() ? red : red.withMultipliedBrightness( 0.12f ) },
+        { keylab::LoopButton, loopMode.load() ? white : white.withMultipliedBrightness( 0.1f ) },
+        { keylab::MetronomeButton, loops.clickOn() ? amber : white.withMultipliedBrightness( 0.1f ) },
+        { keylab::TapButton, loops.isRunning() && loops.beat() == 1 ? amber : white.withMultipliedBrightness( 0.1f ) },
+    };
+    for( size_t i = 0; i < std::size( buttons ); ++i ) send( buttonLit[i], buttons[i].second, keylab::buttonLight( buttons[i].first, buttons[i].second ) );
 }
 
 // ---- favorites ---------------------------------------------------------------------------------
@@ -261,7 +378,7 @@ int StageProcessor::currentFavorite()
 // KeyLab pads show the favorites: soft white = empty, dim = filled, bright = playing (instrument's colour).
 void StageProcessor::showPads()
 {
-    if( !link.isConnected() ) return;
+    if( !link.isConnected() || loopMode.load() ) return;
     const int cur = currentFavorite();
     int sig = cur + 1;
     for( int i = 0; i < NumFavorites; ++i ) sig = sig * 31 + favs[(size_t)i].inst;
@@ -370,8 +487,9 @@ void StageProcessor::runStageActions()
 
 bool StageProcessor::isBusesLayoutSupported( const BusesLayout& layouts ) const
 {
-    const auto out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+    const auto out = layouts.getMainOutputChannelSet(), in = layouts.getMainInputChannelSet();
+    const bool inOk = in.isDisabled() || in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono();
+    return inOk && ( out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono() );
 }
 
 void StageProcessor::prepareChild( juce::AudioProcessor& p )
@@ -392,6 +510,12 @@ void StageProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
     stageMidi.ensureSize( 4096 );
     fadingOut = -1;
     active.store( wanted.load() );
+    loops.prepare( sampleRate, samplesPerBlock );
+    for( auto& m : loopMidi ) m.ensureSize( 4096 );
+    keysBuffer.setSize( 2, juce::jmax( 1, samplesPerBlock ) );
+    backBuffer.setSize( juce::jmax( 2, getTotalNumOutputChannels() ), juce::jmax( 1, samplesPerBlock ) );
+    inputBuffer.setSize( 2, juce::jmax( 1, samplesPerBlock ) );
+    inputBuffer.clear();
     prepared = true;
 }
 
@@ -406,17 +530,30 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
 
+    // The audio input (app only) is kept aside for the looper; the instruments start from silence.
+    const int numIn = getTotalNumInputChannels();
+    if( numIn > 0 )
+    {
+        if( inputBuffer.getNumSamples() < n ) inputBuffer.setSize( 2, n, false, false, true );
+        for( int c = 0; c < 2; ++c ) inputBuffer.copyFrom( c, 0, buffer, juce::jmin( c, numIn - 1 ), 0, n );
+        buffer.clear();
+    }
+
     // KeyLab: its browse knob and buttons are for the stage, not the instruments; its other knobs
     // and faders go to the instrument (MIDI Learn).
     if( keyLabActive.load() )
     {
         bool nav = false;
-        for( const auto meta : midi ) nav |= keylab::isNavigationCC( meta.getMessage() );
+        for( const auto meta : midi ) nav |= keylab::isNavigationCC( meta.getMessage() ) || keylab::isTransportCC( meta.getMessage() );
         if( nav )
         {
             offMidi.clear();
             for( const auto meta : midi )
-                if( !keylab::isNavigationCC( meta.getMessage() ) ) offMidi.addEvent( meta.getMessage(), meta.samplePosition );
+            {
+                const auto m = meta.getMessage();
+                if( keylab::isTransportCC( m ) ) { if( m.getControllerValue() > 0 ) handleTransport( m.getControllerNumber() ); }
+                else if( !keylab::isNavigationCC( m ) ) offMidi.addEvent( m, meta.samplePosition );
+            }
             midi.swapWith( offMidi );
         }
         const juce::SpinLock::ScopedTryLockType sl( knobLock );
@@ -424,6 +561,42 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
         {
             midi.addEvents( knobMidi, 0, -1, 0 );
             knobMidi.clear();
+        }
+    }
+
+    // Loop mode: the KeyLab pads launch clips, faders 1-8 set the track volumes (9 = all loops).
+    if( loopMode.load() )
+    {
+        bool any = false;
+        for( const auto meta : midi )
+        {
+            const auto m = meta.getMessage();
+            any |= ( m.isNoteOnOrOff() && m.getChannel() == keylab::PadChannel && keylab::padForNote( m.getNoteNumber() ) >= 0 )
+                   || ( keyLabActive.load() && keylab::faderIndex( m ) >= 0 );
+        }
+        if( any )
+        {
+            offMidi.clear();
+            for( const auto meta : midi )
+            {
+                const auto m = meta.getMessage();
+                const int pad = m.isNoteOnOrOff() && m.getChannel() == keylab::PadChannel ? keylab::padForNote( m.getNoteNumber() ) : -1;
+                const int fader = keyLabActive.load() ? keylab::faderIndex( m ) : -1;
+                if( pad >= 0 )
+                {
+                    if( m.isNoteOn() ) loops.pressPad( clipForPad( pad ) );
+                    else loops.releasePad( clipForPad( pad ) );
+                }
+                else if( fader >= 0 )
+                {
+                    const float v = (float)m.getControllerValue() / 127.f;
+                    if( fader < obzloop::NumTracks ) loops.setTrackVolume( fader, v );
+                    else loops.setMasterVolume( v );
+                    ++changed;
+                }
+                else offMidi.addEvent( m, meta.samplePosition );
+            }
+            midi.swapWith( offMidi );
         }
     }
 
@@ -472,22 +645,64 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
 
     // Swap instruments: the old one gets "all notes off" and fades out over 40 ms, so nothing hangs or clicks.
     const int want = wanted.load(), now = active.load();
-    bool sendOff = false;
     if( want != now )
     {
         fadingOut = now; // (a quick double switch just restarts the fade on the newest one)
         fadeTotal = fadeLeft = juce::jmax( 1, (int)( rate * 0.04 ) );
         quietBlocks = 0;
-        sendOff = true;
+        sendOffPending = true;
         active.store( want );
     }
+
+    // The looper hears what goes to the playing instrument (for MIDI loops), and adds its MIDI loops' notes.
+    loops.beginBlock( n, midi, want, loopMidi );
+    if( !loopMidi[(size_t)want].isEmpty() ) midi.addEvents( loopMidi[(size_t)want], 0, n, 0 );
 
     auto& cur = instrument( want );
     cur.setPlayHead( getPlayHead() );
     cur.processBlock( buffer, midi );
     fx[(size_t)want].process( buffer, fxSettings( want ) );
 
-    if( fadingOut < 0 ) return;
+    loopsInAudio( buffer, midi, want );
+}
+
+// Everything after the playing instrument: the one you just left (fading out), instruments MIDI loops
+// play on, and the looper's audio loops and click.
+void StageProcessor::loopsInAudio( juce::AudioBuffer<float>& buffer, juce::MidiBuffer&, int want )
+{
+    const int n = buffer.getNumSamples();
+    if( keysBuffer.getNumSamples() < n ) keysBuffer.setSize( 2, n, false, false, true );
+    for( int c = 0; c < 2; ++c ) keysBuffer.copyFrom( c, 0, buffer, juce::jmin( c, buffer.getNumChannels() - 1 ), 0, n );
+    const juce::AudioBuffer<float> keys( keysBuffer.getArrayOfWritePointers(), 2, n );
+
+    // instruments that MIDI loops are playing on (not the one you're playing: that one already has them)
+    for( int i = 0; i < NumInstruments; ++i )
+    {
+        if( i == want || i == fadingOut || !( loops.instrumentInUse( i ) || !loopMidi[(size_t)i].isEmpty() ) ) continue;
+        if( backBuffer.getNumSamples() < n || backBuffer.getNumChannels() < buffer.getNumChannels() )
+            backBuffer.setSize( buffer.getNumChannels(), n, false, false, true );
+        juce::AudioBuffer<float> tmp( backBuffer.getArrayOfWritePointers(), buffer.getNumChannels(), n );
+        tmp.clear();
+        auto& p = instrument( i );
+        p.setPlayHead( getPlayHead() );
+        p.processBlock( tmp, loopMidi[(size_t)i] );
+        fx[(size_t)i].process( tmp, fxSettings( i ) );
+        for( int c = 0; c < buffer.getNumChannels(); ++c ) buffer.addFrom( c, 0, tmp, c, 0, n );
+    }
+
+    if( fadingOut >= 0 ) fadeOutOld( buffer, n );
+
+    if( getTotalNumInputChannels() > 0 && inputBuffer.getNumSamples() >= n )
+    {
+        const juce::AudioBuffer<float> in( inputBuffer.getArrayOfWritePointers(), 2, n );
+        loops.endBlock( keys, &in, buffer );
+    }
+    else
+        loops.endBlock( keys, nullptr, buffer );
+}
+
+void StageProcessor::fadeOutOld( juce::AudioBuffer<float>& buffer, int n )
+{
 
     // The instrument you left keeps running unheard until it has gone quiet, so its reverb or release
     // tails don't pop back in when you pick it again.
@@ -498,15 +713,26 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
     juce::AudioBuffer<float> tmp( fadeBuffer.getArrayOfWritePointers(), buffer.getNumChannels(), n );
     tmp.clear();
     offMidi.clear();
-    if( sendOff )
+    if( sendOffPending )
     {
+        sendOffPending = false;
         for( int ch = 1; ch <= 16; ++ch )
         {
             offMidi.addEvent( juce::MidiMessage::controllerEvent( ch, 64, 0 ), 0 ); // let go of the sustain pedal
             offMidi.addEvent( juce::MidiMessage::allNotesOff( ch ), 0 );
         }
     }
+    // a MIDI loop playing on it keeps it going: no fade, it simply carries on in the background
+    const bool loopUsesIt = loops.instrumentInUse( fadingOut );
+    if( !loopMidi[(size_t)fadingOut].isEmpty() ) offMidi.addEvents( loopMidi[(size_t)fadingOut], 0, n, 0 );
     old.processBlock( tmp, offMidi );
+    if( loopUsesIt )
+    {
+        fx[(size_t)fadingOut].process( tmp, fxSettings( fadingOut ) );
+        for( int c = 0; c < buffer.getNumChannels(); ++c ) buffer.addFrom( c, 0, tmp, c, 0, n );
+        fadingOut = -1;
+        return;
+    }
 
     float level = 0.f;
     for( int c = 0; c < tmp.getNumChannels(); ++c ) level = juce::jmax( level, tmp.getMagnitude( c, 0, n ) );
@@ -558,6 +784,22 @@ void StageProcessor::getStateInformation( juce::MemoryBlock& destData )
         for( int p = 0; p < stagefx::NumParams; ++p )
             fxs.add( juce::String( stagefx::paramKey( p ) ) + "=" + juce::String( fxValue( i, p ), 4 ) );
         state.setProperty( juce::String( "fx_" ) + juce::String( info( i ).name ).removeCharacters( "-" ), fxs.joinIntoString( "," ), nullptr );
+    }
+    // looper settings (the loops themselves aren't saved yet)
+    {
+        juce::StringArray tr;
+        for( int t = 0; t < obzloop::NumTracks; ++t )
+            tr.add( juce::String( loops.trackIsMidi( t ) ? "M" : "A" ) + juce::String( (int)loops.trackSourceOf( t ) ) + ":"
+                    + juce::String( loops.trackVolumeOf( t ), 3 ) + ":" + ( loops.trackMuted( t ) ? "1" : "0" ) );
+        state.setProperty( "loopTracks", tr.joinIntoString( "," ), nullptr );
+        state.setProperty( "loopTempo", loops.tempo(), nullptr );
+        state.setProperty( "loopMaster", loops.masterVolume(), nullptr );
+        state.setProperty( "loopQuantize", (int)loops.quantizeMode(), nullptr );
+        state.setProperty( "loopBars", loops.recordLength(), nullptr );
+        state.setProperty( "loopClick", loops.clickOn(), nullptr );
+        state.setProperty( "loopCountIn", loops.countInOn(), nullptr );
+        state.setProperty( "loopMonitor", loops.monitorOn(), nullptr );
+        state.setProperty( "loopMode", loopMode.load(), nullptr );
     }
     if( auto xml = state.createXml() ) copyXmlToBinary( *xml, destData );
 }
@@ -611,7 +853,28 @@ void StageProcessor::setStateInformation( const void* data, int sizeInBytes )
     }
     if( state.hasProperty( "showKeys" ) ) showKeys.store( (bool)state.getProperty( "showKeys" ) );
     if( state.hasProperty( "showFavs" ) ) showFavorites.store( (bool)state.getProperty( "showFavs" ) );
+    if( state.hasProperty( "loopTracks" ) )
+    {
+        const auto tr = juce::StringArray::fromTokens( state.getProperty( "loopTracks" ).toString(), ",", "" );
+        for( int t = 0; t < obzloop::NumTracks && t < tr.size(); ++t )
+        {
+            const auto parts = juce::StringArray::fromTokens( tr[t], ":", "" );
+            loops.setTrackMidi( t, tr[t].startsWith( "M" ) );
+            loops.setTrackSource( t, (obzloop::Source)juce::jlimit( 0, 2, tr[t].substring( 1, 2 ).getIntValue() ) );
+            if( parts.size() > 1 ) loops.setTrackVolume( t, parts[1].getFloatValue() );
+            if( parts.size() > 2 ) loops.setTrackMute( t, parts[2] == "1" );
+        }
+        loops.setTempo( (double)state.getProperty( "loopTempo", 90.0 ) );
+        loops.setMasterVolume( (float)state.getProperty( "loopMaster", 0.8f ) );
+        loops.setQuantize( (obzloop::Quantize)juce::jlimit( 0, 2, (int)state.getProperty( "loopQuantize", 0 ) ) );
+        loops.setRecordBars( (int)state.getProperty( "loopBars", 0 ) );
+        loops.setClick( (bool)state.getProperty( "loopClick", false ) );
+        loops.setCountIn( (bool)state.getProperty( "loopCountIn", false ) );
+        loops.setMonitorInput( (bool)state.getProperty( "loopMonitor", false ) );
+        loopMode.store( (bool)state.getProperty( "loopMode", false ) );
+    }
     padsShownFor = -2;
+    padLit.fill( 1 );
     ++changed;
 }
 

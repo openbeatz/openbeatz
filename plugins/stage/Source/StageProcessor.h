@@ -10,6 +10,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "KeyLab.h"
 #include "StageFX.h"
+#include "LoopEngine.h"
 
 class StageProcessor : public juce::AudioProcessor
 {
@@ -64,6 +65,16 @@ public:
     void setFxValue( int inst, int param, float v ); // any thread; the audio picks it up next block
     void resetFx( int inst );                       // back to the defaults (all off)
 
+    // ---- Looper (plugins/looper): 8 tracks x 2 clips of audio or MIDI, driven from the KeyLab ----
+    // Loop mode: the KeyLab pads launch clips (bank A = clip A of tracks 1-8, bank B = clip B) and
+    // faders 1-8 set the track volumes (fader 9 = all loops). The transport buttons work in any mode.
+    obzloop::LoopEngine& looper() { return loops; }
+    bool isLoopMode() const { return loopMode.load(); }
+    void setLoopMode( bool on );
+    static int clipForPad( int pad ) { return pad < 8 ? obzloop::clipIndex( pad, 0 ) : obzloop::clipIndex( pad - 8, 1 ); }
+    static int padForClip( int clip ) { return obzloop::slotOf( clip ) * 8 + obzloop::trackOf( clip ); }
+    bool hasAudioInput() const { return getTotalNumInputChannels() > 0; }
+
     // ---- Stage MIDI Learn: any note, CC or program change can pick a favorite or step ----
     // Targets 0-15 = favorite 1-16, then the steps below. Mapped messages don't reach the instruments.
     enum StageTarget { NextFav = NumFavorites, PrevFav, NextSound, PrevSound, NextInst, PrevInst, NumTargets };
@@ -109,6 +120,12 @@ private:
     void runTarget( int target );
     void showPads();
     void openAllMidiInputs();
+    void handleTransport( int cc );   // audio thread: a KeyLab transport button was pressed
+    void showLoopsOnKeyLab();         // pads and transport lights in Loop mode
+    void loopsInAudio( juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int want );
+    void fadeOutOld( juce::AudioBuffer<float>& buffer, int n );
+    bool sendOffPending = false;
+    static BusesProperties stageBuses();
     int midiScanTick = 29; // first check right away
     static int keyFor( const juce::MidiMessage& ); // note / CC / program change -> a number, 0 = not mappable
 
@@ -129,6 +146,16 @@ private:
     stagefx::Settings fxSettings( int inst ) const;
     std::array<std::array<std::atomic<float>, stagefx::NumParams>, NumInstruments> fxParams;
     std::array<stagefx::Effects, NumInstruments> fx;
+
+    obzloop::LoopEngine loops;
+    std::atomic<bool> loopMode{ false };
+    std::array<juce::MidiBuffer, obzloop::MaxInstruments> loopMidi;
+    juce::AudioBuffer<float> keysBuffer, inputBuffer, backBuffer;
+    std::atomic<int> toggleLoopMode{ 0 }; // Loop button pressed (audio thread -> message thread)
+    std::array<juce::uint32, 16> padLit{};   // what each KeyLab light shows now (1 = unknown)
+    std::array<juce::uint32, 8> buttonLit{};
+    int lightsTick = 0, loopMsgSeen = 0;
+    void watchAudioInput();
 
     std::array<Favorite, NumFavorites> favs;
     std::array<std::atomic<juce::uint32>, NumInstruments> colours;

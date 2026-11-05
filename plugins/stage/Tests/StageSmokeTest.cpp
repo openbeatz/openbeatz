@@ -67,11 +67,32 @@ int main( int argc, char** argv )
     {
         proc.selectInstrument( argc > 3 ? atoi( argv[3] ) : 0 );
         const bool fxShot = argc > 6 && juce::String( argv[6] ) == "fx";
-        if( argc > 6 && !fxShot ) proc.handleKeyLab( { keylab::Turn, 3 } ); // show the browser with the knob cursor
+        const bool loopShot = argc > 6 && juce::String( argv[6] ) == "loop";
+        if( loopShot )
+        {
+            // a few loops in different states: recording, playing (audio + MIDI), stopped, waiting
+            prepare( proc );
+            proc.setLoopMode( true );
+            auto& lp = proc.looper();
+            auto blocks = [&]( int n ) { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; for( int i = 0; i < n; ++i ) proc.processBlock( b, m ); };
+            lp.setTempo( 92 ); blocks( 1 );
+            lp.pressPad( 0 ); blocks( 1 ); lp.releasePad( 0 ); blocks( 300 ); lp.pressPad( 0 ); blocks( 1 ); lp.releasePad( 0 ); blocks( 400 );
+            proc.selectInstrument( 1 ); blocks( 2 );
+            lp.pressPad( 4 ); blocks( 1 ); lp.releasePad( 4 ); blocks( 380 ); lp.pressPad( 4 ); blocks( 1 ); lp.releasePad( 4 ); blocks( 500 );
+            lp.pressPad( 9 ); blocks( 1 ); lp.releasePad( 9 ); blocks( 400 ); lp.pressPad( 9 ); blocks( 1 ); lp.releasePad( 9 ); blocks( 500 );
+            lp.pressPad( 9 ); blocks( 1 ); lp.releasePad( 9 ); blocks( 500 );
+            lp.pressPad( 2 ); blocks( 1 ); lp.releasePad( 2 ); blocks( 200 );
+            lp.pressPad( 6 ); blocks( 1 ); lp.releasePad( 6 ); blocks( 2 );
+            lp.selectTrack( 2 ); blocks( 1 );
+        }
+        if( argc > 6 && !fxShot && !loopShot ) proc.handleKeyLab( { keylab::Turn, 3 } ); // show the browser with the knob cursor
         if( fxShot ) { proc.setFxValue( proc.getActiveInstrument(), stagefx::DelayOn, 1.f ); proc.setFxValue( proc.getActiveInstrument(), stagefx::ReverbOn, 1.f ); }
         for( int f : { 0, 1, 5, 9 } ) { proc.selectSound( f % 5, f ); proc.saveFavorite( f ); } // a few favorites to look at
-        proc.selectSound( 0, 0 );
-        proc.selectInstrument( argc > 3 ? atoi( argv[3] ) : 0 );
+        if( !loopShot )
+        {
+            proc.selectSound( 0, 0 );
+            proc.selectInstrument( argc > 3 ? atoi( argv[3] ) : 0 );
+        }
         std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
         ed->setSize( argc > 5 ? atoi( argv[4] ) : 1100, argc > 5 ? atoi( argv[5] ) : 880 );
         if( fxShot ) if( auto* se = dynamic_cast<StageEditor*>( ed.get() ) ) se->setFx( true );
@@ -274,6 +295,107 @@ int main( int argc, char** argv )
         const bool ok = padOk && pad5Ok && stepOk && wrapOk && learnOk && restoreOk;
         std::printf( "favorites: %s (pad %d, pad5 %d, step %d, wrap %d, learn %d, restore %d)\n", ok ? "ok" : "FAIL", padOk, pad5Ok, stepOk, wrapOk, learnOk, restoreOk );
         failures += ok ? 0 : 1;
+    }
+
+    // Looper: an audio loop of the keys plays back after the instrument has gone quiet; a MIDI loop
+    // recorded on Mono keeps playing on Mono while you play the E-Piano; pads launch clips in Loop mode.
+    {
+        StageProcessor st;
+        prepare( st );
+        auto& lp = st.looper();
+        lp.setTempo( 120.0 ); // a bar = 2 s
+        lp.setRecordBars( 1 );
+        st.setLoopMode( true );
+        const int barBlocks = 96000 / Block + 1;
+        auto run = [&]( int blocks, juce::MidiBuffer first = {} ) {
+            float peak = 0;
+            juce::AudioBuffer<float> b( 2, Block );
+            for( int i = 0; i < blocks; ++i )
+            {
+                juce::MidiBuffer m;
+                if( i == 0 ) m = first;
+                b.clear();
+                st.processBlock( b, m );
+                peak = juce::jmax( peak, b.getMagnitude( 0, 0, Block ) );
+            }
+            return peak;
+        };
+        auto pad = [&]( int p ) {
+            juce::MidiBuffer m;
+            m.addEvent( juce::MidiMessage::noteOn( keylab::PadChannel, keylab::padNote( p ), (juce::uint8)100 ), 0 );
+            run( 1, m );
+            juce::MidiBuffer off;
+            off.addEvent( juce::MidiMessage::noteOff( keylab::PadChannel, keylab::padNote( p ) ), 0 );
+            run( 1, off );
+        };
+        // audio loop on track 1 (pad 1): a short E-Piano chord
+        st.selectInstrument( 0 );
+        run( 2 );
+        pad( 0 );
+        const bool recOk = lp.clip( 0 ).state == obzloop::ClipState::Recording && !lp.clip( 0 ).midi && st.currentFavorite() < 0;
+        juce::MidiBuffer chord;
+        for( int n : { 60, 64, 67 } ) chord.addEvent( juce::MidiMessage::noteOn( 1, n, (juce::uint8)100 ), 0 );
+        run( 1, chord );
+        juce::MidiBuffer offs;
+        for( int n : { 60, 64, 67 } ) offs.addEvent( juce::MidiMessage::noteOff( 1, n ), 0 );
+        run( 40, {} );
+        run( 1, offs );
+        run( barBlocks );
+        const bool loopsOk = lp.clip( 0 ).state == obzloop::ClipState::Playing;
+        run( barBlocks * 6 );                  // the E-Piano has long gone quiet
+        const float audioPeak = run( barBlocks );
+        lp.setTrackMute( 0, true );
+        run( 4 );
+        const float mutedPeak = run( barBlocks );
+        lp.setTrackMute( 0, false );
+        const bool audioOk = recOk && loopsOk && audioPeak > 0.02f && mutedPeak < 0.002f;
+        std::printf( "looper audio loop: %s (rec %d, loops %d, peak %.3f, muted %.4f)\n", audioOk ? "ok" : "FAIL", recOk, loopsOk, audioPeak, mutedPeak );
+        failures += audioOk ? 0 : 1;
+
+        // MIDI loop on track 5 (pad 5) played on Mono, then the E-Piano is picked
+        lp.clearAll();
+        run( barBlocks );
+        st.selectSound( 1, 0 );
+        run( 2 );
+        pad( 4 );
+        run( barBlocks ); // the clock is running: recording starts on the next bar
+        const bool midiRec = lp.clip( 4 ).state == obzloop::ClipState::Recording && lp.clip( 4 ).midi && lp.clip( 4 ).instrument == 1;
+        juce::MidiBuffer note;
+        note.addEvent( juce::MidiMessage::noteOn( 1, 40, (juce::uint8)110 ), 0 );
+        run( 1, note );
+        run( 60 );
+        juce::MidiBuffer noteOff;
+        noteOff.addEvent( juce::MidiMessage::noteOff( 1, 40 ), 0 );
+        run( 1, noteOff );
+        run( barBlocks );
+        st.selectInstrument( 0 );
+        run( barBlocks * 2 );
+        const float midiPeak = run( barBlocks );
+        const bool midiOk = midiRec && lp.clip( 4 ).state == obzloop::ClipState::Playing && midiPeak > 0.02f;
+        // stop it on the bar: Mono goes quiet
+        pad( 4 );
+        run( barBlocks * 3 );
+        const float stoppedPeak = run( barBlocks );
+        const bool stopOk = lp.clip( 4 ).state == obzloop::ClipState::Stopped && stoppedPeak < 0.005f;
+        std::printf( "looper MIDI loop: %s (rec %d, peak %.3f, stop %d %.4f)\n", midiOk && stopOk ? "ok" : "FAIL", midiRec, midiPeak, stopOk, stoppedPeak );
+        failures += midiOk && stopOk ? 0 : 1;
+
+        // KeyLab lights and buttons: transport buttons and loop pads talk the mk3's language
+        const auto play = keylab::buttonLight( keylab::PlayButton, juce::Colours::white );
+        const auto loopLed = keylab::buttonLight( keylab::LoopButton, juce::Colours::white );
+        const bool ledOk = play.getSysExData()[8] == 21 && loopLed.getSysExData()[8] == 16
+                           && keylab::isTransportCC( juce::MidiMessage::controllerEvent( 1, 21, 127 ) )
+                           && !keylab::isTransportCC( juce::MidiMessage::controllerEvent( 1, 30, 127 ) )
+                           && keylab::padForNote( 40 ) == 0 && keylab::padForNote( 47 ) == 15 && StageProcessor::clipForPad( 12 ) == obzloop::clipIndex( 4, 1 );
+        juce::MemoryBlock saved;
+        lp.setTrackMidi( 1, true );
+        st.getStateInformation( saved );
+        StageProcessor other;
+        other.setStateInformation( saved.getData(), (int)saved.getSize() );
+        const bool savedOk = other.looper().trackIsMidi( 1 ) && other.looper().trackIsMidi( 4 ) && !other.looper().trackIsMidi( 0 ) && other.isLoopMode()
+                             && other.looper().recordLength() == 1;
+        std::printf( "looper KeyLab + saving: %s (lights %d, saved %d)\n", ledOk && savedOk ? "ok" : "FAIL", ledOk, savedOk );
+        failures += ledOk && savedOk ? 0 : 1;
     }
 
     // Effects: every effect and type at gentle and extreme settings stays finite and sane, delay and

@@ -42,6 +42,15 @@ namespace keylab
     struct Event { Control control = None; int value = 0; };
     Event parse( const juce::MidiMessage& );
 
+    // Transport and edit buttons (DAW mode, channel 1; numbers from Ableton Live's mk3 script). OB Stage's
+    // looper uses them; like the browse controls they're kept away from the instruments.
+    enum Transport { StopButton = 20, PlayButton, RecordButton, TapButton, LoopButton, RewindButton, ForwardButton, MetronomeButton,
+                     SaveButton = 40, PunchButton, UndoButton, RedoButton };
+    bool isTransportCC( const juce::MidiMessage& );
+    juce::MidiMessage buttonLight( int transportCC, juce::Colour c ); // lights a transport / edit button
+    int padForNote( int note );   // which pad (0-15) plays this note on channel 11, or -1
+    int faderIndex( const juce::MidiMessage& ); // faders 1-9 -> 0-8 (CC 105-113), or -1
+
     // Knobs and faders on the DAW port (passed on to the instruments so MIDI Learn can use them).
     bool isKnobOrFader( const juce::MidiMessage& );
     // Controls the stage uses for browsing; kept away from the instruments while a KeyLab is linked.

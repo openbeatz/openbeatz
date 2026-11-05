@@ -7,6 +7,7 @@
 
 #include "StageProcessor.h"
 #include "OBZSkin.h"
+#include "LoopPage.h"
 
 class StageEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -17,6 +18,7 @@ public:
     void paint( juce::Graphics& ) override;
     void resized() override;
     void setFx( bool on ); // show / hide the effects page
+    void setLoop( bool on ); // Loop mode: the looper page, and the KeyLab pads launch clips
 
     static constexpr int BarHeight = 46, SoundBarHeight = 54, FavBarHeight = 76;
     int favBarHeight() const { return proc.showFavorites.load() ? FavBarHeight : 0; }
@@ -86,7 +88,7 @@ private:
     StageProcessor& proc;
     obz::SkinLook   look{ obz::house() };
     std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;
-    juce::TextButton browseButton{ "Sounds" }, fxButton{ "FX" }, prevButton{ "<" }, nextButton{ ">" };
+    juce::TextButton browseButton{ "Sounds" }, fxButton{ "FX" }, loopButton{ "Loop" }, prevButton{ "<" }, nextButton{ ">" };
     std::array<juce::TextButton, StageProcessor::NumFavorites> favButtons;
     juce::TextButton editFavsButton{ "Edit" }, stageMidiButton{ "MIDI" };
     juce::TextButton keysButton{ "Keys" }, padsButton{ "Pads" };
@@ -96,7 +98,8 @@ private:
     juce::OwnedArray<SoundColumn> columns;
     juce::Component browser;
     FxPage fxPage{ proc };
-    bool browserOn = false, fxOn = false;
+    std::unique_ptr<LoopPage> loopPage;
+    bool browserOn = false, fxOn = false, loopOn = false;
     int shown = -1, seenChange = -1;
     juce::String lastSeen;
     int seenLoads = 0;

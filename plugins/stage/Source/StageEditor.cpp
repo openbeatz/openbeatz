@@ -323,6 +323,19 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     fxButton.setTooltip( "Effects of the playing instrument: drive, phaser / flanger / chorus, delay, reverb" );
     fxButton.onClick = [this] { setFx( !fxOn ); };
     addChildComponent( fxPage );
+    styleButton( loopButton, juce::Colour( 0xffe8473a ) );
+    loopButton.setTooltip( "Looper: record and launch audio / MIDI loops; the KeyLab pads play the clips (KeyLab: Loop button)" );
+    loopButton.onClick = [this] { proc.setLoopMode( !proc.isLoopMode() ); setLoop( proc.isLoopMode() ); };
+    addAndMakeVisible( loopButton );
+    {
+        LoopPage::Host h;
+        h.colour = [this]( int i ) { return colourOf( proc, i ); };
+        h.instrumentName = []( int i ) { return juce::String( StageProcessor::info( i ).name ); };
+        h.hasInput = [this] { return proc.hasAudioInput(); };
+        h.keyLabLinked = [this] { return proc.keyLab().isConnected(); };
+        loopPage = std::make_unique<LoopPage>( proc.looper(), h );
+        addChildComponent( *loopPage );
+    }
     styleButton( prevButton, cream );
     styleButton( nextButton, cream );
     prevButton.onClick = [this] { proc.stepSound( -1 ); };
@@ -390,7 +403,7 @@ void StageEditor::showInstrument( int index )
     {
         inner->setResizable( false, false ); // the whole window resizes instead
         addChildComponent( *inner );
-        inner->setVisible( !browserOn && !fxOn );
+        inner->setVisible( !browserOn && !fxOn && !loopOn );
         inner->toBack();
     }
     resized();
@@ -400,12 +413,26 @@ void StageEditor::setBrowser( bool on )
 {
     browserOn = on;
     if( on ) fxOn = false;
+    if( ( browserOn || fxOn ) && loopOn ) // Sounds / FX leave Loop mode
+    {
+        loopOn = false;
+        proc.setLoopMode( false );
+    }
     browseButton.setToggleState( browserOn, juce::dontSendNotification );
     fxButton.setToggleState( fxOn, juce::dontSendNotification );
+    loopButton.setToggleState( loopOn, juce::dontSendNotification );
     browser.setVisible( browserOn );
     fxPage.setVisible( fxOn );
-    if( inner ) inner->setVisible( !browserOn && !fxOn );
+    loopPage->setVisible( loopOn );
+    if( inner ) inner->setVisible( !browserOn && !fxOn && !loopOn );
     refresh();
+}
+
+void StageEditor::setLoop( bool on )
+{
+    loopOn = on;
+    if( on ) browserOn = fxOn = false;
+    setBrowser( browserOn );
 }
 
 void StageEditor::setFx( bool on )
@@ -424,6 +451,7 @@ void StageEditor::refresh()
         buttons[(size_t)i].setColour( juce::TextButton::buttonOnColourId, colourOf( proc, i ) );
     }
     showInstrument( a );
+    if( proc.isLoopMode() != loopOn ) { setLoop( proc.isLoopMode() ); return; } // the KeyLab's Loop button
     for( auto* c : columns ) { c->refresh(); c->repaint(); }
     if( fxOn ) fxPage.refresh();
     refreshFavorites();
@@ -543,7 +571,7 @@ void StageEditor::timerCallback()
         if( browserOn ) setBrowser( false );
         openedByKnob = false;
     }
-    if( proc.isBrowsing() && !browserOn )
+    if( proc.isBrowsing() && !browserOn && !loopOn ) // (in Loop mode the loops stay on screen; the KeyLab shows the name)
     {
         setBrowser( true );
         openedByKnob = true;
@@ -605,7 +633,7 @@ void StageEditor::paint( juce::Graphics& g )
     g.fillRect( sb.removeFromBottom( 1 ) );
     const int a = proc.getActiveInstrument();
     const int s = proc.instrument( a ).getCurrentProgram();
-    auto text = sb.withTrimmedLeft( 14 + 110 + 8 + 64 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 + 2 * ( 70 + 8 ) );
+    auto text = sb.withTrimmedLeft( 14 + 110 + 8 + 64 + 8 + 70 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 + 2 * ( 70 + 8 ) );
     g.setColour( colourOf( proc, a ) );
     g.setFont( obz::font( skin, obz::Face::Heading, 13.f ) );
     const auto instText = juce::String( StageProcessor::info( a ).name ).toUpperCase() + "  " + juce::String( s + 1 ) + "/" + juce::String( proc.numSounds( a ) );
@@ -643,6 +671,8 @@ void StageEditor::resized()
     browseButton.setBounds( sb.removeFromLeft( 110 ) );
     sb.removeFromLeft( 8 );
     fxButton.setBounds( sb.removeFromLeft( 64 ) );
+    sb.removeFromLeft( 8 );
+    loopButton.setBounds( sb.removeFromLeft( 70 ) );
     sb.removeFromLeft( 10 );
     prevButton.setBounds( sb.removeFromLeft( 52 ) );
     nextButton.setBounds( sb.removeFromRight( 52 ) );
@@ -681,6 +711,7 @@ void StageEditor::resized()
         cols.removeFromLeft( 8 );
     }
     fxPage.setBounds( area );
+    loopPage->setBounds( area );
     layoutInner( area );
 }
 

@@ -127,6 +127,36 @@ bool isKnobOrFader( const juce::MidiMessage& m )
     return m.isController() && m.getControllerNumber() >= 96 && m.getControllerNumber() <= 113;
 }
 
+bool isTransportCC( const juce::MidiMessage& m )
+{
+    if( !m.isController() || m.getChannel() != 1 ) return false;
+    const int cc = m.getControllerNumber();
+    return ( cc >= StopButton && cc <= MetronomeButton ) || ( cc >= SaveButton && cc <= RedoButton );
+}
+
+juce::MidiMessage buttonLight( int cc, juce::Colour c )
+{
+    // light id of each button, from Ableton Live's KeyLab Essential mk3 script
+    int id = cc; // stop, play, record, tap
+    if( cc >= LoopButton && cc <= MetronomeButton ) id = 16 + ( cc - LoopButton );
+    if( cc >= SaveButton && cc <= RedoButton ) id = 12 + ( cc - SaveButton );
+    return sysex( { 0x04, 0x01, 0x16, id, c.getRed() >> 1, c.getGreen() >> 1, c.getBlue() >> 1 } );
+}
+
+int padForNote( int note )
+{
+    for( int p = 0; p < 16; ++p )
+        if( padNote( p ) == note ) return p;
+    return -1;
+}
+
+int faderIndex( const juce::MidiMessage& m )
+{
+    if( !m.isController() ) return -1;
+    const int cc = m.getControllerNumber();
+    return cc >= 105 && cc <= 113 ? cc - 105 : -1;
+}
+
 bool isNavigationCC( const juce::MidiMessage& m )
 {
     if( !m.isController() ) return false;

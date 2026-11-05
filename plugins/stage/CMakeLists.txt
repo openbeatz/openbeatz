@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzStage VERSION 2.8.0 LANGUAGES C CXX)
+project(OpenBeatzStage VERSION 2.9.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -67,7 +67,8 @@ juce_add_plugin(OpenBeatzStage
     VST3_CATEGORIES             Instrument Synth
     DESCRIPTION                 "Stage keyboard: e-piano and synths in one"
     ICON_BIG                    "${CMAKE_CURRENT_LIST_DIR}/icon/OpenBeatzStage.png"
-    MICROPHONE_PERMISSION_ENABLED FALSE
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT  "OB Stage records loops from your microphone or audio interface."
     BACKGROUND_AUDIO_ENABLED    TRUE
     IPHONE_SCREEN_ORIENTATIONS  UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
     IPAD_SCREEN_ORIENTATIONS    UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -128,8 +129,12 @@ endforeach()
 set_source_files_properties(Source/StageEditor.cpp PROPERTIES COMPILE_DEFINITIONS "OBZ_VERSION=\"${OBZ_VERSION}\"")
 set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine)
 
-target_sources(OpenBeatzStage PRIVATE Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
-target_include_directories(OpenBeatzStage PRIVATE ${OBZ_ENGINE_DIRS} Source)
+# The looper (plugins/looper): its engine and its screen.
+set(OBZ_LOOPER_SOURCES ${OBZ_PLUGINS}/looper/engine/LoopEngine.cpp ${OBZ_PLUGINS}/looper/Source/LoopPage.cpp)
+set(OBZ_LOOPER_DIRS ${OBZ_PLUGINS}/looper/engine ${OBZ_PLUGINS}/looper/Source)
+
+target_sources(OpenBeatzStage PRIVATE Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES} ${OBZ_LOOPER_SOURCES})
+target_include_directories(OpenBeatzStage PRIVATE ${OBZ_ENGINE_DIRS} ${OBZ_LOOPER_DIRS} Source)
 
 target_compile_definitions(OpenBeatzStage PUBLIC
     JUCE_WEB_BROWSER=0
@@ -150,8 +155,8 @@ obz_use_skin(OpenBeatzStage)
 option(OBZ_BUILD_TESTS "Build the plugin smoke test" OFF)
 if(OBZ_BUILD_TESTS)
     juce_add_console_app(OpenBeatzStageTest PRODUCT_NAME "OpenBeatzStageTest")
-    target_sources(OpenBeatzStageTest PRIVATE Tests/StageSmokeTest.cpp Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
-    target_include_directories(OpenBeatzStageTest PRIVATE ${OBZ_ENGINE_DIRS} Source)
+    target_sources(OpenBeatzStageTest PRIVATE Tests/StageSmokeTest.cpp Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES} ${OBZ_LOOPER_SOURCES})
+    target_include_directories(OpenBeatzStageTest PRIVATE ${OBZ_ENGINE_DIRS} ${OBZ_LOOPER_DIRS} Source)
     target_compile_definitions(OpenBeatzStageTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzStageTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
     obz_use_skin(OpenBeatzStageTest)
