@@ -112,7 +112,7 @@ namespace openbeat::epiano
         struct Zone
         {
             int             root{ 60 };
-            float           db{ 0 }, cents{ 0 };
+            float           db{ 0 }, cents{ 0 }, rel{ 0 };
             const int16_t*  data{ nullptr };
             uint32_t        length{ 0 };
         };
@@ -145,6 +145,25 @@ namespace openbeat::epiano
             std::memcpy( audio.data(), b + at, total * 2 );
             size_t off = 0;
             for( uint32_t i = 0; i < n; ++i ) zones[i].data = audio.data() + off, off += lens[i];
+            // Each take's loudness, measured the way it is heard (RMS over its first 100 ms), relative
+            // to the loudest take of the same key. This, not the peak, sets how loud each take plays,
+            // so the same touch always comes out at the same level whichever take is used.
+            const size_t win = (size_t)( 0.1f * sampleRate );
+            for( auto& z : zones )
+            {
+                double ss = 0;
+                const size_t m = std::min<size_t>( win, z.length );
+                for( size_t i = 0; i < m; ++i ) ss += (double)z.data[i] * z.data[i];
+                z.db = 10.f * (float)std::log10( ss / (double)std::max<size_t>( 1, m ) / ( 32768.0 * 32768.0 ) + 1e-12 );
+            }
+            for( auto& z : zones )
+            {
+                float top = -1e9f;
+                for( const auto& o : zones )
+                    if( o.root == z.root ) top = std::max( top, o.db );
+                z.rel = z.db - top;
+            }
+            for( auto& z : zones ) z.db = z.rel;
             std::stable_sort( zones.begin(), zones.end(), []( const Zone& a, const Zone& c ) { return a.root != c.root ? a.root < c.root : a.db < c.db; } );
             roots.clear();
             for( const auto& z : zones )
@@ -973,26 +992,29 @@ namespace openbeat::epiano
             for( int i = 0; i < (int)b.zones.size(); ++i )
                 if( b.zones[i].root == root ) { if( lo < 0 ) lo = i; hi = i; }
 
-            const float range  = -b.zones[lo].db;
-            const float natDb  = -( range + 6.f ) * ( 1.f - vel );                          // where this touch sits among the takes
-            const float pickDb = std::min( 0.f, natDb + ( p[Bark] - 0.35f ) * 10.f );       // Bark: lean harder or softer
-            const float outDb  = std::max( -48.f, natDb * p[VelSens] / 0.7f );             // how loud it plays
+            // Which take: touch moves from the softest take (lightest touch) to the hardest (full
+            // hit), switching halfway between two takes. There is no random choice, so the same
+            // touch always gives the same sound. (Two recordings of a note are never in phase with
+            // each other, so blending them would hollow the sound out instead of smoothing it.)
+            const float range  = std::max( 0.1f, -b.zones[lo].db );
+            const float pickDb = std::clamp( -range * ( 1.f - vel ) + ( p[Bark] - 0.35f ) * 10.f, -range, 0.f );
             int best = lo;
             for( int i = lo; i <= hi; ++i )
                 if( std::fabs( b.zones[i].db - pickDb ) < std::fabs( b.zones[best].db - pickDb ) ) best = i;
-            int near[8], nn = 0;
-            for( int i = lo; i <= hi && nn < 8; ++i )
-                if( std::fabs( b.zones[i].db - b.zones[best].db ) < 2.5f ) near[nn++] = i;
-            const auto& z = b.zones[(size_t)near[std::min( nn - 1, (int)( rand01( v.rng ) * (float)nn ) )]];
+            const auto& z = b.zones[(size_t)best];
+            // How loud: the same curve as the modelled pianos (Vel Sens sets it, about 35 dB from a
+            // whisper to a full hit at the default), applied exactly to whichever take plays, so
+            // loudness follows touch smoothly even where the take changes.
+            const float outAmp = std::pow( std::max( vel, 0.004f ), 0.2f + 1.8f * p[VelSens] ) * 3.2f;
 
             v.sData = z.data, v.sLen = z.length, v.sPos = 0.0;
             v.sInc  = std::exp2( ( (float)( Note - root ) - z.cents * 0.01f ) / 12.f ) * b.sampleRate / fs;
-            v.sGain = std::min( 4.f, std::pow( 10.f, ( outDb - z.db ) / 20.f ) ) * 3.2f; // level-matched to the other models
+            v.sGain = std::min( 8.f, outAmp * std::pow( 10.f, -z.db / 20.f ) );
 
             // The recording already holds the hammer, tine, tone bar and pickup: switch the
             // modelled parts off and play it straight away (no added attack ramp).
             v.att = 1.f, v.kAtt = 0.f;
-            v.amp       = v.sGain;
+            v.amp       = outAmp;
             v.barAmp    = 0.f, v.bellAmp = 0.f, v.modeAmp = 0.f, v.pitchBend = 0.f;
             v.noise     = 0.f;
             v.envFast   = 0.f, v.envSlow = 1.f;
@@ -1139,20 +1161,19 @@ namespace openbeat::epiano
                 float y;
                 if( v.studio )
                 {
-                    const uint32_t i0 = (uint32_t)v.sPos;
-                    if( i0 + 2 < v.sLen )
-                    { // 4-point cubic (Hermite) between the recorded samples
-                        const float fr = (float)( v.sPos - (double)i0 );
-                        const float xm = i0 ? v.sData[i0 - 1] : v.sData[0], x0 = v.sData[i0], x1 = v.sData[i0 + 1], x2 = v.sData[i0 + 2];
-                        const float c1 = 0.5f * ( x1 - xm ), c2 = xm - 2.5f * x0 + 2.f * x1 - 0.5f * x2, c3 = 0.5f * ( x2 - xm ) + 1.5f * ( x0 - x1 );
-                        y = ( ( ( c3 * fr + c2 ) * fr + c1 ) * fr + x0 ) * ( 1.f / 32768.f ) * v.sGain * v.envSlow;
-                        v.sPos += (double)( v.sInc * bend );
-                    }
-                    else
+                    auto play = []( const int16_t* d, uint32_t len, double& pos, float inc ) -> float
                     {
-                        y = 0.f;
-                        v.envSlow = 0.f, v.amp = 0.f; // the recording has ended
-                    }
+                        const uint32_t i0 = (uint32_t)pos;
+                        if( !d || i0 + 2 >= len ) return 0.f;
+                        // 4-point cubic (Hermite) between the recorded samples
+                        const float fr = (float)( pos - (double)i0 );
+                        const float xm = i0 ? d[i0 - 1] : d[0], x0 = d[i0], x1 = d[i0 + 1], x2 = d[i0 + 2];
+                        const float c1 = 0.5f * ( x1 - xm ), c2 = xm - 2.5f * x0 + 2.f * x1 - 0.5f * x2, c3 = 0.5f * ( x2 - xm ) + 1.5f * ( x0 - x1 );
+                        pos += (double)inc;
+                        return ( ( ( c3 * fr + c2 ) * fr + c1 ) * fr + x0 ) * ( 1.f / 32768.f );
+                    };
+                    y = play( v.sData, v.sLen, v.sPos, v.sInc * bend ) * v.sGain * v.envSlow;
+                    if( (uint32_t)v.sPos + 2 >= v.sLen ) v.envSlow = 0.f, v.amp = 0.f; // the recording has ended
                 }
                 else if( v.grand )
                 {
