@@ -262,11 +262,21 @@ void EPianoEditor::resized()
     modelBox.setBounds( tabs );
     {
         auto t = tabs.withTrimmedRight( 70 );
+        // the words shrink together (smaller type, tighter gaps) when they don't all fit
+        float total = 0.f;
+        std::vector<float> widths;
         for( auto& b : modelTabs )
         {
-            const int w = juce::roundToInt( juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Title, 24.f ), b->getButtonText() ) ) + 8;
-            b->setBounds( t.removeFromLeft( w ) );
-            t.removeFromLeft( 22 );
+            widths.push_back( juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Title, 24.f ), b->getButtonText() ) + 8.f );
+            total += widths.back() + 22.f;
+        }
+        const float scale = juce::jlimit( 0.5f, 1.f, (float)t.getWidth() / juce::jmax( 1.f, total - 22.f ) );
+        const int   h     = juce::roundToInt( (float)t.getHeight() * scale );
+        t = t.withSizeKeepingCentre( t.getWidth(), h );
+        for( size_t i = 0; i < modelTabs.size(); ++i )
+        {
+            modelTabs[i]->setBounds( t.removeFromLeft( juce::roundToInt( widths[i] * scale ) ) );
+            t.removeFromLeft( juce::roundToInt( 22.f * scale ) );
         }
     }
 
