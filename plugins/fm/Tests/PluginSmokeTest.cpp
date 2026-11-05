@@ -30,10 +30,23 @@ static bool playChord( FMProcessor& proc, const juce::String& label )
     return ok;
 }
 
-int main()
+int main( int argc, char** argv )
 {
     juce::ScopedJuceInitialiser_GUI init;
     FMProcessor proc;
+
+    // --screenshot file.png [width height]: draw the screen to a picture and stop.
+    if( argc > 2 && juce::String( argv[1] ) == "--screenshot" )
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
+        ed->setSize( argc > 4 ? atoi( argv[3] ) : 1024, argc > 4 ? atoi( argv[4] ) : 700 );
+        auto img = ed->createComponentSnapshot( ed->getLocalBounds(), true, 2.f );
+        juce::File out( juce::File::getCurrentWorkingDirectory().getChildFile( argv[2] ) );
+        out.deleteFile();
+        juce::FileOutputStream os( out );
+        juce::PNGImageFormat().writeImageToStream( img, os );
+        return 0;
+    }
     proc.setPlayConfigDetails( 0, 2, 48000.0, 256 );
     proc.prepareToPlay( 48000.0, 256 );
 

@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzSynths VERSION 1.0.0 LANGUAGES C CXX)
+project(OpenBeatzSynths VERSION 1.1.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -32,6 +32,7 @@ else()
         GIT_SHALLOW    TRUE)
     FetchContent_MakeAvailable(juce)
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../common/OBZSkin.cmake)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(OBZ_FORMATS AUv3 Standalone)
@@ -113,6 +114,8 @@ target_link_libraries(OpenBeatzSynths
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)
 
+obz_use_skin(OpenBeatzSynths)
+
 # Optional check without a host or screen: -DOBZ_BUILD_TESTS=ON, then run OpenBeatzSynthsTest.
 option(OBZ_BUILD_TESTS "Build the plugin smoke test" OFF)
 if(OBZ_BUILD_TESTS)
@@ -121,4 +124,5 @@ if(OBZ_BUILD_TESTS)
     target_include_directories(OpenBeatzSynthsTest PRIVATE ${OBZ_ENGINE_DIRS} Source)
     target_compile_definitions(OpenBeatzSynthsTest PRIVATE OBZ_VERSION="${OBZ_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzSynthsTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    obz_use_skin(OpenBeatzSynthsTest)
 endif()

@@ -3,27 +3,13 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "OBZSkin.h"
 
-class MonoLook : public juce::LookAndFeel_V4
+// Walnut skin (see plugins/common/OBZSkin.h).
+class MonoLook : public obz::SkinLook
 {
 public:
-    MonoLook();
-    void drawRotarySlider( juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& ) override;
-    void drawLinearSlider( juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
-                           juce::Slider::SliderStyle, juce::Slider& ) override;
-    juce::Font getComboBoxFont( juce::ComboBox& b ) override
-    {
-        return juce::FontOptions( juce::jlimit( 11.f, 15.f, b.getHeight() * 0.5f ) );
-    }
-    // Small arrow so short switch names (Saw, 16', Legato) fit even on a small screen.
-    void drawComboBox( juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox& ) override;
-    void positionComboBoxText( juce::ComboBox& b, juce::Label& l ) override
-    {
-        l.setBounds( 0, 0, b.getWidth() - 13, b.getHeight() );
-        l.setBorderSize( juce::BorderSize<int>( 0, 5, 0, 0 ) );
-        l.setFont( getComboBoxFont( b ) );
-        l.setMinimumHorizontalScale( 0.6f );
-    }
+    MonoLook() : obz::SkinLook( obz::walnut() ) {}
 };
 
 // A wheel next to the keys: pitch springs back to the middle when you let go, mod stays.

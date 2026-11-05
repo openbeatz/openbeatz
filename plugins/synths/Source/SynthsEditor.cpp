@@ -8,14 +8,15 @@
 
 namespace
 {
-    const juce::Colour barBg{ 0xff141416 }, barLine{ 0xff3a3a40 }, cream{ 0xfff3ede2 }, dim{ 0xffa39d94 };
-    // one colour per synth, picked from each synth's own screen
-    const juce::Colour synthColour[] = { juce::Colour( 0xffff9f43 ), juce::Colour( 0xffff7b54 ), juce::Colour( 0xffe8b04a ),
-                                         juce::Colour( 0xff63c5b5 ) };
+    const auto&        skin = obz::house();
+    const juce::Colour barLine = skin.line, cream = skin.ink, dim = skin.muted;
+    // one colour per synth: its skin's accent (Mono, Poly, Penta, FM)
+    const juce::Colour synthColour[] = { juce::Colour( 0xffa87452 ), obz::polyAccent(), obz::pentaAccent(), obz::fmAccent() };
 }
 
 SynthsEditor::SynthsEditor( SynthsProcessor& p ) : AudioProcessorEditor( p ), proc( p )
 {
+    setLookAndFeel( &look );
     for( int i = 0; i < SynthsProcessor::NumSynths; ++i )
     {
         auto& b = buttons[(size_t)i];
@@ -23,7 +24,6 @@ SynthsEditor::SynthsEditor( SynthsProcessor& p ) : AudioProcessorEditor( p ), pr
         b.setTooltip( SynthsProcessor::synthBlurb( i ) );
         b.setClickingTogglesState( false );
         b.setRadioGroupId( 1 );
-        b.setColour( juce::TextButton::buttonColourId, juce::Colour( 0xff26262a ) );
         b.setColour( juce::TextButton::buttonOnColourId, synthColour[i] );
         b.setColour( juce::TextButton::textColourOffId, cream );
         b.setColour( juce::TextButton::textColourOnId, juce::Colours::black );
@@ -44,6 +44,7 @@ SynthsEditor::~SynthsEditor()
 {
     stopTimer();
     inner.reset(); // the synth's own screen goes first (it tells its synth it has closed)
+    setLookAndFeel( nullptr );
 }
 
 void SynthsEditor::showSynth( int index )
@@ -80,23 +81,24 @@ void SynthsEditor::timerCallback()
 
 void SynthsEditor::paint( juce::Graphics& g )
 {
-    g.fillAll( barBg );
     auto bar = getLocalBounds().removeFromTop( BarHeight );
+    obz::background( g, bar, skin );
+    if( juce::isPositiveAndBelow( shown, SynthsProcessor::NumSynths ) ) // a faint glow in the playing synth's colour
+    {
+        g.setGradientFill( juce::ColourGradient( synthColour[shown].withAlpha( 0.14f ), (float)bar.getCentreX(), (float)bar.getBottom(),
+                                                 synthColour[shown].withAlpha( 0.f ), (float)bar.getCentreX() - 420.f, (float)bar.getY(), true ) );
+        g.fillRect( bar );
+    }
     g.setColour( barLine );
     g.fillRect( bar.removeFromBottom( 1 ) );
 
     auto left = bar.reduced( 14, 0 );
-    g.setColour( cream );
-    g.setFont( juce::FontOptions( 19.f, juce::Font::bold ) );
-    g.drawText( "OpenBeatz", left.removeFromLeft( 104 ), juce::Justification::centredLeft );
-    g.setColour( dim );
-    g.setFont( juce::FontOptions( 15.f ) );
-    g.drawText( juce::String( "Synths " ) + OBZ_VERSION, left.removeFromLeft( 90 ), juce::Justification::centredLeft );
+    obz::brand( g, left, skin, juce::String( "Synths " ) + OBZ_VERSION, dim, 13.f, true );
 
     if( juce::isPositiveAndBelow( shown, SynthsProcessor::NumSynths ) )
     {
         g.setColour( dim );
-        g.setFont( juce::FontOptions( 13.f ) );
+        g.setFont( obz::font( skin, obz::Face::Label, 13.f ) );
         g.drawText( SynthsProcessor::synthBlurb( shown ), bar.reduced( 14, 0 ), juce::Justification::centredRight );
     }
 }

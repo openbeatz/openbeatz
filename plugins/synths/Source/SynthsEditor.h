@@ -4,6 +4,7 @@
 #pragma once
 
 #include "SynthsProcessor.h"
+#include "OBZSkin.h"
 
 class SynthsEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -21,6 +22,7 @@ private:
     void showSynth( int index );
 
     SynthsProcessor& proc;
+    obz::SkinLook    look{ obz::house() };
     std::array<juce::TextButton, SynthsProcessor::NumSynths> buttons;
     std::unique_ptr<juce::AudioProcessorEditor> inner; // the picked synth's own screen
     int shown = -1, seenChange = -1;
