@@ -49,6 +49,8 @@ private:
     // The models as words you tap (the drop-down stays hidden underneath and does the work).
     std::vector<std::unique_ptr<juce::TextButton>> modelTabs;
     void syncModelTabs();
+    void refreshCharacter();
+    juce::String knobLabel( int param ) const;
 
     // Knobs in small named groups.
     struct Group

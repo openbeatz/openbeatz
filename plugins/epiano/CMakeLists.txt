@@ -16,7 +16,7 @@ endif()
 
 # Test builds are numbered 1.1, 1.2, 1.3 ... Bump this for every build Mike tests; the number shows
 # in the app name on the iPad, in the plugin list of music apps, and on the plugin screen.
-project(OpenBeatzEPiano VERSION 2.0.0 LANGUAGES C CXX)
+project(OpenBeatzEPiano VERSION 2.1.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)

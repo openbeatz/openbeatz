@@ -39,7 +39,7 @@ EPianoEditor::EPianoEditor( EPianoProcessor& p )
         addAndMakeVisible( *t );
         modelTabs.push_back( std::move( t ) );
     }
-    modelBox.onChange = [this] { syncModelTabs(); };
+    modelBox.onChange = [this] { syncModelTabs(); refreshCharacter(); };
     syncModelTabs();
 
     // Knob order on screen: the EQ sits right after Filter, then everything else in engine order.
@@ -68,8 +68,11 @@ EPianoEditor::EPianoEditor( EPianoProcessor& p )
         { { "Tone", { ep::Tone, ep::Bark, ep::Bell, ep::Drive } },
           { "Touch", { ep::Decay, ep::Release, ep::VelSens } },
           { "Motion", { ep::TremDepth, ep::TremRate, ep::Chorus } } },
-        { { "Space", { ep::Spread } }, { "EQ", { ep::Bass, ep::Mid, ep::Treble } }, { "Out", { ep::Level } } },
+        { { "Character", { ep::Voicing, ep::Ping, ep::Damper, ep::Warmth } }, { "Space", { ep::Spread } },
+          { "EQ", { ep::Bass, ep::Mid, ep::Treble } }, { "Out", { ep::Level } } },
     };
+
+    refreshCharacter();
 
     keyboard.setAvailableRange( 36, 96 );
     keyboard.setLowestVisibleKey( 48 );
@@ -133,7 +136,7 @@ void EPianoEditor::setLearnMode( bool On )
     if( On )
         refreshLearnLabels();
     else
-        for( auto& k : knobs ) k->label.setText( ep::paramLabel( k->param ), juce::dontSendNotification );
+        for( auto& k : knobs ) k->label.setText( knobLabel( k->param ), juce::dontSendNotification );
     resized();
     repaint();
 }
@@ -149,7 +152,7 @@ void EPianoEditor::refreshLearnLabels()
         return cc >= 0 ? "CC " + juce::String( cc ) : juce::String( "none" );
     };
     for( auto& k : knobs )
-        k->label.setText( k->param == target ? juce::String( "Move a control..." ) : juce::String( ep::paramLabel( k->param ) ) + "  " + ccText( k->param ),
+        k->label.setText( k->param == target ? juce::String( "Move a control..." ) : knobLabel( k->param ) + "  " + ccText( k->param ),
                           juce::dontSendNotification );
 
     juce::String hint = target < 0 ? "Tap a setting, then move a knob, fader or pad on your keyboard."
@@ -171,6 +174,24 @@ void EPianoEditor::mouseDown( const juce::MouseEvent& e )
     if( hit < 0 ) return;
     proc.setLearnTarget( proc.getLearnTarget() == hit ? -1 : hit ); // tap again to cancel
     refreshLearnLabels();
+}
+
+// The Character knobs belong to Tine 2.0 / Reed 2.0: dimmed on the other models, and the strike
+// knob is called "Tine" or "Reed" after the model.
+void EPianoEditor::refreshCharacter()
+{
+    const int  m      = modelBox.getSelectedId() - 1;
+    const bool hybrid = ep::isHybridModel( m );
+    for( int id : { (int)ep::Voicing, (int)ep::Ping, (int)ep::Damper, (int)ep::Warmth } )
+        if( auto* k = knobFor( id ) ) k->slider.setAlpha( hybrid ? 1.f : 0.35f ), k->label.setAlpha( hybrid ? 1.f : 0.35f );
+    if( !learning )
+        if( auto* k = knobFor( ep::Ping ) ) k->label.setText( knobLabel( ep::Ping ), juce::dontSendNotification );
+}
+
+juce::String EPianoEditor::knobLabel( int param ) const
+{
+    if( param == ep::Ping && ep::isReedModel( modelBox.getSelectedId() - 1 ) ) return "Reed";
+    return ep::paramLabel( param );
 }
 
 void EPianoEditor::syncModelTabs()
