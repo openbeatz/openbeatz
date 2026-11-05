@@ -71,27 +71,36 @@ namespace openbeat::epiano
             kLate              = std::pow( 10.f, k.lateDbps / 20.f / fs );
             kEarly             = std::exp( -1.f / ( kEarlyTime * fs ) );
 
-            // Tone bar: rings a hair apart from the tine (slow shimmer), weaker in the treble.
-            barAmp  = kBarLevel * ( 1.f - 0.6f * std::clamp( ( (float)Note - 60.f ) / 36.f, 0.f, 1.f ) );
-            barInc  = w0 * ( 1.f + kBarDetune );
-            barPh   = 0.f;
-            kBar    = std::pow( 10.f, k.lateDbps * 1.15f / 20.f / fs );
+            // Tone bar: rings a hair apart from the tine. Through the middle it is a faint shimmer;
+            // from about E5 up it rings almost as strongly as the tine, and the two beat slowly
+            // and deeply (measured on a Mark I: 0.5 Hz at G5 rising to ~1.2 Hz at D7, 13-30 dB
+            // swings), the live, moving treble of a real instrument.
+            const float tr = std::clamp( ( (float)Note - kBarTrebleFrom ) / 6.f, 0.f, 1.f );
+            barAmp  = kBarLevel + ( kBarTrebleLevel - kBarLevel ) * tr;
+            const float beatHz = 0.45f + 0.035f * std::max( 0.f, (float)Note - 79.f );
+            barInc  = w0 * ( 1.f + kBarDetune * ( 1.f - tr ) ) + tr * 6.2831853f * beatHz / fs;
+            barPh   = 6.2831853f * hash01( Note ); // where in the beat cycle the note starts
+            // (relative to the tine: a little faster in the middle, the same up top)
+            kBar    = std::pow( 10.f, k.lateDbps * 0.15f * ( 1.f - tr ) / 20.f / fs );
             envBar  = 1.f;
 
             // 2nd bending mode: the brief "clang" of a hard hit.
             modeInc = w0 * kModeRatio;
-            modeAmp = ( modeInc < 2.6f ) ? kModeLevel * vel * vel * vel : 0.f;
+            // (a real tine's strike is a faint broadband tick, not a ringing chime: keep the mode
+            //  small, and smaller up top where it would sit in the most sensitive range)
+            modeAmp = ( modeInc < 2.6f ) ? kModeLevel * vel * vel * vel * ( 1.f - 0.8f * std::clamp( ( (float)Note - 64.f ) / 16.f, 0.f, 1.f ) ) : 0.f;
             kMode   = std::exp( -1.f / ( kModeTime * fs ) );
             modePh  = 0.f;
 
             // Hammer contact: the felt pushes the tine into motion over ~2.5 ms (soft) to ~0.6 ms (hard).
-            kAtt = std::exp( -1.f / ( ( 0.0025f - 0.0019f * vel ) * fs ) );
-            att  = 0.f;
+            kAtt = std::exp( -1.f / ( 0.5f * ( 0.0025f - 0.0019f * vel ) * fs ) );
+            att  = 0.f, att2 = 0.f;
 
-            // Felt "thock": a short band of noise a little above the note.
+            // Strike: the felt's soft "thock" in the low and middle range, a faint, bright tick of
+            // tine and hammer in the treble (measured: centred around 4-11 kHz, a few ms).
             noiseAmp = kThockLevel * ( 0.15f + vel * vel );
             kNoise   = std::exp( -1.f / ( 0.004f * fs ) );
-            const float bpHz = std::clamp( f0 * 3.f, 300.f, 3000.f );
+            const float bpHz = std::clamp( std::max( f0 * 3.f, 4000.f * tr + ( 1.f - tr ) * f0 * 3.f ), 300.f, 9000.f );
             bpF = 2.f * std::sin( 3.14159265f * std::min( bpHz, 0.2f * fs ) / fs );
             bpLow = bpBand = 0.f;
             rng   = 0x9E3779B9u ^ (uint32_t)( Note * 7919 );
@@ -129,14 +138,16 @@ namespace openbeat::epiano
             if( !active ) return;
             for( int i = 0; i < n; ++i )
             {
-                att = 1.f - ( 1.f - att ) * kAtt;
-                const float sw = swing0 * ( envLate + envEarly ) * att;
+                // felt contact: a smooth (2nd-order) push into motion, no click at the start
+                att += ( 1.f - att ) * ( 1.f - kAtt );
+                att2 += ( att - att2 ) * ( 1.f - kAtt );
+                const float sw = swing0 * ( envLate + envEarly ) * att2;
                 envLate *= kLate;
                 envEarly *= kEarly;
                 envBar *= kBar;
 
                 float x = sw * ( std::sin( phase ) + barAmp * envBar * std::sin( barPh ) ) / ( 1.f + barAmp );
-                x += swing0 * att * modeAmp * std::sin( modePh );
+                x += swing0 * att2 * modeAmp * std::sin( modePh );
                 modeAmp *= kMode;
                 phase += w0;
                 barPh += barInc;
@@ -188,11 +199,19 @@ namespace openbeat::epiano
         static inline float kBarLevel   = 0.06f;
         static inline float kBarDetune  = 0.0005f;
         static inline float kModeRatio  = 6.27f;
-        static inline float kModeLevel  = 0.10f;
+        static inline float kModeLevel  = 0.02f;
         static inline float kModeTime   = 0.03f;
-        static inline float kThockLevel = 0.02f;
+        static inline float kThockLevel = 0.005f;
+        static inline float kBarTrebleFrom  = 74.f;
+        static inline float kBarTrebleLevel = 0.8f;
 
     private:
+        static float hash01( int n )
+        {
+            uint32_t h = 0x9E3779B9u * (uint32_t)( n + 3 );
+            h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12;
+            return (float)( h & 0xFFFFFF ) / 16777216.f;
+        }
         static const TineKeyParams& keyParams( int Note )
         {
             constexpr int first = 21, count = (int)( sizeof( kTineKeys ) / sizeof( kTineKeys[0] ) );
@@ -204,7 +223,7 @@ namespace openbeat::epiano
         float swing0{ 0 }, envLate{ 0 }, envEarly{ 0 }, kLate{ 1 }, kEarly{ 1 };
         float barAmp{ 0 }, barInc{ 0 }, barPh{ 0 }, kBar{ 1 }, envBar{ 1 };
         float modeInc{ 0 }, modeAmp{ 0 }, kMode{ 1 }, modePh{ 0 };
-        float att{ 0 }, kAtt{ 1 };
+        float att{ 0 }, att2{ 0 }, kAtt{ 1 };
         float noiseAmp{ 0 }, kNoise{ 1 }, bpF{ 0 }, bpLow{ 0 }, bpBand{ 0 };
         uint32_t rng{ 1 };
         float lpG{ 0 }, lpK{ 1 }, lp1{ 0 }, lp2{ 0 };
