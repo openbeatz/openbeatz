@@ -211,12 +211,12 @@ int main( int argc, char** argv )
         const bool loadOk = !st.isBrowsing() && st.getActiveInstrument() == 1 && st.instrument( 1 ).getCurrentProgram() == 1;
         st.handleKeyLab( { keylab::Turn, -3 } ); // back across the start: E-Piano's last sounds
         const bool backOk = st.browseInstrument() == 0 && st.browseSound() == st.numSounds( 0 ) - 2;
-        st.stepInstrument( +1 ); // next instrument
+        st.handleKeyLab( { keylab::Context2, 1 } ); // next instrument
         st.handleKeyLab( { keylab::Context4, 1 } ); // next sound
         { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; st.processBlock( b, m ); }
         const bool btnOk = !st.isBrowsing() && st.getActiveInstrument() == 2 && st.instrument( 2 ).getCurrentProgram() == 1;
-        st.stepInstrument( -1 );
-        st.stepInstrument( -1 );
+        st.handleKeyLab( { keylab::Context1, 1 } );
+        st.handleKeyLab( { keylab::Context1, 1 } );
         st.handleKeyLab( { keylab::Context3, 1 } ); // previous sound
         { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; st.processBlock( b, m ); }
         const bool wrapOk = st.getActiveInstrument() == 0 && st.instrument( 0 ).getCurrentProgram() == st.numSounds( 0 ) - 2;
@@ -248,10 +248,10 @@ int main( int argc, char** argv )
                            && st.getActiveInstrument() == 1 && st.instrument( 1 ).getCurrentProgram() == 3 && st.currentFavorite() == 0;
         play( juce::MidiMessage::noteOn( keylab::PadChannel, 36, (juce::uint8)100 ) ); // pad 5
         const bool pad5Ok = st.getActiveInstrument() == 4 && st.instrument( 4 ).getCurrentProgram() == 2;
-        st.handleKeyLab( { keylab::Context2, 1 } ); // next favorite -> fav 9
+        st.stepFavorite( +1 ); // next favorite -> fav 9
         { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; st.processBlock( b, m ); }
         const bool stepOk = st.currentFavorite() == 8 && st.getActiveInstrument() == 0;
-        st.handleKeyLab( { keylab::Context2, 1 } ); // wraps to fav 1
+        st.stepFavorite( +1 ); // wraps to fav 1
         const bool wrapOk = st.currentFavorite() == 0;
         // learn CC 20 as "previous favorite" (it must not reach the instrument)
         st.learnTarget( StageProcessor::PrevFav );

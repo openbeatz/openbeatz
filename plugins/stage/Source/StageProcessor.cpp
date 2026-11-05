@@ -37,7 +37,7 @@ StageProcessor::StageProcessor()
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
     link.onConnected = [this] {
         shownInst = shownSound = -1;
-        link.send( keylab::footer( { "<Fav", "Fav>", "<Snd", "Snd>" } ) );
+        link.send( keylab::footer( { "<Inst", "Inst>", "<Snd", "Snd>" } ) );
         showOnKeyLab();
         padsShownFor = -2;
         showPads();
@@ -46,6 +46,7 @@ StageProcessor::StageProcessor()
     // (The app itself listens to every MIDI port, see openAllMidiInputs, so the KeyLab's keys, knobs
     // and faders arrive with the normal MIDI; the link only handles browsing and the screen.)
 
+    for( int i = 0; i < NumInstruments; ++i ) colours[(size_t)i].store( info( i ).colour );
     resetStageMidi();
     if( wrapperType == wrapperType_Standalone ) startKeyLab();
     watcher.startTimerHz( 15 ); // favorites / steps from MIDI, and following sound changes
@@ -62,6 +63,14 @@ void StageProcessor::startKeyLab()
 {
     knobMidi.ensureSize( 2048 );
     link.start();
+}
+
+void StageProcessor::setInstrumentColour( int i, juce::Colour c )
+{
+    if( !juce::isPositiveAndBelow( i, NumInstruments ) ) return;
+    colours[(size_t)i].store( c.getARGB() );
+    padsShownFor = -2; // relight the pads
+    ++changed;
 }
 
 void StageProcessor::selectInstrument( int index )
@@ -139,8 +148,8 @@ void StageProcessor::handleKeyLab( keylab::Event e )
                 ++keyLabLoads;
             }
             break;
-        case keylab::Context1: browsing = false; stepFavorite( -1 ); break;
-        case keylab::Context2: browsing = false; stepFavorite( +1 ); break;
+        case keylab::Context1: browsing = false; stepInstrument( -1 ); break;
+        case keylab::Context2: browsing = false; stepInstrument( +1 ); break;
         case keylab::Context3: browsing = false; stepSound( -1 ); break;
         case keylab::Context4: browsing = false; stepSound( +1 ); break;
         default: break;
@@ -244,7 +253,7 @@ int StageProcessor::currentFavorite()
     return -1;
 }
 
-// KeyLab pads show the favorites: off = empty, dim = filled, bright = playing (in the instrument's colour).
+// KeyLab pads show the favorites: soft white = empty, dim = filled, bright = playing (instrument's colour).
 void StageProcessor::showPads()
 {
     if( !link.isConnected() ) return;
@@ -255,9 +264,9 @@ void StageProcessor::showPads()
     padsShownFor = sig;
     for( int i = 0; i < NumFavorites; ++i )
     {
-        juce::Colour c = juce::Colours::black;
+        juce::Colour c = juce::Colours::white.withMultipliedBrightness( 0.12f ); // empty: soft white
         if( !favs[(size_t)i].isEmpty() )
-            c = juce::Colour( info( favs[(size_t)i].inst ).colour ).withMultipliedBrightness( i == cur ? 1.0f : 0.18f );
+            c = instrumentColour( favs[(size_t)i].inst ).withMultipliedBrightness( i == cur ? 1.0f : 0.3f );
         link.send( keylab::padColour( i, c ) );
     }
 }
@@ -523,6 +532,9 @@ void StageProcessor::getStateInformation( juce::MemoryBlock& destData )
     for( const auto& k : stageMap ) map.add( juce::String( k.load() ) );
     state.setProperty( "favorites", f.joinIntoString( "|" ), nullptr );
     state.setProperty( "stageMidi", map.joinIntoString( "," ), nullptr );
+    juce::StringArray cols;
+    for( const auto& col : colours ) cols.add( juce::String::toHexString( (int)col.load() ) );
+    state.setProperty( "colours", cols.joinIntoString( "," ), nullptr );
     if( auto xml = state.createXml() ) copyXmlToBinary( *xml, destData );
 }
 
@@ -558,6 +570,11 @@ void StageProcessor::setStateInformation( const void* data, int sizeInBytes )
         const auto map = juce::StringArray::fromTokens( state.getProperty( "stageMidi" ).toString(), ",", "" );
         if( map.size() == (int)NumTargets )
             for( int t = 0; t < (int)NumTargets; ++t ) stageMap[(size_t)t].store( map[t].getIntValue() );
+    }
+    if( state.hasProperty( "colours" ) )
+    {
+        const auto cols = juce::StringArray::fromTokens( state.getProperty( "colours" ).toString(), ",", "" );
+        for( int i = 0; i < NumInstruments && i < cols.size(); ++i ) colours[(size_t)i].store( (juce::uint32)cols[i].getHexValue32() );
     }
     padsShownFor = -2;
     ++changed;

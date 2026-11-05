@@ -27,6 +27,7 @@ public:
     void favoriteClicked( int slot );
     void showStageMidiMenu();
     void refreshFavorites();
+    void showColourMenu( int instrument );
         void resized() override;
         void paint( juce::Graphics& ) override;
 
@@ -48,6 +49,7 @@ private:
     void favoriteClicked( int slot );
     void showStageMidiMenu();
     void refreshFavorites();
+    void showColourMenu( int instrument );
 
     StageProcessor& proc;
     std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;

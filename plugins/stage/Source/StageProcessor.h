@@ -20,6 +20,9 @@ public:
     static constexpr int NumInstruments = 5;
     struct Info { const char* name; const char* blurb; juce::uint32 colour; int keylabIcon; };
     static const Info& info( int i ); // "E-Piano", "Mono", "Poly", "Penta", "FM"
+    // Each instrument's colour (screen and KeyLab pads); you can pick your own (saved with the app).
+    juce::Colour instrumentColour( int i ) const { return juce::Colour( colours[(size_t)juce::jlimit( 0, NumInstruments - 1, i )].load() ); }
+    void setInstrumentColour( int i, juce::Colour c );
 
     // Pick an instrument / a sound (message thread). The audio swap happens at the next audio block.
     void selectInstrument( int index );
@@ -114,6 +117,7 @@ private:
     juce::MidiBuffer knobMidi; // KeyLab knob / fader moves waiting for the audio thread
 
     std::array<Favorite, NumFavorites> favs;
+    std::array<std::atomic<juce::uint32>, NumInstruments> colours;
     std::array<std::atomic<int>, NumTargets> stageMap; // key per target (see keyFor), 0 = none
     std::atomic<int> learning{ -1 };
     juce::AbstractFifo actionFifo{ 64 };

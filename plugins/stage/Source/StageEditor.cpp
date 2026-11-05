@@ -10,7 +10,7 @@ namespace
 {
     const juce::Colour barBg{ 0xff141416 }, panel{ 0xff1c1c20 }, barLine{ 0xff3a3a40 }, cream{ 0xfff3ede2 }, dim{ 0xffa39d94 },
         good{ 0xff7bd88f }, warn{ 0xffe8b04a };
-    juce::Colour colourOf( int i ) { return juce::Colour( StageProcessor::info( i ).colour ); }
+    juce::Colour colourOf( StageProcessor& p, int i ) { return p.instrumentColour( i ); }
 
     void styleButton( juce::TextButton& b, juce::Colour on )
     {
@@ -46,10 +46,10 @@ void StageEditor::SoundColumn::paint( juce::Graphics& g )
     g.fillAll( panel );
     auto top = getLocalBounds().removeFromTop( 40 );
     const bool playing = proc.getActiveInstrument() == inst;
-    g.setColour( playing ? colourOf( inst ) : cream );
+    g.setColour( playing ? colourOf( proc, inst ) : cream );
     g.setFont( juce::FontOptions( 18.f, juce::Font::bold ) );
     g.drawText( StageProcessor::info( inst ).name, top.reduced( 12, 0 ), juce::Justification::centredLeft );
-    g.setColour( colourOf( inst ) );
+    g.setColour( colourOf( proc, inst ) );
     g.fillRect( top.removeFromBottom( 2 ).withTrimmedRight( playing ? 0 : getWidth() * 3 / 4 ) );
 }
 
@@ -62,12 +62,12 @@ void StageEditor::SoundColumn::paintListBoxItem( int row, juce::Graphics& g, int
     auto r = juce::Rectangle<int>( 0, 0, w, h ).reduced( 6, 2 );
     if( playing )
     {
-        g.setColour( colourOf( inst ) );
+        g.setColour( colourOf( proc, inst ) );
         g.fillRoundedRectangle( r.toFloat(), 5.f );
     }
     else if( proc.instrument( inst ).getCurrentProgram() == row ) // this instrument's sound, ready to go
     {
-        g.setColour( colourOf( inst ).withAlpha( 0.22f ) );
+        g.setColour( colourOf( proc, inst ).withAlpha( 0.22f ) );
         g.fillRoundedRectangle( r.toFloat(), 5.f );
     }
     if( cursor ) // where the KeyLab knob is pointing
@@ -92,8 +92,11 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
         b.setButtonText( StageProcessor::info( i ).name );
         b.setTooltip( StageProcessor::info( i ).blurb );
         b.setRadioGroupId( 1 );
-        styleButton( b, colourOf( i ) );
-        b.onClick = [this, i] { proc.selectInstrument( i ); };
+        styleButton( b, colourOf( proc, i ) );
+        b.onClick = [this, i] {
+            if( editFavsButton.getToggleState() || juce::ModifierKeys::getCurrentModifiers().isPopupMenu() ) showColourMenu( i );
+            else proc.selectInstrument( i );
+        };
         addAndMakeVisible( b );
 
         columns.add( new SoundColumn( proc, i ) );
@@ -173,11 +176,31 @@ void StageEditor::refresh()
 {
     const int a = proc.getActiveInstrument();
     for( int i = 0; i < StageProcessor::NumInstruments; ++i )
+    {
         buttons[(size_t)i].setToggleState( i == a, juce::dontSendNotification );
+        buttons[(size_t)i].setColour( juce::TextButton::buttonOnColourId, colourOf( proc, i ) );
+    }
     showInstrument( a );
     for( auto* c : columns ) { c->refresh(); c->repaint(); }
     refreshFavorites();
     repaint( 0, 0, getWidth(), BarHeight + SoundBarHeight + FavBarHeight );
+}
+
+void StageEditor::showColourMenu( int inst )
+{
+    static const std::pair<const char*, juce::uint32> choices[] = {
+        { "Amber", 0xffd9a35b }, { "Orange", 0xffff9f43 }, { "Coral", 0xffff7b54 }, { "Gold", 0xffe8b04a }, { "Teal", 0xff63c5b5 },
+        { "Red", 0xffe0453a }, { "Pink", 0xffff6fb5 }, { "Purple", 0xffa77bff }, { "Blue", 0xff4f8dff }, { "Cyan", 0xff3fd0e8 },
+        { "Green", 0xff5fd36a }, { "Lime", 0xffc4e83f },
+    };
+    juce::PopupMenu m;
+    m.addSectionHeader( juce::String( "Colour for " ) + StageProcessor::info( inst ).name + " (screen and pads)" );
+    for( int k = 0; k < (int)std::size( choices ); ++k )
+        m.addColouredItem( 1 + k, choices[k].first, juce::Colour( choices[k].second ), true,
+                           proc.instrumentColour( inst ) == juce::Colour( choices[k].second ) );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( buttons[(size_t)inst] ), [this, inst]( int r ) {
+        if( r > 0 ) proc.setInstrumentColour( inst, juce::Colour( choices[r - 1].second ) );
+    } );
 }
 
 void StageEditor::refreshFavorites()
@@ -192,7 +215,7 @@ void StageEditor::refreshFavorites()
         b.setButtonText( juce::String( i + 1 ) + ( name.isEmpty() ? juce::String( edit ? "  +" : "" ) : "  " + name ) );
         b.setTooltip( f.isEmpty() ? "Empty: tap to save the playing sound here"
                                   : juce::String( StageProcessor::info( f.inst ).name ) + ": " + name + "   (" + proc.describeTarget( i ) + ")" );
-        const auto col = f.isEmpty() ? juce::Colour( 0xff1e1e22 ) : juce::Colour( StageProcessor::info( f.inst ).colour );
+        const auto col = f.isEmpty() ? juce::Colour( 0xff1e1e22 ) : proc.instrumentColour( f.inst );
         b.setColour( juce::TextButton::buttonColourId, i == cur ? col : ( f.isEmpty() ? col : col.withMultipliedBrightness( 0.32f ) ) );
         b.setColour( juce::TextButton::textColourOffId, i == cur ? juce::Colours::black : ( f.isEmpty() ? dim : cream ) );
     }
@@ -324,7 +347,7 @@ void StageEditor::paint( juce::Graphics& g )
     const int a = proc.getActiveInstrument();
     const int s = proc.instrument( a ).getCurrentProgram();
     auto text = sb.withTrimmedLeft( 14 + 110 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 );
-    g.setColour( colourOf( a ) );
+    g.setColour( colourOf( proc, a ) );
     g.setFont( juce::FontOptions( 15.f, juce::Font::bold ) );
     const auto instText = juce::String( StageProcessor::info( a ).name ) + "  " + juce::String( s + 1 ) + "/" + juce::String( proc.numSounds( a ) );
     g.drawText( instText, text.removeFromLeft( 150 ), juce::Justification::centredLeft );
