@@ -57,19 +57,22 @@ namespace openbeat::epiano
         Level,
         Drive,   // amp overdrive: warm crunch on the whole instrument
         Chorus,  // stereo chorus, the classic neo-soul keys shimmer
+        Bass,    // 3-band EQ, 0.5 = flat, 0 / 1 = -12 / +12 dB: low shelf at 120 Hz
+        Mid,     //   peak at 900 Hz (+-10 dB)
+        Treble,  //   high shelf at 4.5 kHz
         NumParams
     };
 
     // Names used as property keys in the KICK project file and on screen.
     inline const char* paramKey( int Id )
     {
-        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive", "chorus" };
+        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive", "chorus", "eqBass", "eqMid", "eqTreble" };
         return ( Id >= 0 && Id < NumParams ) ? keys[Id] : "";
     }
 
     inline const char* paramLabel( int Id )
     {
-        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive", "Chorus" };
+        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive", "Chorus", "Bass", "Mid", "Treble" };
         return ( Id >= 0 && Id < NumParams ) ? labels[Id] : "";
     }
 
@@ -163,23 +166,23 @@ namespace openbeat::epiano
     // and the reed presets the recorded reed piano (Studio Reed). Without a sample bank those
     // fall back to the modelled Tine and Reed, which are also there to pick in Model.
     // The first three are the neo-soul / R&B set; the first one is the default.
-    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus
+    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus bass  mid   treble
     inline const std::array<Preset, 13>& factoryPresets()
     {
         static const std::array<Preset, 13> p = { {
-            { "Neo Soul", { 0.25f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f } },
-            { "Velvet R&B", { 0.25f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f } },
-            { "Dirty Neo", { 0.25f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f } },
-            { "Classic Tines", { 0.25f, 0.50f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f } },
-            { "Suitcase Trem", { 0.25f, 0.50f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f } },
-            { "Lofi Dusty", { 0.25f, 0.22f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.72f, 0.15f, 0.30f } },
-            { "Bell Ballad", { 0.25f, 0.60f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f } },
-            { "Funky Bark", { 0.25f, 0.60f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.86f, 0.10f, 0.00f } },
-            { "Reed Classic", { 0.75f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f } },
-            { "Reed Vibrato", { 0.75f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f } },
-            { "Reed Grit", { 0.75f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f } },
-            { "Electric Grand", { 0.5f, 0.55f, 0.45f, 0.55f, 0.50f, 0.00f, 0.35f, 0.70f, 0.35f, 0.50f, 0.75f, 0.05f, 0.30f } },
-            { "Ballad Grand", { 0.5f, 0.62f, 0.35f, 0.65f, 0.55f, 0.00f, 0.35f, 0.65f, 0.40f, 0.60f, 0.75f, 0.00f, 0.65f } },
+            { "Neo Soul", { 0.25f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f, 0.50f, 0.50f, 0.50f } },
+            { "Velvet R&B", { 0.25f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f, 0.50f, 0.50f, 0.50f } },
+            { "Dirty Neo", { 0.25f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f, 0.50f, 0.50f, 0.50f } },
+            { "Classic Tines", { 0.25f, 0.50f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
+            { "Suitcase Trem", { 0.25f, 0.50f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
+            { "Lofi Dusty", { 0.25f, 0.22f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.72f, 0.15f, 0.30f, 0.50f, 0.50f, 0.50f } },
+            { "Bell Ballad", { 0.25f, 0.60f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f, 0.50f, 0.50f, 0.50f } },
+            { "Funky Bark", { 0.25f, 0.60f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.86f, 0.10f, 0.00f, 0.50f, 0.50f, 0.50f } },
+            { "Reed Classic", { 0.75f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
+            { "Reed Vibrato", { 0.75f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
+            { "Reed Grit", { 0.75f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f, 0.50f, 0.50f, 0.50f } },
+            { "Electric Grand", { 0.5f, 0.55f, 0.45f, 0.55f, 0.50f, 0.00f, 0.35f, 0.70f, 0.35f, 0.50f, 0.75f, 0.05f, 0.30f, 0.50f, 0.50f, 0.50f } },
+            { "Ballad Grand", { 0.5f, 0.62f, 0.35f, 0.65f, 0.55f, 0.00f, 0.35f, 0.65f, 0.40f, 0.60f, 0.75f, 0.00f, 0.65f, 0.50f, 0.50f, 0.50f } },
         } };
         return p;
     }
@@ -217,10 +220,59 @@ namespace openbeat::epiano
             set( A * ( ( A + 1 ) + ( A - 1 ) * c + sA ), -2 * A * ( ( A - 1 ) + ( A + 1 ) * c ), A * ( ( A + 1 ) + ( A - 1 ) * c - sA ),
                  ( A + 1 ) - ( A - 1 ) * c + sA, 2 * ( ( A - 1 ) - ( A + 1 ) * c ), ( A + 1 ) - ( A - 1 ) * c - sA );
         }
+        void lowShelf( float fs, float f, float dB )
+        {
+            const float A = std::pow( 10.f, dB / 40.f ), w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / 2 * std::sqrt( 2.f );
+            const float sA = 2 * std::sqrt( A ) * al;
+            set( A * ( ( A + 1 ) - ( A - 1 ) * c + sA ), 2 * A * ( ( A - 1 ) - ( A + 1 ) * c ), A * ( ( A + 1 ) - ( A - 1 ) * c - sA ),
+                 ( A + 1 ) + ( A - 1 ) * c + sA, -2 * ( ( A - 1 ) + ( A + 1 ) * c ), ( A + 1 ) + ( A - 1 ) * c - sA );
+        }
         void peak( float fs, float f, float q, float dB )
         {
             const float A = std::pow( 10.f, dB / 40.f ), w = 6.2831853f * f / fs, c = std::cos( w ), al = std::sin( w ) / ( 2 * q );
             set( 1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A );
+        }
+    };
+
+    // Tube amp: a preamp triode and a power stage, the way a guitar/keys amp distorts.
+    // - Both stages are smooth saturators with anti-aliasing (the waveshaper's integral is
+    //   differenced, so loud hits don't fold harsh, "digital" overtones back down).
+    // - The preamp tube is biased off-centre, so it adds mostly 2nd harmonic (warm, thick). Playing
+    //   harder pushes the bias further (grid current), so the tone thickens as you dig in, not just
+    //   gets louder.
+    // - Sag: on loud passages the power supply droops, so the amp gives a little and "blooms"
+    //   instead of hitting a hard ceiling; it recovers over a fraction of a second.
+    struct Tube
+    {
+        float xp1{ 0 }, Fp1{ 0 }, xp2{ 0 }, Fp2{ 0 }, env{ 0 }, sag{ 0 };
+
+        static float logCosh( float x )
+        {
+            const float a = std::fabs( x );
+            return a + std::log1p( std::exp( -2.f * a ) ) - 0.69314718f;
+        }
+        static float adaa( float x, float& xp, float& Fp )
+        {
+            const float F = logCosh( x ), d = x - xp;
+            const float y = std::fabs( d ) < 1e-4f ? std::tanh( 0.5f * ( x + xp ) ) : ( F - Fp ) / d;
+            xp = x, Fp = F;
+            return y;
+        }
+        // In: the signal. Gain/Bias: the preamp's drive and resting bias. Dyn: how much playing
+        // harder shifts the bias. SagAmt: how much the supply droops. EnvA/EnvR, SagA/SagR: per-sample
+        // smoothing factors. Comp: brings the level back to unity for quiet signals.
+        float process( float In, float Gain, float Bias, float Dyn, float SagAmt, float EnvA, float EnvR, float SagA, float SagR, float Comp )
+        {
+            const float a = std::fabs( In );
+            env += ( a - env ) * ( a > env ? EnvA : EnvR );
+            const float b  = Bias + Dyn * std::min( env * Gain, 1.5f );
+            const float u  = In * Gain / ( 1.f + SagAmt * sag ) + b;
+            const float y1 = adaa( u, xp1, Fp1 ) - std::tanh( b );
+            const float m  = std::fabs( y1 );
+            sag += ( m - sag ) * ( m > sag ? SagA : SagR );
+            // power stage: symmetric, gentler (odd harmonics only when pushed hard)
+            const float y2 = adaa( y1 * 1.3f, xp2, Fp2 ) / 1.3f;
+            return y2 * Comp;
         }
     };
 
@@ -242,8 +294,8 @@ namespace openbeat::epiano
                 thump.peak( fs, 105.f, 1.1f, 3.f );
                 body.peak( fs, 260.f, 0.8f, 2.5f );
                 clang.peak( fs, 1300.f, 1.0f, -3.5f );
-                presence.peak( fs, 3000.f, 0.9f, -2.f );
-                top.lowPass( fs, 5800.f, 0.7f );
+                presence.peak( fs, 3000.f, 0.9f, -1.f );
+                top.lowPass( fs, 7500.f, 0.7f );
                 return;
             }
             if( Reed )
@@ -348,6 +400,9 @@ namespace openbeat::epiano
             cabL.prepare( fs, cabReed, cabStudio ), cabR.prepare( fs, cabReed, cabStudio );
             trebleL = Biquad{}, trebleR = Biquad{};
             trebleTone = -1;
+            tubeL = Tube{}, tubeR = Tube{};
+            eqLowL = eqLowR = eqMidL = eqMidR = eqHighL = eqHighR = Biquad{};
+            eqSet[0] = eqSet[1] = eqSet[2] = -1;
             std::memset( chBufL, 0, sizeof( chBufL ) ), std::memset( chBufR, 0, sizeof( chBufR ) );
             chPos = 0, chPhase = 0;
             chLp = 1.f - std::exp( -6.2831853f * 5000.f / fs ), chLpL = chLpR = 0;
@@ -383,10 +438,16 @@ namespace openbeat::epiano
             // chords), so it starts hotter there.
             // Studio: a little more tube in the path, so hard hits round off and thicken the way a
             // recording through a real amp does.
-            const float drvGain  = ( reed ? 2.0f : studio ? 2.4f : 1.6f ) + drv * drv * 14.f;
+            const float drvGain  = ( reed ? 2.0f : studio ? 2.4f : 1.6f ) + drv * drv * 32.f;
             const float drvBias  = ( reed ? 0.22f : studio ? 0.16f : 0.1f ) + 0.1f * drv;
-            const float drvTb    = fastTanh( drvBias );
-            const float drvComp  = 0.3f / ( fastTanh( 0.3f * drvGain + drvBias ) - drvTb );
+            const float drvTb    = std::tanh( drvBias );
+            const float drvComp  = 0.3f / ( std::tanh( 0.3f * drvGain + drvBias ) - drvTb );
+            // Tube feel: how much digging in thickens the tone and how much the amp gives on loud
+            // passages. A little is always there (like the amp being on), Drive turns it up.
+            const float drvDyn   = 0.08f + 0.5f * drv;
+            const float drvSag   = 0.15f + 0.6f * drv * drv;
+            const float tubeEnvA = 1.f - std::exp( -1.f / ( 0.004f * fs ) ), tubeEnvR = 1.f - std::exp( -1.f / ( 0.12f * fs ) );
+            const float tubeSagA = 1.f - std::exp( -1.f / ( 0.025f * fs ) ), tubeSagR = 1.f - std::exp( -1.f / ( 0.25f * fs ) );
             const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
 
             // Glue: a slow, gentle (about 1.5:1) opto-style compressor before the amp, the way a
@@ -403,6 +464,14 @@ namespace openbeat::epiano
             // sound. Mix and sweep width both follow the knob.
             // Filter's treble shelf at 1.8 kHz: -9 dB fully down (dark, round) to +12 dB fully up
             // (bright, glassy). Recomputed only when the knob moves.
+            if( std::fabs( p[Bass] - eqSet[0] ) > 0.004f || std::fabs( p[Mid] - eqSet[1] ) > 0.004f || std::fabs( p[Treble] - eqSet[2] ) > 0.004f )
+            {
+                eqSet[0] = p[Bass], eqSet[1] = p[Mid], eqSet[2] = p[Treble];
+                Biquad n;
+                n.lowShelf( fs, 120.f, ( p[Bass] - 0.5f ) * 24.f ), Cabinet::copyCoefs( eqLowL, n ), Cabinet::copyCoefs( eqLowR, n );
+                n.peak( fs, 900.f, 0.8f, ( p[Mid] - 0.5f ) * 20.f ), Cabinet::copyCoefs( eqMidL, n ), Cabinet::copyCoefs( eqMidR, n );
+                n.highShelf( fs, 4500.f, ( p[Treble] - 0.5f ) * 24.f ), Cabinet::copyCoefs( eqHighL, n ), Cabinet::copyCoefs( eqHighR, n );
+            }
             if( std::fabs( p[Tone] - trebleTone ) > 0.004f )
             {
                 trebleTone = p[Tone];
@@ -460,8 +529,8 @@ namespace openbeat::epiano
                     const float squeeze = compEnv > 0.22f ? std::pow( 0.22f / compEnv, 0.33f ) : 1.f;
                     l *= squeeze, r *= squeeze;
 
-                    l = ( fastTanh( l * drvGain + drvBias ) - drvTb ) * drvComp;
-                    r = ( fastTanh( r * drvGain + drvBias ) - drvTb ) * drvComp;
+                    l = tubeL.process( l, drvGain, drvBias, drvDyn, drvSag, tubeEnvA, tubeEnvR, tubeSagA, tubeSagR, drvComp );
+                    r = tubeR.process( r, drvGain, drvBias, drvDyn, drvSag, tubeEnvA, tubeEnvR, tubeSagA, tubeSagR, drvComp );
                     drvL += drvLp * ( l - drvL );
                     drvR += drvLp * ( r - drvR );
                     l = drvL, r = drvR;
@@ -490,6 +559,8 @@ namespace openbeat::epiano
                     }
                     l = cabL.process( trebleL.process( l * gl ) );
                     r = cabR.process( trebleR.process( r * gr ) );
+                    l = eqHighL.process( eqMidL.process( eqLowL.process( l ) ) );
+                    r = eqHighR.process( eqMidR.process( eqLowR.process( r ) ) );
 
                     // Room: a real electric piano is heard through a speaker in a room, never
                     // straight from the circuit. A handful of soft early reflections, different on
@@ -1200,6 +1271,9 @@ namespace openbeat::epiano
         float trGl{ 1 }, trGr{ 1 }; // opto tremolo cell state
         Biquad trebleL, trebleR;    // Filter's treble shelf
         float  trebleTone{ -1 };
+        Tube   tubeL, tubeR;
+        Biquad eqLowL, eqLowR, eqMidL, eqMidR, eqHighL, eqHighR; // 3-band EQ
+        float  eqSet[3]{ -1, -1, -1 };
         Cabinet cabL, cabR;
         bool    cabReed{ false }, cabStudio{ false };
 
