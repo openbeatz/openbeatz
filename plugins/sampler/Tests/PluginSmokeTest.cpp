@@ -399,6 +399,9 @@ int main( int argc, char** argv )
         check( proc.browsing(), "KeyLab Browse button opens the sample browser" );
         bool found = false;
         ev( keylab::Turn, -100 );
+        // where an iCloud Drive "Samples" folder exists (a real Mac), the browser starts there: step into ours
+        const bool startsInCloud = proc.keyLabLines().second == "[OB SPL3000 files]";
+        if( startsInCloud ) { ev( keylab::Press ); ev( keylab::Turn, -100 ); }
         for( int i = 0; i < 50 && !found; ++i ) { if( proc.keyLabLines().second == "[zz browse test]" ) found = true; else ev( keylab::Turn, 1 ); }
         check( found, "the browser lists folders" );
         ev( keylab::Press );
@@ -420,6 +423,7 @@ int main( int argc, char** argv )
         proc.engine.clearSample( empty );
         ev( keylab::Context1 );
         ev( keylab::Context1 );
+        if( startsInCloud ) ev( keylab::Context1 ); // one level more
         check( !proc.browsing(), "Up, Up leaves the browser" );
         dir.deleteRecursively();
     }
