@@ -204,6 +204,7 @@ private:
     // need the message thread (files, chop, resample ...) go through a small queue.
     std::atomic<int> activeProfile{ (int)Profile::KeyLab };
     int profileTick = 0;
+    juce::String lowLatencyDevice;
     void detectController();
     bool handleMpk( int cc, int value );
     bool mpkShiftActive() const;

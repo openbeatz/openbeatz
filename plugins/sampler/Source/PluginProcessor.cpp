@@ -515,7 +515,25 @@ void SplProcessor::timerCallback()
         midiScanTick = 0;
         openAllMidiInputs();
         if( auto* holder = juce::StandalonePluginHolder::getInstance() )
+        {
             if( getTotalNumInputChannels() > 0 && (bool)holder->getMuteInputValue().getValue() ) holder->getMuteInputValue().setValue( false );
+            // pads should feel instant: ask the audio device for a small buffer (128 samples,
+            // ~2.7 ms at 48 kHz) once per device; a size picked later in the audio settings stays
+            if( auto* dev = holder->deviceManager.getCurrentAudioDevice() )
+                if( dev->getName() != lowLatencyDevice )
+                {
+                    lowLatencyDevice = dev->getName();
+                    int best = dev->getCurrentBufferSizeSamples();
+                    for( int sz : dev->getAvailableBufferSizes() )
+                        if( sz >= 64 && sz <= 128 && ( best > 128 || sz > best ) ) best = sz;
+                    if( best < dev->getCurrentBufferSizeSamples() )
+                    {
+                        auto setup = holder->deviceManager.getAudioDeviceSetup();
+                        setup.bufferSize = best;
+                        holder->deviceManager.setAudioDeviceSetup( setup, true );
+                    }
+                }
+        }
     }
    #endif
 

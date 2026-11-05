@@ -25,7 +25,7 @@ namespace
         { "decay", "Decay", 0.f, 1.f, 1.f, nullptr, 0, false },
         { "cutoff", "Filter", 0.f, 1.f, 1.f, nullptr, 0, false },
         { "reso", "Reso", 0.f, 1.f, 0.1f, nullptr, 0, false },
-        { "velsens", "Velocity", 0.f, 1.f, 0.7f, nullptr, 0, false },
+        { "velsens", "Velocity", 0.f, 1.f, 0.85f, nullptr, 0, false },
         { "mode", "Mode", 0.f, 1.f, 0.f, modeNames, 2, true },
         { "loop", "Loop", 0.f, 1.f, 0.f, offOn, 2, true },
         { "reverse", "Reverse", 0.f, 1.f, 0.f, offOn, 2, true },
