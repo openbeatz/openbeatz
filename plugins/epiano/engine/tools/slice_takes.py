@@ -9,6 +9,7 @@ to hard, letting each note ring out. The key comes from the file name ("C4.wav",
 For every take it finds each hit, cuts it out (a tiny fade-in, the tail trimmed where
 it reaches the noise floor), sorts the hits by how hard they were played and writes
     <out>/<NOTE>_<MIDI>_v<k>.wav      k = 1 (softest) .. N (hardest)
+    <out>/<NOTE>_<MIDI>_rel<k>.wav    short struck-and-released notes (damper sound)
 It never changes a hit's level, so the loudness between soft and hard is kept.
 
 It also prints a quality report per take: peak level, clipping, noise floor, mains
@@ -193,9 +194,18 @@ def analyse(path, out_dir=None):
     if midi is not None and all(hh["midi"] in (None, midi) for hh in hits):
         for hh in hits:
             hh["midi"] = midi
-    groups = {}
+    groups, releases = {}, {}
     for hh in hits:
-        groups.setdefault(hh["midi"], []).append(hh)
+        # A short note (struck and let go within ~2 s) is a damper / release sample, not a touch layer.
+        (releases if hh["len"] < 2.0 else groups).setdefault(hh["midi"], []).append(hh)
+    if out_dir:
+        for m, g in releases.items():
+            if m is None:
+                continue
+            os.makedirs(out_dir, exist_ok=True)
+            for k, hh in enumerate(sorted(g, key=lambda hh: hh["strike"]), 1):
+                write_wav(os.path.join(out_dir, f"{name_of(m).replace('#', 's')}_{m:03d}_rel{k}.wav"), hh["seg"], sr)
+    report["releases"] = sum(len(g) for g in releases.values())
 
     reports = []
     for m in sorted(groups, key=lambda k: (k is None, k or 0)):
@@ -268,6 +278,7 @@ def main():
                 print(f"  tuning {r.get('cents', float('nan')):+.1f} cents, touch range {r['touch_range_db']:.0f} dB, biggest gap {r['biggest_gap_db']:.1f} dB")
                 print(f"  hit levels (dBFS): {r['levels']}")
                 print(f"  ring lengths (s):  {r['lengths']}")
+            print(f"  short damper/release notes in this file: {r.get('releases', 0)}")
             for t in advice(r):
                 print("  * " + t)
 
