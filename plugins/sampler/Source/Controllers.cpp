@@ -20,15 +20,15 @@ namespace mpk
     constexpr int JoyUpDown = 2, JoyLeftRight = 12;
     // The MPK's own Shift button sends nothing, and its transport buttons send only presses (127,
     // no release). So << is SPL's Shift: tap it, then a pad / button / knob does its second job.
-    // Knob turns keep Shift on (3 s after the last turn); a pad or button uses it up; << again cancels.
+    // Knob turns keep Shift on (10 s after the last turn); a pad or button uses it up; << again cancels.
     constexpr int ShiftCC = Rewind;
-    constexpr juce::uint32 LatchedShiftMs = 3000;
+    constexpr juce::uint32 LatchedShiftMs = 10000;
 
     // K1-K8 without and with Shift
     enum Knob { KTune, KDecay, KFilter, KReso, KAttack, KStart, KEnd, KLevel,
-                KSwing, KTempo, KMaster, KPan, KFine, KMuffle, KPickPad, KBank };
+                KSwing, KTempo, KMaster, KPan, KFine, KStartFine, KEndFine, KBank, KMuffle, KPickPad };
     constexpr Knob layer1[8] = { KTune, KDecay, KFilter, KReso, KAttack, KStart, KEnd, KLevel };
-    constexpr Knob layer2[8] = { KSwing, KTempo, KMaster, KPan, KFine, KMuffle, KPickPad, KBank };
+    constexpr Knob layer2[8] = { KSwing, KTempo, KMaster, KPan, KFine, KStartFine, KEndFine, KBank };
 
     // Shift + pad 1-16 (MPC style)
     const char* const shiftPadNames[16] = { "Undo", "Redo", "Erase", "Click",
@@ -137,6 +137,8 @@ bool SplProcessor::handleMpk( int cc, int v )
             case mpk::KMaster: mpkMs[(size_t)k] = now; setParam( "master", engine.masterLevel() + 0.01f * (float)d ); break;
             case mpk::KPan: nudgePad( sel, Pan, d, mpkMs[(size_t)k] ); break;
             case mpk::KFine: nudgePad( sel, Fine, d, mpkMs[(size_t)k] ); break;
+            case mpk::KStartFine: nudgePad( sel, Start, d, mpkMs[(size_t)k], true ); break;
+            case mpk::KEndFine: nudgePad( sel, End, d, mpkMs[(size_t)k], true ); break;
             case mpk::KMuffle:
                 mpkMs[(size_t)k] = now;
                 modWheel = juce::jlimit( 0.f, 1.f, modWheel.load() + (float)d / 127.f );
@@ -323,7 +325,7 @@ juce::String SplProcessor::controllerMapText() const
 {
     if( profile() == Profile::MpkMiniPlus )
         return "MPK Mini Plus (its MPC program): pads = pads 1-16 (Pad Bank A / B). Knobs K1-K8 = Tune, Decay, Filter, Reso, Attack, Start, End, Level "
-               "of the picked pad (turn slowly for fine steps). Tap << = Shift (SHIFT shows on the screen; << again = off): K1-K8 = Swing, Tempo, Master, Pan, Fine, Muffle, Pick pad, Bank A-D. "
+               "of the picked pad (turn slowly for fine steps). Tap << = Shift (SHIFT shows on the screen; << again = off): K1-K8 = Swing, Tempo, Master, Pan, Fine tune, Start (fine), End (fine), Bank A-D. The MPK's own Shift button can't be seen by apps: use <<. "
                "Transport: Play, Stop, Rec (overdub), >> = next sequence, Shift + >> = previous. Shift + Stop = Undo, Shift + Play = Tap tempo, Shift + Rec = Resample. "
                "Shift + pads 1-16 = Undo, Redo, Erase, Click / Note repeat, Crop, 16 levels, Count-in / Quantize, Bars, Double, "
                "Clear hits / Resample, Record in, Browse, Chop 8. Browsing: K8 = next sample (you hear it), >> = load onto the picked pad, << = up / out. "

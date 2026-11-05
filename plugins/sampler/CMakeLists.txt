@@ -14,7 +14,7 @@ elseif(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(OBSPL3000 VERSION 1.4.0 LANGUAGES C CXX)
+project(OBSPL3000 VERSION 1.5.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()

@@ -666,6 +666,7 @@ void SplEditor::timerCallback()
         seenUi = ui; seenEngine = en; seenSel = proc.selectedPad.load();
         refreshPadControls();
         if( selChanged ) wave.zoomAll();
+        if( wave.isVisible() ) wave.repaint(); // a knob moved start / end: show it now
         playButton.setToggleState( e.isRunning(), juce::dontSendNotification );
         recButton.setToggleState( e.isRecording(), juce::dontSendNotification );
         clickButton.setToggleState( e.clickOn(), juce::dontSendNotification );

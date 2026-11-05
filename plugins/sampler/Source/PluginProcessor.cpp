@@ -299,18 +299,18 @@ void SplProcessor::handleController( int cc, int value )
 }
 
 // One pad setting moved by d knob clicks: fine steps when turned slowly, bigger ones when fast.
-void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs )
+void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs, bool fine )
 {
     const auto now = juce::Time::getMillisecondCounter();
     const auto dt = now - lastMs;
     lastMs = now;
     const int speed = dt > 60 ? 0 : dt > 30 ? 1 : dt > 15 ? 2 : 3;
     const auto& info = padParamInfo( pp );
-    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 1, 4, 12, 40 }, knobSteps[] = { 1, 3, 8, 20 };
+    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 2, 8, 24, 80 }, trimFine[] = { 1, 1, 2, 4 }, knobSteps[] = { 1, 3, 8, 20 };
     float step;
     if( pp == Tune ) step = 1.f;
     else if( pp == Fine ) step = (float)fineSteps[speed];
-    else if( pp == Start || pp == End ) step = (float)trimSteps[speed] / 8000.f;
+    else if( pp == Start || pp == End ) step = fine ? (float)trimFine[speed] / 16000.f : (float)trimSteps[speed] / 8000.f;
     else step = ( info.max - info.min ) * (float)knobSteps[speed] / 200.f;
     float nv = juce::jlimit( info.min, info.max, engine.padParam( p, pp ) + step * (float)d );
     if( pp == Start ) nv = juce::jmin( nv, engine.padParam( p, End ) - 0.0005f );
@@ -477,7 +477,7 @@ void SplProcessor::timerCallback()
                     text = juce::String( engine.padParam( pad, pp ) * smp->frames() / smp->rate, 3 ) + " s";
             popup( juce::String( padParamInfo( pp ).label ) + " " + padName( pad ).substring( 0, 6 ), text );
         }
-        else if( !auditioned && stamp != 0 && (int)juce::Time::getMillisecondCounter() - stamp > 300 )
+        else if( !auditioned && stamp != 0 && (int)juce::Time::getMillisecondCounter() - stamp > 250 )
         {
             auditioned = true;
             const int pp = editParam.load();

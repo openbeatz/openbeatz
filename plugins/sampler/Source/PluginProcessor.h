@@ -198,7 +198,7 @@ private:
     std::array<bool, NumTargets> buttonDown{};
     std::array<juce::uint32, NumTargets> lastPressMs{};
     int knobDelta( int t, int v );
-    void nudgePad( int pad, int pp, int d, juce::uint32& lastMs );
+    void nudgePad( int pad, int pp, int d, juce::uint32& lastMs, bool fine = false );
 
     // controller profiles (Controllers.cpp). The MPK handling runs on the audio thread; jobs that
     // need the message thread (files, chop, resample ...) go through a small queue.

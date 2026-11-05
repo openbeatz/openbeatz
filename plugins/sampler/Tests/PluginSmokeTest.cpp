@@ -357,9 +357,15 @@ int main( int argc, char** argv )
         pump( 100 );
         check( proc.engine.clickOn() != clickWas && !proc.mpkShiftShown(), "Shift + pad 4 toggles the click and Shift goes off" );
         proc.engine.setClick( clickWas );
-        // Shift + K7 picks the pad (Shift stays while turning)
-        cc( 115, 127 ); cc( 76, 40 ); cc( 76, 44 ); cc( 76, 48 );
-        check( proc.selectedPad.load() == 4 && proc.mpkShiftShown(), "Shift + K7 picks pads" );
+        // Shift + K1 = swing (shows on the app's swing control), Shift + K7 = fine end (Shift stays while turning)
+        const float swingWas = proc.params.getRawParameterValue( "swing" )->load();
+        cc( 115, 127 ); cc( 70, 66 ); cc( 70, 70 );
+        check( proc.params.getRawParameterValue( "swing" )->load() > swingWas + 1.f && std::abs( proc.engine.swingPercent() - proc.params.getRawParameterValue( "swing" )->load() ) < 0.01f,
+               "Shift + K1 turns the swing up" );
+        const float endWas = proc.engine.padParam( 2, End );
+        cc( 76, 40 ); cc( 76, 36 );
+        check( proc.engine.padParam( 2, End ) < endWas && proc.engine.padParam( 2, End ) > endWas - 0.002f && proc.mpkShiftShown(), "Shift + K7 trims the end in fine steps" );
+        proc.engine.setPadParam( 2, End, 1.f );
         cc( 115, 127 );
         check( !proc.mpkShiftShown(), "<< again turns Shift off" );
         // Shift + >> = previous sequence
