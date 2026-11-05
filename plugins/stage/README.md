@@ -1,0 +1,74 @@
+# OpenBeatz Stage (stage keyboard app for iPad and Mac)
+
+Every OpenBeatz instrument in one app, set up like a stage keyboard, and driven from an Arturia
+KeyLab Essential mk3. Version 1.0 (shown in the app name and on screen; every test build gets the
+next number).
+
+- **E-Piano**: tine, reed and electric grand keys.
+- **Mono**: fat 3-oscillator mono bass and lead.
+- **Poly**: warm 80s poly with chorus.
+- **Penta**: two-oscillator analog poly with sync and poly-mod.
+- **FM**: 6-operator FM, loads classic .syx banks.
+
+Each instrument is the same code as its own single app (`plugins/epiano`, `mono`, `poly`, `penta`,
+`fm`), built in unchanged, so it sounds exactly the same (the smoke test checks this sample for
+sample), with the same sounds, pitch bend, mod wheel, MIDI Learn and CC map. Switching keeps every
+instrument's settings; your session saves all of them plus which one is picked.
+
+## On screen
+
+- Top: tap an instrument. Top right: whether the KeyLab is linked.
+- Under it: the playing sound, with `<` / `>` for the previous / next sound.
+- **Sounds**: every instrument's sounds side by side. Tap one to play it.
+
+## From the KeyLab Essential mk3
+
+1. Plug the KeyLab into the iPad (USB) or Mac and open the **OB Stage** app (the stand-alone app;
+   the plugin inside AUM / Logic leaves the keyboard alone).
+2. Press **Prog** on the KeyLab until it shows **DAW** (the app also asks for this when it links).
+   The dot at the top right of the app turns green: "KeyLab linked".
+3. The KeyLab screen shows the instrument and sound. Then:
+   - **Turn the big knob**: browse every sound of every instrument (one long list). The name shows
+     on the KeyLab with a `>` in front, and the app opens the sound list so you can see where you are.
+   - **Press the big knob**: load that sound. (No press for 6 seconds: back to what's playing.)
+   - **Buttons under the screen**: `<Inst` / `Inst>` jump to the previous / next instrument,
+     `<Snd` / `Snd>` load the previous / next sound right away.
+4. The other knobs and faders reach the instrument as usual, so MIDI Learn works with them.
+
+How it works: the KeyLab has a second USB-MIDI port called "DAW". The app opens that port, says
+"a DAW is here" (the same messages Ableton Live's KeyLab script uses), writes text and an icon to
+the screen, labels the four buttons, and reads the knob (CC 116, relative), its press (CC 117) and
+the buttons (CC 44-47). See `Source/KeyLab.cpp`.
+
+## Put it on your iPad
+
+1. Plug in the iPad (or use Wi-Fi once paired) and unlock it.
+2. On the Mac, run `plugins/stage/ios/open-in-xcode.sh`. Xcode opens the project.
+3. Pick the scheme **OpenBeatzStage_Standalone** and your iPad, and press **Run**.
+
+Free Apple account: to reuse the id of an app you took off the iPad, e.g. Penta:
+`OBZ_BUNDLE_ID=com.openbeatz.penta plugins/stage/ios/open-in-xcode.sh` (installing replaces that app).
+
+Private e-piano recordings (local builds only, never commit them): pass the same
+`-DOBZ_STUDIO_BANK=...` / `-DOBZ_STUDIO_REED_BANK=...` options as `plugins/epiano`.
+
+## Build on a Mac (AU + app)
+
+```bash
+cmake -S plugins/stage -B build/stage -G Xcode
+cmake --build build/stage --config Release
+cp -R "build/stage/OpenBeatzStage_artefacts/Release/AU/OpenBeatz Stage.component" ~/Library/Audio/Plug-Ins/Components/
+```
+
+## Check it without a host
+
+```bash
+cmake -S plugins/stage -B build/stage -DOBZ_BUILD_TESTS=ON
+cmake --build build/stage --target OpenBeatzStageTest
+build/stage/OpenBeatzStageTest_artefacts/*/OpenBeatzStageTest
+```
+
+## Adding more instruments later
+
+Add the plugin folder to the `foreach(s ...)` list in `CMakeLists.txt`, and one line to the table
+and the constructor in `Source/StageProcessor.cpp` (raise `NumInstruments`).

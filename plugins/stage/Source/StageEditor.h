@@ -1,0 +1,56 @@
+// The OpenBeatz Stage screen: instrument buttons and the KeyLab status on top, the playing sound with
+// previous / next under it, then either the picked instrument's own screen or the sound browser
+// (every instrument's sounds side by side; tap one to play it).
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include "StageProcessor.h"
+
+class StageEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit StageEditor( StageProcessor& );
+    ~StageEditor() override;
+
+    void paint( juce::Graphics& ) override;
+    void resized() override;
+
+    static constexpr int BarHeight = 46, SoundBarHeight = 54;
+
+    // One column of the sound browser.
+    class SoundColumn : public juce::Component, private juce::ListBoxModel
+    {
+    public:
+        SoundColumn( StageProcessor&, int instrument );
+        void refresh();
+        void resized() override;
+        void paint( juce::Graphics& ) override;
+
+    private:
+        int getNumRows() override;
+        void paintListBoxItem( int row, juce::Graphics&, int w, int h, bool selected ) override;
+        void listBoxItemClicked( int row, const juce::MouseEvent& ) override;
+
+        StageProcessor& proc;
+        const int inst;
+        juce::ListBox list;
+    };
+
+private:
+    void timerCallback() override;
+    void showInstrument( int index );
+    void setBrowser( bool on );
+    void refresh();
+
+    StageProcessor& proc;
+    std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;
+    juce::TextButton browseButton{ "Sounds" }, prevButton{ "<" }, nextButton{ ">" };
+    std::unique_ptr<juce::AudioProcessorEditor> inner; // the picked instrument's own screen
+    juce::OwnedArray<SoundColumn> columns;
+    juce::Component browser;
+    bool browserOn = false;
+    int shown = -1, seenChange = -1;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( StageEditor )
+};
