@@ -86,12 +86,19 @@ def main():
         midi = int(m.group(1))
         x, db, f0 = prepare(f, max_seconds)
         cents = 1200 * np.log2(f0 / (440 * 2 ** ((midi - 69) / 12))) if f0 > 0 else 0.0
-        if abs(cents) > 40:  # pitch read failed or a stray note: measure nothing, trust the key
+        bad = abs(cents) > 40
+        if bad:  # pitch read failed or a stray note: measure nothing, trust the key
             print(f"  {os.path.basename(f)}: tuning read {cents:+.0f} cents, ignored")
             cents = 0.0
-        keys.setdefault(midi, []).append({"x": x, "db": db, "cents": cents, "file": os.path.basename(f)})
+        keys.setdefault(midi, []).append({"x": x, "db": db, "cents": cents, "bad": bad, "file": os.path.basename(f)})
 
-    # Drop keys with a single take whose tuning was unreadable or that sit far from their neighbours.
+    # A key with one take whose pitch couldn't be read, sitting between other recorded keys, is
+    # most likely a stray note mis-filed by pitch: leave it out (its neighbours cover it).
+    for k in sorted(keys):
+        others = [o for o in keys if o != k]
+        if len(keys[k]) == 1 and keys[k][0]["bad"] and others and min(others) < k < max(others):
+            print(f"  {st.name_of(k)}: single take with an unreadable pitch, left out")
+            del keys[k]
     roots = sorted(keys)
     hard = np.array([max(t["db"] for t in keys[k]) for k in roots])
     # smooth target: running median of the hardest hits over neighbouring keys
