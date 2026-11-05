@@ -380,6 +380,7 @@ void SplProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
     if( buffer.getNumChannels() < 1 ) return;
     engine.render( buffer, n, input, liveEvents.data(), (int)liveEvents.size(), haveHost ? &host : nullptr );
+    renderPreview( buffer, n );
     for( int c = 2; c < buffer.getNumChannels(); ++c ) buffer.clear( c, 0, n );
 }
 
@@ -388,6 +389,20 @@ void SplProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiBuf
 void SplProcessor::timerCallback()
 {
     engine.collectGarbage();
+    // the browser: hear the file once the knob has stopped for a moment; free old previews
+    if( previewCountdown > 0 && --previewCountdown == 0 )
+    {
+        previewCountdown = -1;
+        if( browseOpen && juce::isPositiveAndBelow( browseIndex, (int)browseEntries.size() ) && !browseEntries[(size_t)browseIndex].isDir )
+            previewFile( browseEntries[(size_t)browseIndex].file );
+    }
+    {
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto* seen = previewSeen.load();
+        previewRetired.erase( std::remove_if( previewRetired.begin(), previewRetired.end(),
+                                              [&]( const auto& r ) { return r.first.get() != seen && now - r.second > 250; } ),
+                              previewRetired.end() );
+    }
     const int got = engine.collectRecording();
     if( got >= 0 )
     {
@@ -429,7 +444,7 @@ void SplProcessor::startKeyLab()
 {
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
     link.onConnected = [this] {
-        footerIsMenu = !menuOpen;
+        footerShown = -1;
         showFooter();
         padLit.fill( 1 );
         buttonLit.fill( 1 );

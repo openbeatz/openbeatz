@@ -100,7 +100,16 @@ public:
     void handleKeyLab( keylab::Event e );
     // The menu on the KeyLab screen (press the big knob): every job the iPad screen can do, so the
     // iPad can stay on the stand. Two lines of text, also shown on the app's LCD while it's open.
-    bool keyLabMenuOpen() const { return menuOpen; }
+    bool keyLabMenuOpen() const { return menuOpen || browseOpen; }
+    bool browsing() const { return browseOpen; }
+    // ---- the sample browser (KeyLab: Browse button, or the screen's Browse) ----
+    // Turn = next / previous file (you hear it), press = load it onto the picked pad (or open a folder).
+    void openBrowser();
+    void closeBrowser();
+    juce::File browseRoot() const; // your samples folder (picked once, e.g. iCloud Drive > Samples) or Documents/OB SPL3000
+    void pickSamplesFolder();      // the system's folder picker (on the iPad screen)
+    void previewFile( const juce::File& f ); // decode in the background, then play it once
+    void stopPreview();
     std::pair<juce::String, juce::String> keyLabLines();
     // Where "Save beat" puts WAVs and where "Load sample" looks (Documents/OB SPL3000; the Files app on iPad).
     static juce::File userFolder();
@@ -138,9 +147,35 @@ private:
         bool isSwitch = false;
     };
     std::vector<MenuItem> menuItems();
-    bool menuOpen = false, menuEdit = false, footerIsMenu = false;
+    bool menuOpen = false, menuEdit = false;
+    int footerShown = -1;
     int menuSel = 0, menuArmed = -1, menuChop = 4, menuFile = 0;
     juce::Array<juce::File> menuFiles;
+
+    // browser
+    struct BrowseEntry { juce::File file; bool isDir = false; juce::String label; };
+    void scanBrowseDir();
+    void browseEvent( keylab::Event e );
+    void loadBrowsed( int pad );
+    bool browseOpen = false;
+    juce::File browseDir;
+    std::vector<BrowseEntry> browseEntries;
+    int browseIndex = 0, previewCountdown = -1;
+    std::map<juce::String, int> browseMemory; // folder -> last file there
+    // what was decoded last (pressing then loads it at once)
+    juce::File cachedFile;
+    obzspl::SamplePtr cachedSample;
+    int previewGen = 0;
+
+    // preview player: the message thread swaps the sample, the audio thread plays it once
+    obzspl::SamplePtr previewHolder;
+    std::vector<std::pair<obzspl::SamplePtr, juce::uint32>> previewRetired;
+    std::atomic<const obzspl::Sample*> previewPtr{ nullptr }, previewSeen{ nullptr };
+    std::atomic<int> previewStartCount{ 0 };
+    int previewStartSeen = 0;
+    double previewPos = 0;
+    void setPreview( obzspl::SamplePtr s );
+    void renderPreview( juce::AudioBuffer<float>& out, int n );
     juce::String sentLine1, sentLine2;
     void showPadsOnKeyLab();
     void popup( const juce::String& a, const juce::String& b );

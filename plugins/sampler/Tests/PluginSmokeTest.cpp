@@ -351,6 +351,51 @@ int main( int argc, char** argv )
         proc.engine.setPadParam( 20, Tune, 5.f );
     }
 
+    // ---- browse samples from the KeyLab: hear, load ----
+    {
+        auto dir = SplProcessor::userFolder().getChildFile( "zz browse test" );
+        dir.createDirectory();
+        juce::AudioBuffer<float> a( 1, 8000 );
+        for( int i = 0; i < 8000; ++i ) a.setSample( 0, i, 0.6f * (float)std::sin( i * 0.05 ) );
+        media::writeWav( dir.getChildFile( "a-kick.wav" ), a, 44100.0 );
+        media::writeWav( dir.getChildFile( "b-snare.wav" ), a, 44100.0 );
+        dir.getChildFile( ".c-cloud.wav.icloud" ).replaceWithText( "x" ); // an iCloud file not downloaded yet
+        auto pump = [&]( int ms ) {
+            float peak = 0;
+            for( int i = 0; i < ms / 20; ++i ) { juce::MessageManager::getInstance()->runDispatchLoopUntil( 20 ); peak = std::max( peak, run( proc, 0.02 ) ); }
+            return peak;
+        };
+        auto ev = [&]( keylab::Control c, int v = 0 ) { proc.handleKeyLab( { c, v } ); };
+        proc.selectPad( 21 );
+        ev( keylab::Context3 );
+        check( proc.browsing(), "KeyLab Browse button opens the sample browser" );
+        bool found = false;
+        ev( keylab::Turn, -100 );
+        for( int i = 0; i < 50 && !found; ++i ) { if( proc.keyLabLines().second == "[zz browse test]" ) found = true; else ev( keylab::Turn, 1 ); }
+        check( found, "the browser lists folders" );
+        ev( keylab::Press );
+        check( proc.keyLabLines().second == "a-kick", "pressing a folder opens it, on its first sound" );
+        check( pump( 600 ) > 0.3f, "resting on a file plays it (preview)" );
+        ev( keylab::Turn, 1 );
+        check( proc.keyLabLines().second == "b-snare", "turning moves to the next file" );
+        ev( keylab::Turn, 1 );
+        check( proc.keyLabLines().second == "c-cloud", "iCloud files that aren't downloaded yet are listed by their name" );
+        ev( keylab::Turn, -1 );
+        pump( 300 );
+        ev( keylab::Press );
+        pump( 200 );
+        check( proc.engine.sampleOn( 21 ) != nullptr && proc.engine.sampleOn( 21 )->name == "b-snare", "pressing loads the file onto the picked pad" );
+        const int empty = proc.firstEmptyPad();
+        ev( keylab::Context3 );
+        pump( 300 );
+        check( empty >= 0 && proc.engine.sampleOn( empty ) != nullptr && proc.engine.sampleOn( empty )->name == "b-snare", "+Empty loads it onto the next empty pad" );
+        proc.engine.clearSample( empty );
+        ev( keylab::Context1 );
+        ev( keylab::Context1 );
+        check( !proc.browsing(), "Up, Up leaves the browser" );
+        dir.deleteRecursively();
+    }
+
     // ---- export ----
     {
         auto f = tmp.getChildFile( "beat.wav" );

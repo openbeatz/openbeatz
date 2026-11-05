@@ -86,7 +86,32 @@ bool platformDecode( const juce::File& f, juce::AudioBuffer<float>& out, double&
         return true;
     }
 }
+
+bool makeLocal( const juce::File& fIn )
+{
+    const auto f = realFileFor( fIn );
+    @autoreleasepool
+    {
+        NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:f.getFullPathName().toRawUTF8()]];
+        NSNumber* ubiquitous = nil;
+        [url getResourceValue:&ubiquitous forKey:NSURLIsUbiquitousItemKey error:nil];
+        if( ubiquitous == nil || !ubiquitous.boolValue ) return f.existsAsFile();
+        // reading through a file coordinator waits until iCloud has brought the file down
+        __block BOOL ok = NO;
+        NSError* err = nil;
+        NSFileCoordinator* fc = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        [fc coordinateReadingItemAtURL:url options:NSFileCoordinatorReadingWithoutChanges error:&err byAccessor:^( NSURL* newURL ) {
+            ok = [[NSFileManager defaultManager] fileExistsAtPath:newURL.path];
+        }];
+       #if !__has_feature( objc_arc )
+        [fc release];
+       #endif
+        return ok || f.existsAsFile();
+    }
+}
 } // namespace obzspl::media
+
+
 
 #if JUCE_IOS
 using PickDone = std::function<void( juce::File )>;
@@ -132,8 +157,97 @@ using PickDone = std::function<void( juce::File )>;
 }
 @end
 
+using FolderDone = std::function<void( juce::File )>;
+static NSString* const OBZFolderKey = @"OBZSampleFolderBookmark";
+
+@interface OBZFolderPicker : NSObject <UIDocumentPickerDelegate>
+@property ( nonatomic, assign ) FolderDone* done;
+@end
+
+@implementation OBZFolderPicker
+- (void)finish:(juce::File)f
+{
+    FolderDone* done = self.done;
+    self.done = nullptr;
+    juce::MessageManager::callAsync( [done, f] {
+        if( done != nullptr ) { if( *done ) ( *done )( f ); delete done; }
+    } );
+}
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls
+{
+    juce::ignoreUnused( controller );
+    NSURL* url = urls.firstObject;
+    if( url == nil ) { [self finish:{}]; return; }
+    [url startAccessingSecurityScopedResource]; // kept open while the app runs
+    NSError* err = nil;
+    NSData* bookmark = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:&err];
+    if( bookmark != nil ) [[NSUserDefaults standardUserDefaults] setObject:bookmark forKey:OBZFolderKey];
+    [self finish:juce::File( juce::String::fromUTF8( url.path.UTF8String ) )];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller
+{
+    juce::ignoreUnused( controller );
+    [self finish:{}];
+}
+@end
+
 namespace obzspl::media
 {
+static UIViewController* topController()
+{
+    UIViewController* top = nil;
+    for( UIScene* scene in UIApplication.sharedApplication.connectedScenes )
+        if( [scene isKindOfClass:[UIWindowScene class]] )
+            for( UIWindow* w in ( (UIWindowScene*)scene ).windows )
+                if( w.isKeyWindow || top == nil ) top = w.rootViewController;
+    while( top != nil && top.presentedViewController != nil ) top = top.presentedViewController;
+    return top;
+}
+
+juce::File sampleFolder()
+{
+    static juce::File resolved;
+    static NSData* resolvedFrom = nil;
+    @autoreleasepool
+    {
+        NSData* bookmark = [[NSUserDefaults standardUserDefaults] objectForKey:OBZFolderKey];
+        if( bookmark == nil ) return {};
+        if( resolvedFrom != nil && [resolvedFrom isEqualToData:bookmark] && resolved.isDirectory() ) return resolved;
+        BOOL stale = NO;
+        NSError* err = nil;
+        NSURL* url = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil bookmarkDataIsStale:&stale error:&err];
+        if( url == nil ) return {};
+        [url startAccessingSecurityScopedResource]; // kept open while the app runs
+        if( stale )
+            if( NSData* fresh = [url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil] )
+                [[NSUserDefaults standardUserDefaults] setObject:fresh forKey:OBZFolderKey];
+       #if !__has_feature( objc_arc )
+        [resolvedFrom release];
+        resolvedFrom = [bookmark retain];
+       #else
+        resolvedFrom = bookmark;
+       #endif
+        resolved = juce::File( juce::String::fromUTF8( url.path.UTF8String ) );
+        return resolved;
+    }
+}
+
+void pickSampleFolder( std::function<void( juce::File )> done )
+{
+    static OBZFolderPicker* delegate = [[OBZFolderPicker alloc] init];
+    UIViewController* top = topController();
+    if( top == nil ) { if( done ) done( {} ); return; }
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeFolder ]];
+    delete delegate.done;
+    delegate.done = new FolderDone( std::move( done ) );
+    picker.delegate = delegate;
+    picker.allowsMultipleSelection = NO;
+    [top presentViewController:picker animated:YES completion:nil];
+   #if !__has_feature( objc_arc )
+    [picker release];
+   #endif
+}
+
 bool canPickFromPhotos() { return true; }
 
 void pickFromPhotos( juce::Component& from, std::function<void( juce::File )> done )

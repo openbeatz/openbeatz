@@ -1,10 +1,12 @@
 // The KeyLab side of OB SPL3000: the big knob picks a pad, pressing it opens a menu on the KeyLab's
-// screen with every job the iPad screen can do (resample, record, load, chop, crop, pad settings,
-// bars, quantize, saving the beat ...). The four buttons under the screen: <Bank Bank> 16Lvl Resamp
-// at home, Back - + Exit in the menu.
+// screen with every job the iPad screen can do (resample, record, chop, crop, pad settings, bars,
+// quantize, saving the beat ...), and the Browse button opens your samples folder: turn to hear each
+// file, press to load it onto the picked pad. The four buttons under the screen: <Bank Bank> Browse
+// Resamp at home, Back - + Exit in the menu, Up Hear +Empty Exit in the browser.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "PluginProcessor.h"
+#include "MediaImport.h"
 
 using namespace obzspl;
 
@@ -131,31 +133,8 @@ std::vector<SplProcessor::MenuItem> SplProcessor::menuItems()
     }, false, [this] {
         return engine.recState() != RecState::Idle && engine.recSource() == RecSource::Input ? juce::String( "stop" ) : "> " + padLabel( recordTarget() );
     } );
-    {
-        MenuItem i;
-        i.name = "Load";
-        i.onEnter = [this] {
-            menuFiles.clear();
-            for( const auto& e : juce::RangedDirectoryIterator( userFolder(), false, "*", juce::File::findFiles ) )
-                if( isMediaFile( e.getFile() ) ) menuFiles.add( e.getFile() );
-            std::sort( menuFiles.begin(), menuFiles.end(), []( const juce::File& a, const juce::File& b ) {
-                return a.getLastModificationTime() > b.getLastModificationTime(); // newest first
-            } );
-            menuFile = 0;
-        };
-        i.value = [this] {
-            if( !menuEdit ) return juce::String( "file > " ) + padLabel( selectedPad.load() );
-            return menuFiles.isEmpty() ? juce::String( "(folder empty)" ) : menuFiles[menuFile].getFileNameWithoutExtension();
-        };
-        i.change = [this]( int d ) { if( !menuFiles.isEmpty() ) menuFile = ( menuFile + d % menuFiles.size() + menuFiles.size() ) % menuFiles.size(); };
-        i.run = [this] {
-            if( !juce::isPositiveAndBelow( menuFile, menuFiles.size() ) ) return;
-            importFile( menuFiles[menuFile], selectedPad.load() );
-            popup( "Loading", menuFiles[menuFile].getFileNameWithoutExtension() );
-        };
-        m.push_back( i );
-    }
-
+    action( "Browse", [this] { menuOpen = false; openBrowser(); }, false, [this] { return browseRoot().getFileName(); } );
+    action( "Samples folder", [this] { pickSamplesFolder(); popup( "Pick a folder", "on the iPad screen" ); }, false, [] { return juce::String( "pick" ); } );
     // ---- the picked pad's sound ----
     {
         MenuItem i;
@@ -177,6 +156,14 @@ std::vector<SplProcessor::MenuItem> SplProcessor::menuItems()
     padSwitch( "Loop", Loop, "Off", "On" );
     padSwitch( "Play", Mode, "One shot", "While held" );
     padSwitch( "Voicing", Voicing, "Poly", "Mono" );
+    {
+        MenuItem i;
+        i.name = "16 levels";
+        i.isSwitch = true;
+        i.value = [this] { return juce::String( engine.sixteenLevels() == SixteenLevels::Off ? "Off" : "On" ); };
+        i.change = [this]( int ) { setSixteenLevels( engine.sixteenLevels() == SixteenLevels::Off ? SixteenLevels::Tune : SixteenLevels::Off ); };
+        m.push_back( i );
+    }
     padValue( "Choke", Choke, 1.f );
     padValue( "Pan", Pan, 0.1f );
     padValue( "Fine", Fine, 5.f );
@@ -253,6 +240,13 @@ std::pair<juce::String, juce::String> SplProcessor::keyLabLines()
     else if( engine.recState() == RecState::Armed )
         rec = engine.recSource() == RecSource::Output ? "Resamp wait" : "Rec wait";
 
+    if( browseOpen )
+    {
+        if( browseEntries.empty() ) return { rec.isNotEmpty() ? rec : browseDir.getFileName().substring( 0, 11 ), "(no sounds here)" };
+        const auto& e = browseEntries[(size_t)browseIndex];
+        return { rec.isNotEmpty() ? rec : juce::String( browseIndex + 1 ) + "/" + juce::String( (int)browseEntries.size() ) + " " + browseDir.getFileName(),
+                 e.label };
+    }
     if( menuOpen )
     {
         auto items = menuItems();
@@ -278,10 +272,12 @@ void SplProcessor::popup( const juce::String& a, const juce::String& b )
 
 void SplProcessor::showFooter()
 {
-    if( footerIsMenu == menuOpen ) return;
-    footerIsMenu = menuOpen;
-    if( link.isConnected() )
-        link.send( menuOpen ? keylab::footer( { "Back", "-", "+", "Exit" } ) : keylab::footer( { "<Bank", "Bank>", "16Lvl", "Resamp" } ) );
+    const int mode = browseOpen ? 2 : menuOpen ? 1 : 0;
+    if( footerShown == mode || !link.isConnected() ) return;
+    footerShown = mode;
+    link.send( mode == 2 ? keylab::footer( { "Up", "Hear", "+Empty", "Exit" } )
+             : mode == 1 ? keylab::footer( { "Back", "-", "+", "Exit" } )
+                         : keylab::footer( { "<Bank", "Bank>", "Browse", "Resamp" } ) );
 }
 
 void SplProcessor::showOnKeyLab()
@@ -303,7 +299,9 @@ void SplProcessor::handleKeyLab( keylab::Event e )
         if( e.value == 1 ) { sentLine1 = sentLine2 = {}; showOnKeyLab(); }
         return;
     }
-    if( menuOpen )
+    if( browseOpen )
+        browseEvent( e );
+    else if( menuOpen )
         menuEvent( e );
     else
         switch( e.control )
@@ -312,10 +310,7 @@ void SplProcessor::handleKeyLab( keylab::Event e )
             case keylab::Press: menuOpen = true; menuEdit = false; menuArmed = -1; break;
             case keylab::Context1: setBank( ( bank.load() + NumBanks - 1 ) % NumBanks ); popup( "Bank", juce::String::charToString( 'A' + bank.load() ) ); break;
             case keylab::Context2: setBank( ( bank.load() + 1 ) % NumBanks ); popup( "Bank", juce::String::charToString( 'A' + bank.load() ) ); break;
-            case keylab::Context3:
-                setSixteenLevels( engine.sixteenLevels() == SixteenLevels::Off ? SixteenLevels::Tune : SixteenLevels::Off );
-                popup( "16 levels", engine.sixteenLevels() == SixteenLevels::Off ? "Off" : "Pads play " + padLabel( selectedPad.load() ) );
-                break;
+            case keylab::Context3: openBrowser(); break;
             case keylab::Context4: quickResample(); break;
             default: break;
         }
@@ -358,5 +353,213 @@ void SplProcessor::menuEvent( keylab::Event e )
             break;
         case keylab::Context4: close(); break;
         default: break;
+    }
+}
+
+// ---- the sample browser ---------------------------------------------------------------------------
+
+juce::File SplProcessor::browseRoot() const
+{
+    const auto f = media::sampleFolder();
+    return f.isDirectory() ? f : userFolder();
+}
+
+void SplProcessor::pickSamplesFolder()
+{
+    auto aliveFlag = alive;
+    media::pickSampleFolder( [this, aliveFlag]( juce::File f ) {
+        if( !*aliveFlag || !f.isDirectory() ) return;
+        browseDir = f;
+        browseMemory.clear();
+        setStatus( "Samples folder: " + f.getFileName() + ". Browse it from the KeyLab (Browse button)." );
+        if( browseOpen ) scanBrowseDir();
+        popup( "Samples folder", f.getFileName() );
+        ++uiChanged;
+    } );
+}
+
+void SplProcessor::openBrowser()
+{
+    const auto root = browseRoot();
+    if( root == userFolder() ) root.createDirectory();
+    const auto mine = userFolder();
+    const bool known = browseDir == root || browseDir == mine || browseDir.isAChildOf( root ) || browseDir.isAChildOf( mine );
+    if( !browseDir.isDirectory() || !known ) browseDir = root;
+    browseOpen = true;
+    menuOpen = menuEdit = false;
+    scanBrowseDir();
+    previewCountdown = 6;
+}
+
+void SplProcessor::closeBrowser()
+{
+    browseOpen = false;
+    previewCountdown = -1;
+    stopPreview();
+}
+
+void SplProcessor::scanBrowseDir()
+{
+    browseEntries.clear();
+    const auto root = browseRoot();
+    // at the top of your samples folder, the app's own folder is one step away too
+    if( browseDir == root && root != userFolder() ) browseEntries.push_back( { userFolder(), true, "[OB SPL3000 files]" } );
+    std::vector<BrowseEntry> dirs, files;
+    for( const auto& it : juce::RangedDirectoryIterator( browseDir, false, "*", juce::File::findFilesAndDirectories ) )
+    {
+        const auto f = it.getFile();
+        if( it.isDirectory() )
+        {
+            if( !f.getFileName().startsWithChar( '.' ) ) dirs.push_back( { f, true, "[" + f.getFileName() + "]" } );
+        }
+        else if( media::isSoundFile( f ) )
+            files.push_back( { f, false, media::realFileFor( f ).getFileNameWithoutExtension() } );
+        if( dirs.size() + files.size() > 3000 ) break;
+    }
+    auto byName = []( const BrowseEntry& a, const BrowseEntry& b ) { return a.label.compareNatural( b.label ) < 0; };
+    std::sort( dirs.begin(), dirs.end(), byName );
+    std::sort( files.begin(), files.end(), byName );
+    browseEntries.insert( browseEntries.end(), dirs.begin(), dirs.end() );
+    browseEntries.insert( browseEntries.end(), files.begin(), files.end() );
+    auto it = browseMemory.find( browseDir.getFullPathName() );
+    browseIndex = juce::jlimit( 0, juce::jmax( 0, (int)browseEntries.size() - 1 ), it != browseMemory.end() ? it->second : 0 );
+    // start on the first sound rather than a folder when there are sounds
+    if( it == browseMemory.end() )
+        for( int i = 0; i < (int)browseEntries.size(); ++i )
+            if( !browseEntries[(size_t)i].isDir ) { browseIndex = i; break; }
+}
+
+void SplProcessor::loadBrowsed( int pad )
+{
+    if( !juce::isPositiveAndBelow( browseIndex, (int)browseEntries.size() ) || pad < 0 ) return;
+    const auto f = browseEntries[(size_t)browseIndex].file;
+    if( cachedSample != nullptr && cachedFile == f )
+    {
+        engine.assignSample( pad, cachedSample );
+        engine.resetPad( pad );
+        selectPad( pad );
+        setStatus( "Loaded " + cachedSample->name + " onto pad " + padLabel( pad ) );
+    }
+    else
+        importFile( f, pad );
+    popup( "Loaded > " + padLabel( pad ), browseEntries[(size_t)browseIndex].label );
+    ++uiChanged;
+}
+
+void SplProcessor::browseEvent( keylab::Event e )
+{
+    switch( e.control )
+    {
+        case keylab::Turn:
+            if( browseEntries.empty() ) break;
+            browseIndex = juce::jlimit( 0, (int)browseEntries.size() - 1, browseIndex + e.value );
+            browseMemory[browseDir.getFullPathName()] = browseIndex;
+            stopPreview();
+            previewCountdown = 6; // hear it once the knob rests (0.2 s)
+            break;
+        case keylab::Press:
+            if( browseEntries.empty() ) break;
+            if( browseEntries[(size_t)browseIndex].isDir )
+            {
+                browseDir = browseEntries[(size_t)browseIndex].file;
+                scanBrowseDir();
+                stopPreview();
+                previewCountdown = 6;
+            }
+            else
+                loadBrowsed( selectedPad.load() );
+            break;
+        case keylab::Context1: // up a folder; from the top, out
+        {
+            const auto root = browseRoot(), mine = userFolder();
+            if( browseDir == root ) { closeBrowser(); break; }
+            if( browseDir == mine || !( browseDir.isAChildOf( root ) || browseDir.isAChildOf( mine ) ) )
+            {
+                browseDir = root; // back from the app's own folder to your samples folder
+                scanBrowseDir();
+                stopPreview();
+                break;
+            }
+            const auto from = browseDir;
+            browseDir = browseDir.getParentDirectory();
+            scanBrowseDir();
+            for( int i = 0; i < (int)browseEntries.size(); ++i )
+                if( browseEntries[(size_t)i].file == from ) browseIndex = i;
+            stopPreview();
+            break;
+        }
+        case keylab::Context2:
+            if( juce::isPositiveAndBelow( browseIndex, (int)browseEntries.size() ) && !browseEntries[(size_t)browseIndex].isDir )
+                previewFile( browseEntries[(size_t)browseIndex].file );
+            break;
+        case keylab::Context3:
+            if( juce::isPositiveAndBelow( browseIndex, (int)browseEntries.size() ) && !browseEntries[(size_t)browseIndex].isDir )
+            {
+                const int pad = firstEmptyPad();
+                if( pad < 0 ) popup( "No empty pad", "Press = picked pad" );
+                else loadBrowsed( pad );
+            }
+            break;
+        case keylab::Context4: closeBrowser(); break;
+        default: break;
+    }
+}
+
+void SplProcessor::previewFile( const juce::File& f )
+{
+    if( cachedSample != nullptr && cachedFile == f ) { setPreview( cachedSample ); return; }
+    const int gen = ++previewGen;
+    auto aliveFlag = alive;
+    juce::Thread::launch( [this, f, gen, aliveFlag] {
+        juce::String error;
+        auto s = media::load( f, error );
+        juce::MessageManager::callAsync( [this, f, s, gen, error, aliveFlag] {
+            if( !*aliveFlag ) return;
+            if( s != nullptr ) { cachedFile = f; cachedSample = s; }
+            if( gen != previewGen || !browseOpen ) return; // the knob moved on
+            if( s == nullptr ) { popup( "Can't play", error ); return; }
+            setPreview( s );
+        } );
+    } );
+}
+
+void SplProcessor::stopPreview()
+{
+    ++previewGen;
+    setPreview( nullptr );
+}
+
+void SplProcessor::setPreview( SamplePtr s )
+{
+    if( previewHolder != nullptr ) previewRetired.push_back( { previewHolder, juce::Time::getMillisecondCounter() } );
+    previewHolder = std::move( s );
+    previewPtr.store( previewHolder.get() );
+    ++previewStartCount;
+}
+
+// audio thread: plays the preview once, on top of everything (resampled to the device rate)
+void SplProcessor::renderPreview( juce::AudioBuffer<float>& out, int n )
+{
+    const Sample* p = previewPtr.load();
+    previewSeen.store( p );
+    const int start = previewStartCount.load();
+    if( start != previewStartSeen ) { previewStartSeen = start; previewPos = 0; }
+    if( p == nullptr || out.getNumChannels() < 1 ) return;
+    const int frames = p->frames();
+    if( frames < 2 || previewPos >= frames - 1 ) return;
+    const double step = p->rate / ( lastRate > 0 ? lastRate : 48000.0 );
+    const float* l = p->audio.getReadPointer( 0 );
+    const float* r = p->audio.getReadPointer( juce::jmin( 1, p->audio.getNumChannels() - 1 ) );
+    float* ol = out.getWritePointer( 0 );
+    float* or_ = out.getWritePointer( juce::jmin( 1, out.getNumChannels() - 1 ) );
+    const bool stereoOut = out.getNumChannels() > 1;
+    for( int i = 0; i < n && previewPos < frames - 1; ++i )
+    {
+        const int k = (int)previewPos;
+        const float t = (float)( previewPos - k );
+        const float a = ( l[k] + ( l[k + 1] - l[k] ) * t ) * 0.8f, b = ( r[k] + ( r[k + 1] - r[k] ) * t ) * 0.8f;
+        ol[i] += a;
+        if( stereoOut ) or_[i] += b;
+        previewPos += step;
     }
 }

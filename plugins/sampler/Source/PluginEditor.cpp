@@ -500,12 +500,14 @@ SplEditor::SplEditor( SplProcessor& p )
     setupTab.onClick = [this] { showTab( 2 ); };
 
     // sample tab
-    for( auto* b : { &importButton, &photosButton, &recordButton, &resampleButton, &zoomInButton, &zoomOutButton, &zoomTrimButton, &cropButton, &chopButton,
+    for( auto* b : { &importButton, &photosButton, &folderButton, &recordButton, &resampleButton, &zoomInButton, &zoomOutButton, &zoomTrimButton, &cropButton, &chopButton,
                      &normButton, &clearPadButton, &kitButton } )
         addAndMakeVisible( *b );
     photosButton.setVisible( media::canPickFromPhotos() );
     importButton.onClick = [this] { importFile(); };
     photosButton.onClick = [this] { importPhotos(); };
+    folderButton.setTooltip( "Pick your samples folder (e.g. iCloud Drive > Samples) to browse from the KeyLab" );
+    folderButton.onClick = [this] { proc.pickSamplesFolder(); };
     recordButton.setColour( juce::TextButton::buttonOnColourId, s.extra[3] );
     recordButton.onClick = [this] {
         if( proc.engine.recState() != RecState::Idle && proc.engine.recSource() == RecSource::Input ) { proc.engine.stopRecording(); return; }
@@ -592,7 +594,7 @@ void SplEditor::showTab( int t )
     setupTab.setToggleState( t == 2, juce::dontSendNotification );
     const bool smp = t == 0, stp = t == 1, set = t == 2;
     wave.setVisible( smp );
-    for( auto* b : { &importButton, &recordButton, &resampleButton, &zoomInButton, &zoomOutButton, &zoomTrimButton, &cropButton, &chopButton, &normButton,
+    for( auto* b : { &importButton, &folderButton, &recordButton, &resampleButton, &zoomInButton, &zoomOutButton, &zoomTrimButton, &cropButton, &chopButton, &normButton,
                      &clearPadButton, &kitButton, &modeButton, &loopButton, &reverseButton, &voicingButton } )
         b->setVisible( smp );
     photosButton.setVisible( smp && media::canPickFromPhotos() );
@@ -746,8 +748,9 @@ void SplEditor::paint( juce::Graphics& g )
             "KeyLab (DAW mode): pads = pads 1-16, knobs 1-7 = Tune, Decay, Filter, Reso, Attack, Start, End of the picked pad, knob 8 = Swing, "
             "knob 9 = Tempo, faders 1-8 = pad levels (1-8 or 9-16, following Pad Bank), fader 9 = master. Play, Stop, Rec, Tap, Loop = note repeat (hold), "
             "<< >> = sequence, Metronome = click, Save = full level, Punch = erase (hold), Undo, Redo. Big knob picks the pad; PRESS IT for the menu on the "
-            "KeyLab screen (resample, record, load from Documents/OB SPL3000, chop, crop, pad settings, bars, quantize, save the beat ...): turn = choose, press = do / "
-            "edit, buttons Back - + Exit. Home screen buttons: bank down / up, 16 levels, resample. Mod wheel muffles the beat, pitch bend bends it. Everything can be re-learned with MIDI Learn.",
+            "KeyLab screen (resample, record, chop, crop, pad settings, bars, quantize, save the beat ...): turn = choose, press = do / edit, buttons Back - + Exit. "
+            "Browse button: your samples folder (pick it once with Samples folder, e.g. iCloud Drive > Samples): turn = hear each file, press = load onto the picked pad, "
+            "buttons Up Hear +Empty Exit. Home screen buttons: bank down / up, Browse, Resample. Mod wheel muffles the beat, pitch bend bends it. Everything can be re-learned with MIDI Learn.",
             setupInfoArea, juce::Justification::topLeft, 8, 0.9f );
     }
 }
@@ -943,9 +946,9 @@ void SplEditor::resized()
     if( tab == 0 )
     {
         auto row1 = right.removeFromTop( 36 );
-        const int n1 = media::canPickFromPhotos() ? 5 : 4;
+        const int n1 = media::canPickFromPhotos() ? 6 : 5;
         const int w1 = ( row1.getWidth() - 6 * ( n1 - 1 ) ) / n1;
-        for( auto* b : { &importButton, &photosButton, &recordButton, &resampleButton, &kitButton } )
+        for( auto* b : { &importButton, &photosButton, &folderButton, &recordButton, &resampleButton, &kitButton } )
         {
             if( b == &photosButton && !media::canPickFromPhotos() ) continue;
             b->setBounds( row1.removeFromLeft( w1 ) );

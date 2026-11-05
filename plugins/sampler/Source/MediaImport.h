@@ -30,6 +30,19 @@ bool platformDecode( const juce::File& f, juce::AudioBuffer<float>& out, double&
 bool canPickFromPhotos();
 void pickFromPhotos( juce::Component& from, std::function<void( juce::File )> done );
 
+// ---- the samples folder you browse from the KeyLab (e.g. iCloud Drive > Samples) ----
+// The folder picked last time, or (Mac) iCloud Drive/Samples when it's there. Empty File if none.
+// On iPad the folder is reached through a bookmark the system gave us when it was picked.
+juce::File sampleFolder();
+// Opens the system's folder picker (iPad: the Files picker, Mac / Linux: a folder dialog) and
+// remembers the choice. done gets the folder (empty if cancelled). Message thread.
+void pickSampleFolder( std::function<void( juce::File )> done );
+// iCloud files not on the device yet show up as ".name.wav.icloud": the file they stand for.
+juce::File realFileFor( const juce::File& f );
+// Makes sure an iCloud file is on the device (downloads it; blocking, call from a background thread).
+bool makeLocal( const juce::File& f );
+bool isSoundFile( const juce::File& f ); // audio or video we can load (looks through .icloud names)
+
 // Writes a sample as a WAV file (24-bit).
 bool writeWav( const juce::File& f, const juce::AudioBuffer<float>& audio, double rate );
 } // namespace obzspl::media

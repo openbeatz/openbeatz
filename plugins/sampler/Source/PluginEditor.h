@@ -161,7 +161,7 @@ private:
     // tabs
     juce::TextButton sampleTab{ "Sample" }, stepsTab{ "Steps" }, setupTab{ "Setup" };
     int tab = 0;
-    juce::TextButton importButton{ "Import" }, photosButton{ "From Photos" }, recordButton{ "Record" }, resampleButton{ "Resample" };
+    juce::TextButton importButton{ "Import" }, photosButton{ "From Photos" }, folderButton{ "Samples folder" }, recordButton{ "Record" }, resampleButton{ "Resample" };
     juce::TextButton zoomInButton{ "Zoom +" }, zoomOutButton{ "Zoom -" }, zoomTrimButton{ "Fit trim" }, cropButton{ "Crop" }, chopButton{ "Chop" },
         normButton{ "Normalise" }, clearPadButton{ "Clear pad" }, kitButton{ "Starter kit" };
     juce::TextButton barButtons[obzspl::MaxBars];

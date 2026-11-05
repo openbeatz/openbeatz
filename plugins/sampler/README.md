@@ -43,7 +43,7 @@ sound in, trim it, put it on a pad, get a beat looping.
 | Undo / Redo | undo / redo |
 | Big knob | pick a pad |
 | Big knob press | open the menu on the KeyLab screen (below) |
-| Screen buttons | bank down, bank up, 16 levels, resample (onto the first empty pad; again = cancel) |
+| Screen buttons | bank down, bank up, Browse (samples), resample (onto the first empty pad; again = cancel) |
 
 ### The KeyLab menu (so the iPad can stay on its stand)
 
@@ -51,14 +51,22 @@ Press the big knob. Turn to choose a line, press to do it (or to edit a value: p
 The screen buttons become Back, -, +, Exit. Lines that clear something ask for a second press.
 
 - Resample (onto the first empty pad), Record in (audio input, starts on sound; again = stop)
-- Load: a file from Documents/OB SPL3000 (the Files app on iPad: audio or video) onto the picked pad
+- Browse (the sample browser, below), Samples folder (opens the folder picker on the iPad)
 - Chop (2 / 4 / 8 / 16 slices onto the next pads), Crop to trim, Normalise
 - The picked pad: Reverse, Loop, Play (one shot / while held), Voicing, Choke, Pan, Fine, Velocity,
-  Level, Copy pad (to the first empty pad), Clear pad
+  Level, 16 levels, Copy pad (to the first empty pad), Clear pad
 - The beat: Bars, Quantize, Count-in, Double bars, Clear hits (picked pad), Clear seq, Character,
   Keys, Starter kit, Save beat (WAV into Documents/OB SPL3000)
 
 Keys outside 36-51 play the picked pad up and down (C3 = as recorded).
+
+### The sample browser
+
+Pick your samples folder once (Samples folder button, e.g. iCloud Drive > Samples; the Mac finds
+iCloud Drive/Samples by itself). Then Browse on the KeyLab: turn = next file (you hear it when the
+knob rests), press = load it onto the picked pad (hit a pad first to pick it) or open a folder.
+Buttons: Up (folder up / out), Hear (again), +Empty (load onto the next empty pad), Exit. iCloud
+files that aren't on the iPad yet download when you land on them.
 
 ## Working with OB Stage, the Looper and OB Studio (later)
 
