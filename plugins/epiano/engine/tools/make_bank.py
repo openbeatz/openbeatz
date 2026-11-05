@@ -70,12 +70,14 @@ def prepare(path, max_seconds):
     jump = np.array([db[i] - db[max(0, i - 20):i].min() if i > 0 else 0.0 for i in range(nf)])
     jump[rms < 0.1 * rms.max()] = -1e9
     hit = int(np.argmax(jump))
-    before = rms[max(0, hit - 60):max(1, hit - 5)].max() if hit > 5 else 0.0
-    if before > 0.1 * rms[hit:hit + 50].max():
-        return None  # starts inside another note: unusable
     start = hit
     while start > 0 and hit - start < 25 and rms[start - 1] > 0.004 * rms.max():
         start -= 1
+    # A take that begins inside another note (that note's sound within ~25 dB of this hit, just
+    # before it starts rising) can't be cleaned up: leave it out.
+    before = rms[max(0, start - 60):max(0, start - 2)]
+    if len(before) and before.max() > 0.056 * rms[hit:hit + 50].max():
+        return None
     x = x[max(0, (start - 1) * fr):].copy()
     fin = fr // 2
     x[:fin] *= np.linspace(0, 1, fin)
