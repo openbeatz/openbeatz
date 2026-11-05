@@ -177,7 +177,7 @@ int main( int argc, char** argv )
 
         // knob and buttons
         auto cc = []( int n, int v ) { return keylab::parse( juce::MidiMessage::controllerEvent( 1, n, v ) ); };
-        const bool parseOk = cc( 116, 65 ).control == keylab::Turn && cc( 116, 65 ).value == 1 && cc( 116, 61 ).value == -3
+        const bool parseOk = cc( 116, 65 ).control == keylab::Turn && cc( 116, 65 ).value == 1 && cc( 116, 62 ).value == -1 && cc( 116, 66 ).value == 1
             && cc( 117, 127 ).control == keylab::Press && cc( 117, 0 ).control == keylab::None && cc( 44, 127 ).control == keylab::Context1
             && cc( 47, 127 ).control == keylab::Context4 && cc( 74, 100 ).control == keylab::None;
         const juce::uint8 prog[] = { 0x00, 0x20, 0x6B, 0x7F, 0x42, 0x21, 0x11, 0x40, 0x02, 0x00, 0x01 };
@@ -190,8 +190,10 @@ int main( int argc, char** argv )
         using Info = juce::MidiDeviceInfo;
         juce::Array<Info> ports{ Info( "IAC Bus 1", "a" ), Info( "KeyLab Essential 61 mk3 MIDI", "b" ), Info( "KeyLab Essential 61 mk3 DAW", "c" ) };
         juce::Array<Info> numbered{ Info( "KL Essential 61 mk3 Port 1", "x" ), Info( "KL Essential 61 mk3 Port 2", "y" ) };
+        // what Mike's Mac shows: the DAW talk happens on the MIDI port
+        juce::Array<Info> mac{ Info( "KL Essential 61 mk3 DINTHRU", "d" ), Info( "KL Essential 61 mk3 MCU/HUI", "m" ), Info( "KL Essential 61 mk3 MIDI", "k" ), Info( "KL Essential 61 mk3 ALV", "l" ) };
         juce::Array<Info> other{ Info( "Some Synth", "z" ) };
-        const bool portOk = keylab::findDawPort( ports ).identifier == "c" && keylab::findDawPort( numbered ).identifier == "y"
+        const bool portOk = keylab::findDawPort( ports ).identifier == "c" && keylab::findDawPort( numbered ).identifier == "x" && keylab::findDawPort( mac ).identifier == "k"
                             && keylab::findDawPort( other ).identifier.isEmpty();
         std::printf( "KeyLab port finding: %s\n", portOk ? "ok" : "FAIL" );
         failures += portOk ? 0 : 1;

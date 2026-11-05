@@ -90,7 +90,7 @@ Event parse( const juce::MidiMessage& m )
     }
     if( !m.isController() ) return {};
     const int cc = m.getControllerNumber(), v = m.getControllerValue();
-    if( cc == 116 ) return v == 64 ? Event{} : Event{ Turn, v - 64 }; // 65 = one step right, 63 = one step left
+    if( cc == 116 ) return v == 64 ? Event{} : Event{ Turn, v > 64 ? 1 : -1 }; // one message per click: 65/66 right, 63/62 left
     if( v == 0 ) return {}; // buttons act when pressed, not when let go
     switch( cc )
     {
@@ -122,13 +122,16 @@ juce::MidiDeviceInfo findDawPort( const juce::Array<juce::MidiDeviceInfo>& ports
     auto isKeyLab = []( const juce::String& n ) {
         return n.containsIgnoreCase( "keylab" ) || n.containsIgnoreCase( "kl essential" ) || n.containsIgnoreCase( "arturia" );
     };
-    for( const auto& p : ports ) // Mac / iPad name it e.g. "KeyLab Essential 61 mk3 DAW"
-        if( isKeyLab( p.name ) && p.name.containsIgnoreCase( "daw" ) ) return p;
-    // Some systems number the ports instead ("... Port 2", "... MIDI 2"): the DAW port is the second one.
-    juce::Array<juce::MidiDeviceInfo> keylabs;
+    // The mk3 does its DAW talk on its main port, named "KL Essential 61 mk3 MIDI" on a Mac (its other
+    // ports are DINTHRU, MCU/HUI and ALV, which stay silent). A port actually named "DAW" wins.
     for( const auto& p : ports )
-        if( isKeyLab( p.name ) ) keylabs.add( p );
-    if( keylabs.size() >= 2 ) return keylabs[1];
+        if( isKeyLab( p.name ) && p.name.containsIgnoreCase( "daw" ) ) return p;
+    for( const auto& p : ports )
+        if( isKeyLab( p.name ) && p.name.endsWithIgnoreCase( "midi" ) ) return p;
+    for( const auto& p : ports ) // otherwise the first KeyLab port that isn't one of the others
+        if( isKeyLab( p.name ) && !p.name.containsIgnoreCase( "dinthru" ) && !p.name.containsIgnoreCase( "mcu" )
+            && !p.name.containsIgnoreCase( "alv" ) && !p.name.containsIgnoreCase( "hui" ) )
+            return p;
     return {};
 }
 
@@ -137,10 +140,6 @@ juce::Array<juce::MidiDeviceInfo> findKeyLabPorts( const juce::Array<juce::MidiD
     juce::Array<juce::MidiDeviceInfo> out;
     const auto daw = findDawPort( ports );
     if( daw.identifier.isNotEmpty() ) out.add( daw );
-    for( const auto& p : ports )
-        if( ( p.name.containsIgnoreCase( "keylab" ) || p.name.containsIgnoreCase( "kl essential" ) || p.name.containsIgnoreCase( "arturia" ) )
-            && p.identifier != daw.identifier )
-            out.add( p );
     return out;
 }
 

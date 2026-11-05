@@ -45,8 +45,7 @@ namespace keylab
 
     // Finds the KeyLab's DAW port among the computer's / iPad's MIDI ports. Empty id = not found.
     juce::MidiDeviceInfo findDawPort( const juce::Array<juce::MidiDeviceInfo>& ports );
-    // Every KeyLab port (the DAW port first). Port names differ between Mac and iPad, so the link
-    // listens to all of them and sends to all of them.
+    // The KeyLab port(s) the link uses (just the DAW one for now).
     juce::Array<juce::MidiDeviceInfo> findKeyLabPorts( const juce::Array<juce::MidiDeviceInfo>& ports );
     juce::String describe( const juce::MidiMessage& ); // short text for the status line, e.g. "CC116=65"
 }
