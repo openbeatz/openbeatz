@@ -176,12 +176,12 @@ void EPianoEditor::mouseDown( const juce::MouseEvent& e )
     refreshLearnLabels();
 }
 
-// The Character knobs belong to Tine 2.0 / Reed 2.0: dimmed on the other models, and the strike
+// The Character knobs belong to Tine 2.0 / Reed 2.0 and the full models: dimmed on the other models, and the strike
 // knob is called "Tine" or "Reed" after the model.
 void EPianoEditor::refreshCharacter()
 {
     const int  m      = modelBox.getSelectedId() - 1;
-    const bool hybrid = ep::isHybridModel( m );
+    const bool hybrid = ep::hasCharacter( m );
     for( int id : { (int)ep::Voicing, (int)ep::Ping, (int)ep::Damper, (int)ep::Warmth } )
         if( auto* k = knobFor( id ) ) k->slider.setAlpha( hybrid ? 1.f : 0.35f ), k->label.setAlpha( hybrid ? 1.f : 0.35f );
     if( !learning )
@@ -191,6 +191,7 @@ void EPianoEditor::refreshCharacter()
 juce::String EPianoEditor::knobLabel( int param ) const
 {
     if( param == ep::Ping && ep::isReedModel( modelBox.getSelectedId() - 1 ) ) return "Reed";
+    if( param == ep::Ping && modelBox.getSelectedId() - 1 == ep::ModelGrandModel ) return "Hammer";
     return ep::paramLabel( param );
 }
 
@@ -262,11 +263,21 @@ void EPianoEditor::resized()
     modelBox.setBounds( tabs );
     {
         auto t = tabs.withTrimmedRight( 70 );
+        // the words shrink together (smaller type, tighter gaps) when they don't all fit
+        float total = 0.f;
+        std::vector<float> widths;
         for( auto& b : modelTabs )
         {
-            const int w = juce::roundToInt( juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Title, 24.f ), b->getButtonText() ) ) + 8;
-            b->setBounds( t.removeFromLeft( w ) );
-            t.removeFromLeft( 22 );
+            widths.push_back( juce::GlyphArrangement::getStringWidth( obz::font( colours::skin, obz::Face::Title, 24.f ), b->getButtonText() ) + 8.f );
+            total += widths.back() + 22.f;
+        }
+        const float scale = juce::jlimit( 0.5f, 1.f, (float)t.getWidth() / juce::jmax( 1.f, total - 22.f ) );
+        const int   h     = juce::roundToInt( (float)t.getHeight() * scale );
+        t = t.withSizeKeepingCentre( t.getWidth(), h );
+        for( size_t i = 0; i < modelTabs.size(); ++i )
+        {
+            modelTabs[i]->setBounds( t.removeFromLeft( juce::roundToInt( widths[i] * scale ) ) );
+            t.removeFromLeft( juce::roundToInt( 22.f * scale ) );
         }
     }
 
