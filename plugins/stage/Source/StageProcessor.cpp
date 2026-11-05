@@ -34,6 +34,7 @@ StageProcessor::StageProcessor()
     instruments[2] = std::make_unique<PolyProcessor>();
     instruments[3] = std::make_unique<PentaProcessor>();
     instruments[4] = std::make_unique<FMProcessor>();
+    for( int i = 0; i < NumInstruments; ++i ) resetFx( i );
 
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
     link.onConnected = [this] {
@@ -382,6 +383,7 @@ void StageProcessor::prepareToPlay( double sampleRate, int samplesPerBlock )
     rate = sampleRate;
     blockSize = samplesPerBlock;
     for( auto& s : instruments ) prepareChild( *s );
+    for( auto& e : fx ) e.prepare( sampleRate, samplesPerBlock );
     fadeBuffer.setSize( juce::jmax( 2, getTotalNumOutputChannels() ), juce::jmax( 1, samplesPerBlock ) );
     offMidi.ensureSize( 4096 ); // room for the note-offs, so switching never allocates while playing
     stageMidi.ensureSize( 4096 );
@@ -480,6 +482,7 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
     auto& cur = instrument( want );
     cur.setPlayHead( getPlayHead() );
     cur.processBlock( buffer, midi );
+    fx[(size_t)want].process( buffer, fxSettings( want ) );
 
     if( fadingOut < 0 ) return;
 
@@ -502,17 +505,25 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
     }
     old.processBlock( tmp, offMidi );
 
-    if( fadeLeft > 0 )
-    {
-        const int len = juce::jmin( n, fadeLeft );
-        for( int c = 0; c < buffer.getNumChannels(); ++c )
-            for( int i = 0; i < len; ++i )
-                buffer.addSample( c, i, tmp.getSample( c, i ) * (float)( fadeLeft - i ) / (float)fadeTotal );
-        fadeLeft -= len;
-    }
-
     float level = 0.f;
     for( int c = 0; c < tmp.getNumChannels(); ++c ) level = juce::jmax( level, tmp.getMagnitude( c, 0, n ) );
+
+    // Fade its dry sound out; its own delay and reverb keep ringing (spill-over), like on a stage keyboard.
+    const int len = juce::jmin( n, fadeLeft );
+    for( int c = 0; c < tmp.getNumChannels(); ++c )
+    {
+        auto* d = tmp.getWritePointer( c );
+        for( int i = 0; i < len; ++i ) d[i] *= (float)( fadeLeft - i ) / (float)fadeTotal;
+        juce::FloatVectorOperations::clear( d + len, n - len );
+    }
+    fadeLeft -= len;
+    fx[(size_t)fadingOut].process( tmp, fxSettings( fadingOut ) );
+    for( int c = 0; c < buffer.getNumChannels(); ++c )
+    {
+        buffer.addFrom( c, 0, tmp, c, 0, n );
+        level = juce::jmax( level, tmp.getMagnitude( c, 0, n ) );
+    }
+
     quietBlocks = level < 1.0e-5f ? quietBlocks + n : 0;
     if( quietBlocks > (int)rate / 2 ) fadingOut = -1; // half a second of silence: stop running it
 }
@@ -536,6 +547,13 @@ void StageProcessor::getStateInformation( juce::MemoryBlock& destData )
     juce::StringArray cols;
     for( const auto& col : colours ) cols.add( juce::String::toHexString( (int)col.load() ) );
     state.setProperty( "colours", cols.joinIntoString( "," ), nullptr );
+    for( int i = 0; i < NumInstruments; ++i )
+    {
+        juce::StringArray fxs;
+        for( int p = 0; p < stagefx::NumParams; ++p )
+            fxs.add( juce::String( stagefx::paramKey( p ) ) + "=" + juce::String( fxValue( i, p ), 4 ) );
+        state.setProperty( juce::String( "fx_" ) + juce::String( info( i ).name ).removeCharacters( "-" ), fxs.joinIntoString( "," ), nullptr );
+    }
     if( auto xml = state.createXml() ) copyXmlToBinary( *xml, destData );
 }
 
@@ -577,8 +595,42 @@ void StageProcessor::setStateInformation( const void* data, int sizeInBytes )
         const auto cols = juce::StringArray::fromTokens( state.getProperty( "colours" ).toString(), ",", "" );
         for( int i = 0; i < NumInstruments && i < cols.size(); ++i ) colours[(size_t)i].store( (juce::uint32)cols[i].getHexValue32() );
     }
+    for( int i = 0; i < NumInstruments; ++i )
+    {
+        resetFx( i );
+        const auto key = juce::String( "fx_" ) + juce::String( info( i ).name ).removeCharacters( "-" );
+        for( const auto& kv : juce::StringArray::fromTokens( state.getProperty( key ).toString(), ",", "" ) )
+            for( int p = 0; p < stagefx::NumParams; ++p )
+                if( kv.upToFirstOccurrenceOf( "=", false, false ) == stagefx::paramKey( p ) )
+                    setFxValue( i, p, kv.fromFirstOccurrenceOf( "=", false, false ).getFloatValue() );
+    }
     padsShownFor = -2;
     ++changed;
+}
+
+// ---- effects ---------------------------------------------------------------------------------
+float StageProcessor::fxValue( int inst, int param ) const
+{
+    if( !juce::isPositiveAndBelow( inst, NumInstruments ) || !juce::isPositiveAndBelow( param, (int)stagefx::NumParams ) ) return 0.f;
+    return fxParams[(size_t)inst][(size_t)param].load();
+}
+
+void StageProcessor::setFxValue( int inst, int param, float v )
+{
+    if( !juce::isPositiveAndBelow( inst, NumInstruments ) || !juce::isPositiveAndBelow( param, (int)stagefx::NumParams ) ) return;
+    fxParams[(size_t)inst][(size_t)param].store( juce::jlimit( 0.f, 1.f, v ) );
+}
+
+void StageProcessor::resetFx( int inst )
+{
+    for( int p = 0; p < stagefx::NumParams; ++p ) setFxValue( inst, p, stagefx::defaultValue( p ) );
+}
+
+stagefx::Settings StageProcessor::fxSettings( int inst ) const
+{
+    stagefx::Settings s{};
+    for( int p = 0; p < stagefx::NumParams; ++p ) s[(size_t)p] = fxParams[(size_t)inst][(size_t)p].load( std::memory_order_relaxed );
+    return s;
 }
 
 juce::AudioProcessorEditor* StageProcessor::createEditor() { return new StageEditor( *this ); }

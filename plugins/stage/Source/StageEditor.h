@@ -16,6 +16,7 @@ public:
 
     void paint( juce::Graphics& ) override;
     void resized() override;
+    void setFx( bool on ); // show / hide the effects page
 
     static constexpr int BarHeight = 46, SoundBarHeight = 54, FavBarHeight = 76;
 
@@ -25,10 +26,6 @@ public:
     public:
         SoundColumn( StageProcessor&, int instrument );
         void refresh();
-    void favoriteClicked( int slot );
-    void showStageMidiMenu();
-    void refreshFavorites();
-    void showColourMenu( int instrument );
         void resized() override;
         void paint( juce::Graphics& ) override;
 
@@ -40,6 +37,37 @@ public:
         StageProcessor& proc;
         const int inst;
         juce::ListBox list;
+    };
+
+    // The effects page: the playing instrument's own chain, Drive -> Mod -> Delay -> Reverb.
+    class FxPage : public juce::Component
+    {
+    public:
+        explicit FxPage( StageProcessor& );
+        void refresh(); // follows the playing instrument and changes made elsewhere
+        void resized() override;
+        void paint( juce::Graphics& ) override;
+
+    private:
+        struct Section : public juce::Component
+        {
+            Section( FxPage&, const char* title, int onParam, int typeParam, std::initializer_list<int> knobParams );
+            void refresh();
+            void resized() override;
+            void paint( juce::Graphics& ) override;
+            FxPage& page;
+            juce::String title;
+            int onParam, typeParam;
+            std::vector<int> knobParams;
+            juce::TextButton onButton;
+            juce::OwnedArray<juce::TextButton> typeButtons;
+            juce::OwnedArray<juce::Slider> knobs;
+            juce::OwnedArray<juce::Label> names;
+        };
+        StageProcessor& proc;
+        int inst = 0;
+        juce::OwnedArray<Section> sections;
+        juce::TextButton resetButton{ "All off" };
     };
 
 private:
@@ -55,13 +83,14 @@ private:
     StageProcessor& proc;
     obz::SkinLook   look{ obz::house() };
     std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;
-    juce::TextButton browseButton{ "Sounds" }, prevButton{ "<" }, nextButton{ ">" };
+    juce::TextButton browseButton{ "Sounds" }, fxButton{ "FX" }, prevButton{ "<" }, nextButton{ ">" };
     std::array<juce::TextButton, StageProcessor::NumFavorites> favButtons;
     juce::TextButton editFavsButton{ "Edit" }, stageMidiButton{ "MIDI" };
     std::unique_ptr<juce::AudioProcessorEditor> inner; // the picked instrument's own screen
     juce::OwnedArray<SoundColumn> columns;
     juce::Component browser;
-    bool browserOn = false;
+    FxPage fxPage{ proc };
+    bool browserOn = false, fxOn = false;
     int shown = -1, seenChange = -1;
     juce::String lastSeen;
     int seenLoads = 0;

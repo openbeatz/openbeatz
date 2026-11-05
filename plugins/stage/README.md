@@ -21,6 +21,19 @@ instrument's settings; your session saves all of them plus which one is picked.
 - Under it: the playing sound, with `<` / `>` for the previous / next sound.
 - **Sounds**: every instrument's sounds side by side. Tap one to play it.
 
+## Effects
+
+**FX** (next to **Sounds**) opens the playing instrument's effects, in this order:
+
+- **Drive**: tube overdrive (drive, tone, level).
+- **Mod**: phaser, flanger, chorus, tremolo or auto-pan (rate, depth, mix).
+- **Delay**: tape echo (darker, a little wobble), clean digital, or ping-pong (time, repeats, tone, mix).
+- **Reverb**: spring, room, hall or studio plate (decay, tone, mix).
+
+Each instrument keeps its own effects, saved with the session; everything starts off. Picking a
+type switches that effect on. When you change instrument, the old one's delay and reverb ring out.
+Double-tap a knob to put it back. All the effects are our own code (`Source/StageFX.cpp`).
+
 ## Favorites
 
 16 favorite slots, laid out like the KeyLab's pads (bank A: 1-4 on top, 5-8 below; bank B: 9-16).

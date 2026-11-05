@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "StageProcessor.h"
+#include "StageEditor.h"
 #include "../../epiano/Source/PluginProcessor.h"
 #include "../../mono/Source/PluginProcessor.h"
 #include "../../poly/Source/PluginProcessor.h"
@@ -63,11 +64,14 @@ int main( int argc, char** argv )
     if( argc > 2 && juce::String( argv[1] ) == "--screenshot" )
     {
         proc.selectInstrument( argc > 3 ? atoi( argv[3] ) : 0 );
-        if( argc > 6 ) proc.handleKeyLab( { keylab::Turn, 3 } ); // show the browser with the knob cursor
+        const bool fxShot = argc > 6 && juce::String( argv[6] ) == "fx";
+        if( argc > 6 && !fxShot ) proc.handleKeyLab( { keylab::Turn, 3 } ); // show the browser with the knob cursor
+        if( fxShot ) { proc.setFxValue( proc.getActiveInstrument(), stagefx::DelayOn, 1.f ); proc.setFxValue( proc.getActiveInstrument(), stagefx::ReverbOn, 1.f ); }
         for( int f : { 0, 1, 5, 9 } ) { proc.selectSound( f % 5, f ); proc.saveFavorite( f ); } // a few favorites to look at
         proc.selectSound( 0, 0 );
         std::unique_ptr<juce::AudioProcessorEditor> ed( proc.createEditor() );
         ed->setSize( argc > 5 ? atoi( argv[4] ) : 1100, argc > 5 ? atoi( argv[5] ) : 880 );
+        if( fxShot ) if( auto* se = dynamic_cast<StageEditor*>( ed.get() ) ) se->setFx( true );
         
         auto img = ed->createComponentSnapshot( ed->getLocalBounds(), true, 1.f );
         juce::File out( juce::File::getCurrentWorkingDirectory().getChildFile( argv[2] ) );
@@ -266,6 +270,125 @@ int main( int argc, char** argv )
                                && other.describeTarget( StageProcessor::PrevFav ) == "CC 20 ch1" && other.describeTarget( 0 ) == "note 40 ch11";
         const bool ok = padOk && pad5Ok && stepOk && wrapOk && learnOk && restoreOk;
         std::printf( "favorites: %s (pad %d, pad5 %d, step %d, wrap %d, learn %d, restore %d)\n", ok ? "ok" : "FAIL", padOk, pad5Ok, stepOk, wrapOk, learnOk, restoreOk );
+        failures += ok ? 0 : 1;
+    }
+
+    // Effects: every effect and type at gentle and extreme settings stays finite and sane, delay and
+    // reverb ring on after the sound stops, switching an effect off goes back to the dry sound,
+    // and the settings are saved with the session.
+    {
+        using namespace stagefx;
+        bool ok = true;
+        juce::String report;
+        auto runFx = [&]( Settings s, int chans, float& peak, float& tail, bool& finite ) {
+            Effects e;
+            e.prepare( 48000.0, Block );
+            juce::AudioBuffer<float> b( chans, Block );
+            peak = tail = 0; finite = true;
+            juce::Random rnd( 7 );
+            double ph = 0;
+            for( int blk = 0; blk < 48000 * 4 / Block; ++blk )
+            {
+                for( int i = 0; i < Block; ++i )
+                {
+                    const int t = blk * Block + i;
+                    float x = 0;
+                    if( t < 48000 ) { ph += 220.0 / 48000.0; x = 0.4f * (float)std::sin( juce::MathConstants<double>::twoPi * ph ) + 0.05f * ( rnd.nextFloat() - 0.5f ); }
+                    for( int c = 0; c < chans; ++c ) b.setSample( c, i, x );
+                }
+                e.process( b, s );
+                for( int c = 0; c < chans; ++c )
+                    for( int i = 0; i < Block; ++i )
+                    {
+                        const float v = b.getSample( c, i );
+                        if( !std::isfinite( v ) ) finite = false;
+                        const int t = blk * Block + i;
+                        if( t < 48000 ) peak = juce::jmax( peak, std::abs( v ) );
+                        else if( t < 48000 * 5 / 2 ) tail = juce::jmax( tail, std::abs( v ) );
+                    }
+            }
+        };
+        struct Case { int on, type, kinds; };
+        const Case cases[] = { { DriveOn, -1, 1 }, { ModOn, ModType, NumModKinds }, { DelayOn, DelayType, NumDelayKinds }, { ReverbOn, ReverbType, NumReverbKinds } };
+        for( const auto& cs : cases )
+            for( int k = 0; k < cs.kinds; ++k )
+                for( float knob : { 0.f, 0.5f, 1.f } )
+                    for( int chans : { 2, 1 } )
+                    {
+                        Settings s = defaults();
+                        s[(size_t)cs.on] = 1.f;
+                        if( cs.type >= 0 ) s[(size_t)cs.type] = choiceValue( cs.type, k );
+                        for( int p = cs.on + 1; p < NumParams && !isSwitch( p ); ++p )
+                            if( numChoices( p ) == 0 ) s[(size_t)p] = knob;
+                        float peak, tail; bool finite;
+                        runFx( s, chans, peak, tail, finite );
+                        const bool ringing = cs.on == DelayOn || cs.on == ReverbOn;
+                        const bool good = finite && peak > 0.05f && peak < 2.5f && ( !ringing || knob == 0.f || tail > 1.0e-3f ) && tail < 2.5f;
+                        if( !good || chans == 2 )
+                            report << ( good ? "" : "BAD " ) << paramName( cs.on ) << "/" << ( cs.type >= 0 ? choiceName( cs.type, k ) : "Tube" )
+                                   << "@" << knob << ":" << juce::String( peak, 2 ) << "/" << juce::String( tail, 3 ) << ( chans == 1 ? "m " : " " );
+                        ok &= good;
+                    }
+
+        // all off = untouched; switching off fades back to exactly the dry sound
+        {
+            Effects e;
+            e.prepare( 48000.0, Block );
+            juce::AudioBuffer<float> b( 2, Block ), dry( 2, Block );
+            Settings s = defaults();
+            float diffOff = 0, diffAfter = 0;
+            for( int blk = 0; blk < 200; ++blk )
+            {
+                for( int c = 0; c < 2; ++c )
+                    for( int i = 0; i < Block; ++i ) dry.setSample( c, i, 0.3f * (float)std::sin( 0.05 * ( blk * Block + i ) + c ) );
+                b.makeCopyOf( dry );
+                s[ReverbOn] = s[DelayOn] = s[ModOn] = s[DriveOn] = ( blk >= 20 && blk < 100 ) ? 1.f : 0.f;
+                e.process( b, s );
+                for( int c = 0; c < 2; ++c )
+                    for( int i = 0; i < Block; ++i )
+                    {
+                        const float d = std::abs( b.getSample( c, i ) - dry.getSample( c, i ) );
+                        if( blk < 20 ) diffOff = juce::jmax( diffOff, d );
+                        if( blk > 110 ) diffAfter = juce::jmax( diffAfter, d );
+                    }
+            }
+            const bool passOk = diffOff == 0.f && diffAfter == 0.f && e.isIdle();
+            report << "bypass " << ( passOk ? "ok" : "FAIL" ) << " ";
+            ok &= passOk;
+        }
+
+        // inside Stage: each instrument keeps its own, they are saved, and the reverb spills over a switch
+        {
+            StageProcessor st;
+            prepare( st );
+            st.selectInstrument( 0 );
+            st.setFxValue( 0, ReverbOn, 1.f );
+            st.setFxValue( 0, ReverbType, choiceValue( ReverbType, Hall ) );
+            st.setFxValue( 0, ReverbMix, 0.6f );
+            st.setFxValue( 3, DelayOn, 1.f );
+            juce::AudioBuffer<float> b( 2, Block );
+            juce::MidiBuffer m;
+            m.addEvent( juce::MidiMessage::noteOn( 1, 60, (juce::uint8)110 ), 0 );
+            for( int blk = 0; blk < 60; ++blk ) { st.processBlock( b, m ); m.clear(); }
+            st.selectInstrument( 1 ); // switch while the reverb rings
+            float spill = 0;
+            for( int blk = 0; blk < 40; ++blk )
+            {
+                st.processBlock( b, m );
+                if( blk > 10 ) spill = juce::jmax( spill, b.getMagnitude( 0, Block ) );
+            }
+            juce::MemoryBlock saved;
+            st.getStateInformation( saved );
+            StageProcessor other;
+            other.setStateInformation( saved.getData(), (int)saved.getSize() );
+            const bool saveOk = other.fxValue( 0, ReverbOn ) == 1.f && choiceIndex( ReverbType, other.fxValue( 0, ReverbType ) ) == Hall
+                                && std::abs( other.fxValue( 0, ReverbMix ) - 0.6f ) < 1.0e-3f && other.fxValue( 3, DelayOn ) == 1.f
+                                && other.fxValue( 1, ReverbOn ) == 0.f && other.fxValue( 2, DelayOn ) == 0.f;
+            const bool spillOk = spill > 1.0e-3f;
+            report << "save " << ( saveOk ? "ok" : "FAIL" ) << " spill-over " << ( spillOk ? "ok" : "FAIL" ) << " (" << juce::String( spill, 4 ) << ")";
+            ok &= saveOk && spillOk;
+        }
+        std::printf( "effects: %s\n  %s\n", ok ? "ok" : "FAIL", report.toRawUTF8() );
         failures += ok ? 0 : 1;
     }
 

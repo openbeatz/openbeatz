@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzStage VERSION 1.9.0 LANGUAGES C CXX)
+project(OpenBeatzStage VERSION 2.0.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -122,7 +122,7 @@ foreach(s epiano mono poly penta fm)
 endforeach()
 set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine)
 
-target_sources(OpenBeatzStage PRIVATE Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp ${OBZ_SYNTH_SOURCES})
+target_sources(OpenBeatzStage PRIVATE Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
 target_include_directories(OpenBeatzStage PRIVATE ${OBZ_ENGINE_DIRS} Source)
 
 target_compile_definitions(OpenBeatzStage PUBLIC
@@ -145,7 +145,7 @@ obz_use_skin(OpenBeatzStage)
 option(OBZ_BUILD_TESTS "Build the plugin smoke test" OFF)
 if(OBZ_BUILD_TESTS)
     juce_add_console_app(OpenBeatzStageTest PRODUCT_NAME "OpenBeatzStageTest")
-    target_sources(OpenBeatzStageTest PRIVATE Tests/StageSmokeTest.cpp Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp ${OBZ_SYNTH_SOURCES})
+    target_sources(OpenBeatzStageTest PRIVATE Tests/StageSmokeTest.cpp Source/StageProcessor.cpp Source/StageEditor.cpp Source/KeyLab.cpp Source/StageFX.cpp ${OBZ_SYNTH_SOURCES})
     target_include_directories(OpenBeatzStageTest PRIVATE ${OBZ_ENGINE_DIRS} Source)
     target_compile_definitions(OpenBeatzStageTest PRIVATE OBZ_VERSION="${OBZ_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzStageTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)

@@ -9,6 +9,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "KeyLab.h"
+#include "StageFX.h"
 
 class StageProcessor : public juce::AudioProcessor
 {
@@ -54,6 +55,11 @@ public:
     void stepFavorite( int delta );        // next / previous filled slot
     int currentFavorite();                 // slot holding what's playing, or -1
 
+    // ---- Effects: each instrument has its own chain (drive, mod, delay, reverb), see StageFX.h ----
+    float fxValue( int inst, int param ) const;
+    void setFxValue( int inst, int param, float v ); // any thread; the audio picks it up next block
+    void resetFx( int inst );                       // back to the defaults (all off)
+
     // ---- Stage MIDI Learn: any note, CC or program change can pick a favorite or step ----
     // Targets 0-15 = favorite 1-16, then the steps below. Mapped messages don't reach the instruments.
     enum StageTarget { NextFav = NumFavorites, PrevFav, NextSound, PrevSound, NextInst, PrevInst, NumTargets };
@@ -78,7 +84,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.0; }
+    double getTailLengthSeconds() const override { return 5.0; }
 
     // The host's program list is the picked instrument's sounds.
     int getNumPrograms() override { return numSounds( active ); }
@@ -115,6 +121,10 @@ private:
     std::atomic<bool> keyLabActive{ false };
     juce::SpinLock knobLock;
     juce::MidiBuffer knobMidi; // KeyLab knob / fader moves waiting for the audio thread
+
+    stagefx::Settings fxSettings( int inst ) const;
+    std::array<std::array<std::atomic<float>, stagefx::NumParams>, NumInstruments> fxParams;
+    std::array<stagefx::Effects, NumInstruments> fx;
 
     std::array<Favorite, NumFavorites> favs;
     std::array<std::atomic<juce::uint32>, NumInstruments> colours;

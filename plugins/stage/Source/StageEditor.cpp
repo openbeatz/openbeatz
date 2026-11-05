@@ -82,6 +82,167 @@ void StageEditor::SoundColumn::paintListBoxItem( int row, juce::Graphics& g, int
 
 void StageEditor::SoundColumn::listBoxItemClicked( int row, const juce::MouseEvent& ) { proc.selectSound( inst, row ); }
 
+// ---- effects page ------------------------------------------------------------------------------
+
+StageEditor::FxPage::Section::Section( FxPage& pg, const char* t, int on, int type, std::initializer_list<int> kp )
+    : page( pg ), title( t ), onParam( on ), typeParam( type ), knobParams( kp )
+{
+    styleButton( onButton, cream );
+    onButton.setClickingTogglesState( true );
+    onButton.onClick = [this] {
+        page.proc.setFxValue( page.inst, onParam, onButton.getToggleState() ? 1.f : 0.f );
+        refresh();
+        repaint();
+    };
+    addAndMakeVisible( onButton );
+
+    if( typeParam >= 0 )
+        for( int k = 0; k < stagefx::numChoices( typeParam ); ++k )
+        {
+            auto* b = typeButtons.add( new juce::TextButton( stagefx::choiceName( typeParam, k ) ) );
+            styleButton( *b, cream );
+            b->onClick = [this, k] {
+                page.proc.setFxValue( page.inst, typeParam, stagefx::choiceValue( typeParam, k ) );
+                // picking a type also switches the effect on
+                page.proc.setFxValue( page.inst, onParam, 1.f );
+                refresh();
+                repaint();
+            };
+            addAndMakeVisible( b );
+        }
+
+    for( int p : knobParams )
+    {
+        auto* k = knobs.add( new juce::Slider( juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow ) );
+        k->setRange( 0.0, 1.0 );
+        k->setTextBoxStyle( juce::Slider::TextBoxBelow, true, 90, 20 );
+        k->setColour( juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack );
+        k->setColour( juce::Slider::textBoxTextColourId, dim );
+        k->setDoubleClickReturnValue( true, stagefx::defaultValue( p ) );
+        k->textFromValueFunction = [p]( double v ) { return stagefx::valueText( p, (float)v ); };
+        k->onValueChange = [this, p, k] { page.proc.setFxValue( page.inst, p, (float)k->getValue() ); };
+        addAndMakeVisible( k );
+        auto* l = names.add( new juce::Label( {}, stagefx::paramName( p ) ) );
+        l->setJustificationType( juce::Justification::centred );
+        l->setColour( juce::Label::textColourId, cream );
+        l->setInterceptsMouseClicks( false, false );
+        addAndMakeVisible( l );
+    }
+}
+
+void StageEditor::FxPage::Section::refresh()
+{
+    auto& proc = page.proc;
+    const int inst = page.inst;
+    const auto col = colourOf( proc, inst );
+    const bool on = proc.fxValue( inst, onParam ) > 0.5f;
+    onButton.setToggleState( on, juce::dontSendNotification );
+    onButton.setButtonText( on ? "On" : "Off" );
+    onButton.setColour( juce::TextButton::buttonOnColourId, col );
+    if( typeParam >= 0 )
+    {
+        const int sel = stagefx::choiceIndex( typeParam, proc.fxValue( inst, typeParam ) );
+        for( int k = 0; k < typeButtons.size(); ++k )
+        {
+            typeButtons[k]->setToggleState( k == sel, juce::dontSendNotification );
+            typeButtons[k]->setColour( juce::TextButton::buttonOnColourId, on ? col : dim );
+        }
+    }
+    for( int i = 0; i < knobs.size(); ++i )
+    {
+        auto* k = knobs[i];
+        k->getProperties().set( "colour", (juce::int64)( on ? col : dim ).getARGB() );
+        if( !k->isMouseButtonDown() ) k->setValue( proc.fxValue( inst, knobParams[(size_t)i] ), juce::dontSendNotification );
+        k->setAlpha( on ? 1.f : 0.55f );
+        k->repaint();
+    }
+}
+
+void StageEditor::FxPage::Section::resized()
+{
+    auto r = getLocalBounds().reduced( 14, 10 );
+    auto head = r.removeFromTop( 34 );
+    onButton.setBounds( head.removeFromRight( 64 ) );
+    r.removeFromTop( 10 );
+    if( !typeButtons.isEmpty() )
+    {
+        const int perRow = 2, rows = ( typeButtons.size() + perRow - 1 ) / perRow, bh = 32, g = 6;
+        auto tb = r.removeFromTop( rows * bh + ( rows - 1 ) * g );
+        const int bw = ( tb.getWidth() - ( perRow - 1 ) * g ) / perRow;
+        for( int k = 0; k < typeButtons.size(); ++k )
+            typeButtons[k]->setBounds( tb.getX() + ( k % perRow ) * ( bw + g ), tb.getY() + ( k / perRow ) * ( bh + g ), bw, bh );
+        r.removeFromTop( 14 );
+    }
+    // knobs: two per row, so they stay a good size for fingers
+    const int perRow = 2, rows = ( knobs.size() + perRow - 1 ) / perRow;
+    const int kh = juce::jmin( 150, r.getHeight() / juce::jmax( 1, rows ) );
+    const int kw = r.getWidth() / perRow;
+    for( int i = 0; i < knobs.size(); ++i )
+    {
+        auto cell = juce::Rectangle<int>( r.getX() + ( i % perRow ) * kw, r.getY() + ( i / perRow ) * kh, kw, kh ).reduced( 4 );
+        names[i]->setBounds( cell.removeFromTop( 20 ) );
+        knobs[i]->setBounds( cell );
+    }
+}
+
+void StageEditor::FxPage::Section::paint( juce::Graphics& g )
+{
+    const bool on = page.proc.fxValue( page.inst, onParam ) > 0.5f;
+    auto r = getLocalBounds().toFloat().reduced( 4.f );
+    g.setColour( panel );
+    g.fillRoundedRectangle( r, 8.f );
+    g.setColour( on ? colourOf( page.proc, page.inst ) : barLine );
+    g.drawRoundedRectangle( r, 8.f, on ? 1.6f : 1.f );
+    g.setColour( on ? cream : dim );
+    g.setFont( obz::font( skin, obz::Face::Heading, 15.f ) );
+    g.drawText( title.toUpperCase(), getLocalBounds().reduced( 16, 10 ).removeFromTop( 34 ), juce::Justification::centredLeft );
+}
+
+StageEditor::FxPage::FxPage( StageProcessor& p ) : proc( p )
+{
+    using namespace stagefx;
+    sections.add( new Section( *this, "Drive", DriveOn, -1, { DriveAmount, DriveTone, DriveLevel } ) );
+    sections.add( new Section( *this, "Mod", ModOn, ModType, { ModRate, ModDepth, ModMix } ) );
+    sections.add( new Section( *this, "Delay", DelayOn, DelayType, { DelayTime, DelayFeedback, DelayTone, DelayMix } ) );
+    sections.add( new Section( *this, "Reverb", ReverbOn, ReverbType, { ReverbDecay, ReverbTone, ReverbMix } ) );
+    for( auto* sct : sections ) addAndMakeVisible( sct );
+    styleButton( resetButton, cream );
+    resetButton.setTooltip( "Switch every effect of this instrument off and put the knobs back" );
+    resetButton.onClick = [this] { proc.resetFx( inst ); refresh(); };
+    addAndMakeVisible( resetButton );
+}
+
+void StageEditor::FxPage::refresh()
+{
+    const int a = proc.getActiveInstrument();
+    if( a != inst ) { inst = a; repaint(); }
+    for( auto* sct : sections ) { sct->refresh(); sct->repaint(); }
+}
+
+void StageEditor::FxPage::paint( juce::Graphics& g )
+{
+    g.fillAll( barBg );
+    auto head = getLocalBounds().reduced( 18, 0 ).removeFromTop( 50 );
+    g.setColour( colourOf( proc, inst ) );
+    g.setFont( obz::font( skin, obz::Face::Heading, 14.f ) );
+    const auto t = "EFFECTS  " + juce::String( StageProcessor::info( inst ).name ).toUpperCase();
+    g.drawText( t, head, juce::Justification::centredLeft );
+    g.setColour( dim );
+    g.setFont( obz::font( skin, obz::Face::Label, 13.f ) );
+    g.drawText( "Drive > Mod > Delay > Reverb   (each instrument keeps its own)", head.withTrimmedLeft( 210 ).withTrimmedRight( 110 ),
+                juce::Justification::centredLeft, true );
+}
+
+void StageEditor::FxPage::resized()
+{
+    auto r = getLocalBounds().reduced( 8, 0 );
+    auto head = r.removeFromTop( 50 ).reduced( 10, 9 );
+    resetButton.setBounds( head.removeFromRight( 90 ) );
+    r.removeFromBottom( 8 );
+    const int w = r.getWidth() / sections.size();
+    for( auto* sct : sections ) sct->setBounds( r.removeFromLeft( w ) );
+}
+
 // ---- main screen -------------------------------------------------------------------------------
 
 StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc( p )
@@ -108,11 +269,15 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     styleButton( browseButton, cream );
     browseButton.setTooltip( "Every sound of every instrument; tap one to play it" );
     browseButton.onClick = [this] { setBrowser( !browserOn ); };
+    styleButton( fxButton, cream );
+    fxButton.setTooltip( "Effects of the playing instrument: drive, phaser / flanger / chorus, delay, reverb" );
+    fxButton.onClick = [this] { setFx( !fxOn ); };
+    addChildComponent( fxPage );
     styleButton( prevButton, cream );
     styleButton( nextButton, cream );
     prevButton.onClick = [this] { proc.stepSound( -1 ); };
     nextButton.onClick = [this] { proc.stepSound( +1 ); };
-    for( auto* b : { &browseButton, &prevButton, &nextButton } ) addAndMakeVisible( *b );
+    for( auto* b : { &browseButton, &fxButton, &prevButton, &nextButton } ) addAndMakeVisible( *b );
 
     for( int i = 0; i < StageProcessor::NumFavorites; ++i )
     {
@@ -159,7 +324,7 @@ void StageEditor::showInstrument( int index )
     {
         inner->setResizable( false, false ); // the whole window resizes instead
         addChildComponent( *inner );
-        inner->setVisible( !browserOn );
+        inner->setVisible( !browserOn && !fxOn );
         inner->toBack();
     }
     resized();
@@ -168,10 +333,20 @@ void StageEditor::showInstrument( int index )
 void StageEditor::setBrowser( bool on )
 {
     browserOn = on;
-    browseButton.setToggleState( on, juce::dontSendNotification );
-    browser.setVisible( on );
-    if( inner ) inner->setVisible( !on );
+    if( on ) fxOn = false;
+    browseButton.setToggleState( browserOn, juce::dontSendNotification );
+    fxButton.setToggleState( fxOn, juce::dontSendNotification );
+    browser.setVisible( browserOn );
+    fxPage.setVisible( fxOn );
+    if( inner ) inner->setVisible( !browserOn && !fxOn );
     refresh();
+}
+
+void StageEditor::setFx( bool on )
+{
+    fxOn = on;
+    if( on ) browserOn = false;
+    setBrowser( browserOn );
 }
 
 void StageEditor::refresh()
@@ -184,6 +359,7 @@ void StageEditor::refresh()
     }
     showInstrument( a );
     for( auto* c : columns ) { c->refresh(); c->repaint(); }
+    if( fxOn ) fxPage.refresh();
     refreshFavorites();
     repaint( 0, 0, getWidth(), BarHeight + SoundBarHeight + FavBarHeight );
 }
@@ -356,7 +532,7 @@ void StageEditor::paint( juce::Graphics& g )
     g.fillRect( sb.removeFromBottom( 1 ) );
     const int a = proc.getActiveInstrument();
     const int s = proc.instrument( a ).getCurrentProgram();
-    auto text = sb.withTrimmedLeft( 14 + 110 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 );
+    auto text = sb.withTrimmedLeft( 14 + 110 + 8 + 64 + 10 + 52 + 10 ).withTrimmedRight( 52 + 24 );
     g.setColour( colourOf( proc, a ) );
     g.setFont( obz::font( skin, obz::Face::Heading, 13.f ) );
     const auto instText = juce::String( StageProcessor::info( a ).name ).toUpperCase() + "  " + juce::String( s + 1 ) + "/" + juce::String( proc.numSounds( a ) );
@@ -392,6 +568,8 @@ void StageEditor::resized()
 
     auto sb = area.removeFromTop( SoundBarHeight ).reduced( 14, 9 );
     browseButton.setBounds( sb.removeFromLeft( 110 ) );
+    sb.removeFromLeft( 8 );
+    fxButton.setBounds( sb.removeFromLeft( 64 ) );
     sb.removeFromLeft( 10 );
     prevButton.setBounds( sb.removeFromLeft( 52 ) );
     nextButton.setBounds( sb.removeFromRight( 52 ) );
@@ -420,5 +598,6 @@ void StageEditor::resized()
         c->setBounds( cols.removeFromLeft( cw ) );
         cols.removeFromLeft( 8 );
     }
+    fxPage.setBounds( area );
     if( inner ) inner->setBounds( area );
 }
