@@ -420,7 +420,9 @@ namespace obz
             g.setFont( getTextButtonFont( b, b.getHeight() ) );
             g.setColour( b.findColour( b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId )
                              .withMultipliedAlpha( b.isEnabled() ? 1.f : 0.4f ) );
-            g.drawFittedText( b.getButtonText(), b.getLocalBounds().reduced( 6, 2 ), juce::Justification::centred, 1, 0.7f );
+            // "obzTextIndent": room on the left for an icon drawn on top of the button
+            const int indent = (int)b.getProperties().getWithDefault( "obzTextIndent", 0 );
+            g.drawFittedText( b.getButtonText(), b.getLocalBounds().withTrimmedLeft( indent ).reduced( 6, 2 ), juce::Justification::centred, 1, 0.7f );
         }
 
         static juce::Colour colourProperty( juce::Component& c, juce::Colour fallback )
