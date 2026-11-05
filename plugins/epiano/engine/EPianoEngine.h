@@ -60,19 +60,24 @@ namespace openbeat::epiano
         Bass,    // 3-band EQ, 0.5 = flat, 0 / 1 = -15 / +15 dB: low shelf at 150 Hz
         Mid,     //   peak at 800 Hz (+-12 dB)
         Treble,  //   high shelf at 2.5 kHz (+-15 dB)
+        // The four below shape the Tine 2.0 and Reed 2.0 models only (the others ignore them):
+        Voicing, // the tine/reed against its pickup: 0 sweet and round, 0.5 natural, 1 barky and edgy
+        Ping,    // "Tine" (or "Reed") on screen: how loud the bright, metallic strike is, 0.5 = natural
+        Damper,  // damper felt, key and pedal noises, 0 = silent, 0.5 = natural
+        Warmth,  // how the amp overdrives: 0 bright and articulate, 1 warm and fuzzy
         NumParams
     };
 
     // Names used as property keys in the KICK project file and on screen.
     inline const char* paramKey( int Id )
     {
-        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive", "chorus", "eqBass", "eqMid", "eqTreble" };
+        static const char* keys[NumParams] = { "model", "tone", "bark", "decay", "bell", "tremDepth", "tremRate", "velSens", "release", "spread", "level", "drive", "chorus", "eqBass", "eqMid", "eqTreble", "voicing", "ping", "damper", "warmth" };
         return ( Id >= 0 && Id < NumParams ) ? keys[Id] : "";
     }
 
     inline const char* paramLabel( int Id )
     {
-        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive", "Chorus", "Bass", "Mid", "Treble" };
+        static const char* labels[NumParams] = { "Model", "Filter", "Bark", "Decay", "Bell", "Trem Depth", "Trem Rate", "Vel Sens", "Release", "Spread", "Level", "Drive", "Chorus", "Bass", "Mid", "Treble", "Voicing", "Tine", "Damper", "Warmth" };
         return ( Id >= 0 && Id < NumParams ) ? labels[Id] : "";
     }
 
@@ -85,21 +90,31 @@ namespace openbeat::epiano
         ModelGrand = 2,
         ModelStudio = 3,     // recorded tine piano (needs sample bank 0, else plays the Tine model)
         ModelStudioReed = 4, // recorded reed piano (needs sample bank 1, else plays the Reed model)
-        NumModels = 5
+        // Hybrids: the recording (bank 0 / bank 1, else the modelled tine/reed) through modelled
+        // pickup voicing, strike, dampers, keys and pedal, and a voiced tube amp (see Voicing..Warmth).
+        ModelTine2 = 5,
+        ModelReed2 = 6,
+        NumModels = 7
     };
 
     inline const char* modelName( int M )
     {
-        static const char* names[NumModels] = { "Tine", "Reed", "Grand", "Studio", "Studio Reed" };
+        static const char* names[NumModels] = { "Tine", "Reed", "Grand", "Studio", "Studio Reed", "Tine 2.0", "Reed 2.0" };
         return ( M >= 0 && M < NumModels ) ? names[M] : "";
     }
-    inline float modelToParam( int M ) { return M == ModelReed ? 1.f : M == ModelGrand ? 0.5f : M == ModelStudio ? 0.25f : M == ModelStudioReed ? 0.75f : 0.f; }
-    inline int   paramToModel( float V )
+    inline float modelToParam( int M )
     {
-        return V < 0.125f ? ModelTine : V < 0.375f ? ModelStudio : V < 0.625f ? ModelGrand : V < 0.875f ? ModelStudioReed : ModelReed;
+        return M == ModelReed ? 1.f : M == ModelGrand ? 0.5f : M == ModelStudio ? 0.25f : M == ModelStudioReed ? 0.75f
+             : M == ModelTine2 ? 0.125f : M == ModelReed2 ? 0.875f : 0.f;
+    }
+    inline int paramToModel( float V )
+    {
+        return V < 0.0625f ? ModelTine : V < 0.1875f ? ModelTine2 : V < 0.375f ? ModelStudio : V < 0.625f ? ModelGrand
+             : V < 0.8125f ? ModelStudioReed : V < 0.9375f ? ModelReed2 : ModelReed;
     }
     // Reed-type models share the reed's amp, cabinet and volume tremolo.
-    inline bool isReedModel( int M ) { return M == ModelReed || M == ModelStudioReed; }
+    inline bool isReedModel( int M ) { return M == ModelReed || M == ModelStudioReed || M == ModelReed2; }
+    inline bool isHybridModel( int M ) { return M == ModelTine2 || M == ModelReed2; }
 
     // A sample bank: recordings of one instrument, several touches per recorded key.
     // File format ("OBZB", little-endian), written by tools/make_bank.py:
@@ -189,23 +204,28 @@ namespace openbeat::epiano
     // and the reed presets the recorded reed piano (Studio Reed). Without a sample bank those
     // fall back to the modelled Tine and Reed, which are also there to pick in Model.
     // The first three are the neo-soul / R&B set; the first one is the default.
-    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus bass  mid   treble
-    inline const std::array<Preset, 13>& factoryPresets()
+    // The last four show off the hybrids (Tine 2.0 / Reed 2.0), from warm and fuzzy to bright and articulate.
+    //                                             model filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus bass  mid   treble voic  tine  damp  warm
+    inline const std::array<Preset, 17>& factoryPresets()
     {
-        static const std::array<Preset, 13> p = { {
-            { "Neo Soul", { 0.25f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f, 0.50f, 0.50f, 0.50f } },
-            { "Velvet R&B", { 0.25f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f, 0.50f, 0.50f, 0.50f } },
-            { "Dirty Neo", { 0.25f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f, 0.50f, 0.50f, 0.50f } },
-            { "Classic Tines", { 0.25f, 0.50f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
-            { "Suitcase Trem", { 0.25f, 0.50f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
-            { "Lofi Dusty", { 0.25f, 0.22f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.72f, 0.15f, 0.30f, 0.50f, 0.50f, 0.50f } },
-            { "Bell Ballad", { 0.25f, 0.60f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f, 0.50f, 0.50f, 0.50f } },
-            { "Funky Bark", { 0.25f, 0.60f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.86f, 0.10f, 0.00f, 0.50f, 0.50f, 0.50f } },
-            { "Reed Classic", { 0.75f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
-            { "Reed Vibrato", { 0.75f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f } },
-            { "Reed Grit", { 0.75f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f, 0.50f, 0.50f, 0.50f } },
-            { "Electric Grand", { 0.5f, 0.55f, 0.45f, 0.55f, 0.50f, 0.00f, 0.35f, 0.70f, 0.35f, 0.50f, 0.75f, 0.05f, 0.30f, 0.50f, 0.50f, 0.50f } },
-            { "Ballad Grand", { 0.5f, 0.62f, 0.35f, 0.65f, 0.55f, 0.00f, 0.35f, 0.65f, 0.40f, 0.60f, 0.75f, 0.00f, 0.65f, 0.50f, 0.50f, 0.50f } },
+        static const std::array<Preset, 17> p = { {
+            { "Neo Soul", { 0.25f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Velvet R&B", { 0.25f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Dirty Neo", { 0.25f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Classic Tines", { 0.25f, 0.50f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Suitcase Trem", { 0.25f, 0.50f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Lofi Dusty", { 0.25f, 0.22f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.72f, 0.15f, 0.30f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Bell Ballad", { 0.25f, 0.60f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Funky Bark", { 0.25f, 0.60f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.86f, 0.10f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Reed Classic", { 0.75f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Reed Vibrato", { 0.75f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Reed Grit", { 0.75f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Electric Grand", { 0.5f, 0.55f, 0.45f, 0.55f, 0.50f, 0.00f, 0.35f, 0.70f, 0.35f, 0.50f, 0.75f, 0.05f, 0.30f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Ballad Grand", { 0.5f, 0.62f, 0.35f, 0.65f, 0.55f, 0.00f, 0.35f, 0.65f, 0.40f, 0.60f, 0.75f, 0.00f, 0.65f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Tine 2.0 Warm", { 0.125f, 0.40f, 0.30f, 0.65f, 0.15f, 0.20f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.30f, 0.35f, 0.55f, 0.50f, 0.45f, 0.35f, 0.40f, 0.55f, 0.80f } },
+            { "Tine 2.0 Bright", { 0.125f, 0.58f, 0.40f, 0.60f, 0.30f, 0.00f, 0.35f, 0.75f, 0.30f, 0.45f, 0.78f, 0.15f, 0.15f, 0.45f, 0.50f, 0.55f, 0.62f, 0.68f, 0.50f, 0.20f } },
+            { "Reed 2.0 Warm", { 0.875f, 0.45f, 0.40f, 0.50f, 0.20f, 0.25f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.35f, 0.15f, 0.55f, 0.50f, 0.45f, 0.40f, 0.40f, 0.55f, 0.80f } },
+            { "Reed 2.0 Bright", { 0.875f, 0.60f, 0.55f, 0.45f, 0.25f, 0.00f, 0.45f, 0.85f, 0.20f, 0.25f, 0.75f, 0.20f, 0.00f, 0.45f, 0.50f, 0.55f, 0.65f, 0.65f, 0.50f, 0.20f } },
         } };
         return p;
     }
@@ -419,7 +439,7 @@ namespace openbeat::epiano
             }
             cabL = Cabinet{}, cabR = Cabinet{};
             cabReed   = isReedModel( paramToModel( getParam( Model ) ) );
-            cabStudio = paramToModel( getParam( Model ) ) == ModelStudio && banks[0];
+            cabStudio = usesStudioCab( paramToModel( getParam( Model ) ) );
             cabL.prepare( fs, cabReed, cabStudio ), cabR.prepare( fs, cabReed, cabStudio );
             trebleL = Biquad{}, trebleR = Biquad{};
             trebleTone = -1;
@@ -429,6 +449,9 @@ namespace openbeat::epiano
             std::memset( chBufL, 0, sizeof( chBufL ) ), std::memset( chBufR, 0, sizeof( chBufR ) );
             chPos = 0, chPhase = 0;
             chLp = 1.f - std::exp( -6.2831853f * 5000.f / fs ), chLpL = chLpR = 0;
+            preL = preR = postL = postR = postHiL = postHiR = Biquad{};
+            warmSet = -1;
+            pedal = Pedal{};
         }
 
         // Adds the instrument's output into L and R.
@@ -438,8 +461,10 @@ namespace openbeat::epiano
 
             ParamSet p;
             for( int i = 0; i < NumParams; ++i ) p[i] = params[i].load( std::memory_order_relaxed );
-            const bool reed   = isReedModel( paramToModel( p[Model] ) );
-            const bool studio = paramToModel( p[Model] ) == ModelStudio && banks[0];
+            const int  model  = paramToModel( p[Model] );
+            const bool reed   = isReedModel( model );
+            const bool studio = usesStudioCab( model );
+            const bool hybrid = isHybridModel( model );
             if( reed != cabReed || studio != cabStudio )
             {
                 cabReed = reed, cabStudio = studio;
@@ -462,16 +487,43 @@ namespace openbeat::epiano
             // Studio: a little more tube in the path, so hard hits round off and thicken the way a
             // recording through a real amp does.
             const float drvGain  = ( reed ? 2.0f : studio ? 2.4f : 1.6f ) + 18.f * drv * drv * drv; // gentle for most of the knob, real crunch near the top
-            const float drvBias  = ( reed ? 0.22f : studio ? 0.16f : 0.1f ) + 0.1f * drv;
+            float       drvBias  = ( reed ? 0.22f : studio ? 0.16f : 0.1f ) + 0.1f * drv;
             const float drvTb    = std::tanh( drvBias );
-            const float drvComp  = 0.3f / ( std::tanh( 0.3f * drvGain + drvBias ) - drvTb );
+            float       drvComp  = 0.3f / ( std::tanh( 0.3f * drvGain + drvBias ) - drvTb );
             // Tube feel: how much digging in thickens the tone and how much the amp gives on loud
             // passages. A little is always there (like the amp being on), Drive turns it up.
-            const float drvDyn   = 0.08f + 0.5f * drv;
-            const float drvSag   = 0.15f + 0.4f * drv * drv;
+            float       drvDyn   = 0.08f + 0.5f * drv;
+            float       drvSag   = 0.15f + 0.4f * drv * drv;
             const float tubeEnvA = 1.f - std::exp( -1.f / ( 0.004f * fs ) ), tubeEnvR = 1.f - std::exp( -1.f / ( 0.12f * fs ) );
             const float tubeSagA = 1.f - std::exp( -1.f / ( 0.025f * fs ) ), tubeSagR = 1.f - std::exp( -1.f / ( 0.25f * fs ) );
-            const float drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
+            float       drvLp    = 1.f - std::exp( -6.2831853f * ( 9000.f - 4000.f * drv ) / fs );
+            float       warmGain = 1.f;
+            if( hybrid )
+            { // Tine 2.0 / Reed 2.0: Warmth voices the amp, from bright and articulate to warm and fuzzy.
+              // - Before the tube, the lows are cut (bright: tight, clear lows that don't muddy the
+              //   overdrive) or lifted (warm: the low end pushes the tube first, a thick, furry
+              //   bloom). After it, the opposite shelf puts the clean balance back, so Warmth changes
+              //   how it distorts, not just the EQ.
+              // - Warm also biases the tube further (more 2nd harmonic), lets the supply sag more
+              //   (softer, "spongy" peaks) and rolls the fizz off earlier; bright keeps a clear top
+              //   and a touch of presence. Neither end turns harsh: the tube itself never hard-clips.
+                const float w = p[Warmth];
+                warmGain = std::pow( 10.f, ( w - 0.5f ) * 4.f / 20.f ); // warm squeezes harder: keep the level even
+                drvBias += 0.16f * ( w - 0.5f );
+                drvComp = 0.3f / ( std::tanh( 0.3f * drvGain + drvBias ) - std::tanh( drvBias ) );
+                drvDyn += 0.25f * w;
+                drvSag += 0.35f * w * w;
+                drvLp = 1.f - std::exp( -6.2831853f * ( 13000.f - 4000.f * drv ) * ( 1.f - 0.5f * w ) / fs );
+                if( std::fabs( w - warmSet ) > 0.004f )
+                {
+                    warmSet = w;
+                    const float g = ( w - 0.5f ) * 12.f;
+                    Biquad n;
+                    n.lowShelf( fs, 220.f, g ), Cabinet::copyCoefs( preL, n ), Cabinet::copyCoefs( preR, n );
+                    n.lowShelf( fs, 220.f, -g ), Cabinet::copyCoefs( postL, n ), Cabinet::copyCoefs( postR, n );
+                    n.highShelf( fs, 3200.f, ( 0.5f - w ) * 6.f ), Cabinet::copyCoefs( postHiL, n ), Cabinet::copyCoefs( postHiR, n );
+                }
+            }
 
             // Glue: a slow, gentle (about 1.5:1) opto-style compressor before the amp, the way a
             // tube preamp and speaker squeeze loud chords together. Soft playing is untouched.
@@ -523,6 +575,7 @@ namespace openbeat::epiano
                 std::memset( mixR, 0, sizeof( float ) * n );
                 for( auto& v : voices )
                     if( v.active ) renderVoice( v, p, reed, mixL, mixR, n );
+                if( pedal.active ) renderPedal( mixL, mixR, n );
 
                 for( int i = 0; i < n; ++i )
                 {
@@ -554,11 +607,13 @@ namespace openbeat::epiano
                     const float squeeze = compEnv > 0.22f ? std::pow( 0.22f / compEnv, 0.33f ) : 1.f;
                     l *= squeeze, r *= squeeze;
 
+                    if( hybrid ) l = preL.process( l ), r = preR.process( r );
                     l = tubeL.process( l, drvGain, drvBias, drvDyn, drvSag, tubeEnvA, tubeEnvR, tubeSagA, tubeSagR, drvComp );
                     r = tubeR.process( r, drvGain, drvBias, drvDyn, drvSag, tubeEnvA, tubeEnvR, tubeSagA, tubeSagR, drvComp );
                     drvL += drvLp * ( l - drvL );
                     drvR += drvLp * ( r - drvR );
                     l = drvL, r = drvR;
+                    if( hybrid ) l = postHiL.process( postL.process( l ) ) * warmGain, r = postHiR.process( postR.process( r ) ) * warmGain;
 
                     // Chorus (always running, so turning it up never clicks).
                     {
@@ -673,6 +728,16 @@ namespace openbeat::epiano
             double         sPos{ 0 };
             float          sInc{ 1 }, sGain{ 0 };
 
+            // Tine 2.0 / Reed 2.0 (hybrid) extras.
+            bool  hybrid{ false };
+            float pkHold{ 1e-6f };                     // this note's peak so far: the pickup's reference
+            float vcDrive{ 0 }, vcLp{ 0 }, vcA{ 0 };   // Voicing: how much touch pushes the pickup, rounding filter
+            float vcRamp{ 0 }, kVcRamp{ 0 };           // eases the pickup in over the first few ms
+            float pgLp{ 0 }, pgLp2{ 0 }, pgA{ 0 }, pgEnv{ 0 }, pgK{ 1 }; // Tine/Reed: the strike's bright part and how fast it fades
+            float dmpEnv{ 0 }, dmpTarget{ 0 }, kDmpUp{ 0 }, kDmpDown{ 1 }; // damper felt landing on the ringing tine/reed
+            float thkPhase{ 0 }, thkInc{ 0 }, thkAmp{ 0 }, kThk{ 1 };     // key mechanism "thock" (key down and key return)
+            float curEnv{ 0 }, kCurEnv{ 0 };           // how loud the note is right now (for the damper)
+
             // Stealing: fade out quickly, then start the pending note.
             bool  stealing{ false };
             float stealGain{ 1 }, kSteal{ 1 };
@@ -745,6 +810,7 @@ namespace openbeat::epiano
                         sustainDown = false;
                         break;
                     case Event::Sustain:
+                        if( ( e.a != 0 ) != sustainDown ) pedalSound( e.a != 0 );
                         sustainDown = e.a != 0;
                         if( !sustainDown )
                             for( auto& v : voices )
@@ -819,10 +885,24 @@ namespace openbeat::epiano
             v.bpQ = 1.2f;
         }
 
-        void releaseVoice( Voice& v, bool Damper = false )
+        void releaseVoice( Voice& v, bool KeyUp = false )
         {
             if( !v.active || v.releasing ) return;
-            if( Damper ) damperSound( v, isReedModel( paramToModel( getParam( Model ) ) ) );
+            if( KeyUp ) damperSound( v, isReedModel( paramToModel( getParam( Model ) ) ) );
+            if( KeyUp && v.hybrid )
+            {
+                const float d = getParam( ParamId::Damper ), g = 2.f * std::pow( d, 1.5f );
+                v.noise *= g;
+                // the felt lands on the still-swinging tine/reed: a short buzz as it chokes it
+                v.dmpTarget = std::min( 1.f, 1.4f * d ) * ( 0.5f + 0.5f * v.vel );
+                v.kDmpUp    = 1.f - std::exp( -1.f / ( 0.002f * fs ) );
+                v.kDmpDown  = perSample( 0.03f );
+                // and the key coming back up: a softer, lower "thock"
+                v.thkPhase = 0.f;
+                v.thkInc   = 6.2831853f * 125.f / fs;
+                v.thkAmp   = g * 0.008f * ( v.studio ? 3.2f : 1.f );
+                v.kThk     = perSample( 0.012f );
+            }
             v.releasing = true;
             v.sustained = false;
             v.held      = false;
@@ -978,9 +1058,45 @@ namespace openbeat::epiano
 
             v.grand = model == ModelGrand;
             if( v.grand ) setupGrand( v, p, Note, vel, f0, kh );
-            const int slot = model == ModelStudio ? 0 : model == ModelStudioReed ? 1 : -1;
+            const int slot = ( model == ModelStudio || model == ModelTine2 ) ? 0 : ( model == ModelStudioReed || model == ModelReed2 ) ? 1 : -1;
             v.studio = slot >= 0 && banks[(size_t)slot];
             if( v.studio ) setupStudio( v, p, *banks[(size_t)slot], Note, vel );
+            if( isHybridModel( model ) ) setupHybrid( v, p, Note, vel, f0, reed );
+        }
+
+        // Tine 2.0 / Reed 2.0: the recording (or, without one, the modelled tine/reed) is the core;
+        // around it sit modelled parts that a recording can't change on its own:
+        // - Voicing: the tine/reed's position against its pickup. Off-centre (up) the pickup folds the
+        //   swing into 2nd harmonics, more the harder you play and less as the note dies away: bark
+        //   and edge. Centred (down) rounds the upper harmonics off: sweet and pure.
+        // - Tine/Reed (Ping): the bright, metallic part of the strike, louder or softer, while the
+        //   body of the note stays as it is.
+        // - Damper: the key's own "thock", the felt landing on the ringing tine/reed when you let go
+        //   (a short buzz as it chokes, then a soft thup) and the sustain pedal's mechanics.
+        void setupHybrid( Voice& v, const ParamSet& p, int Note, float vel, float f0, bool reed )
+        {
+            v.hybrid  = true;
+            v.pkHold  = 1e-6f;
+            v.vcDrive = 0.3f + 0.9f * vel * vel;
+            v.vcLp    = 0.f;
+            v.vcA     = 1.f - std::exp( -6.2831853f * std::clamp( f0 * ( reed ? 1.8f : 1.5f ), 200.f, 4000.f ) / fs );
+            v.vcRamp  = 0.f;
+            v.kVcRamp = perSample( 0.003f );
+            const float pingHz = reed ? std::clamp( f0 * 2.5f, 700.f, 4500.f ) : std::clamp( f0 * 3.5f, 900.f, 6500.f );
+            v.pgA   = 1.f - std::exp( -6.2831853f * std::min( pingHz, 0.4f * fs ) / fs );
+            v.pgLp  = 0.f, v.pgLp2 = 0.f;
+            v.pgEnv = 1.f;
+            const float reg = std::clamp( ( (float)Note - 60.f ) / 36.f, -0.6f, 1.f ); // higher keys: a shorter ping
+            v.pgK     = perSample( ( reed ? 0.10f : 0.16f ) * ( 1.f - 0.5f * reg ) );
+            v.dmpEnv  = 0.f, v.dmpTarget = 0.f;
+            v.curEnv  = 0.f;
+            v.kCurEnv = perSample( std::max( 0.005f, 2.f / f0 ) );
+            // Key going down: a small wooden "thock", a little louder when you hit harder.
+            const float g = 2.f * std::pow( p[Damper], 1.5f );
+            v.thkPhase = 0.f;
+            v.thkInc   = 6.2831853f * ( reed ? 190.f : 165.f ) / fs;
+            v.thkAmp   = g * 0.07f * ( v.studio ? 3.2f : 1.f ) * ( 0.25f + 0.75f * vel );
+            v.kThk     = perSample( 0.007f );
         }
 
         // Studio: pick the recording for this key and touch.
@@ -1127,6 +1243,8 @@ namespace openbeat::epiano
             const float toneHz = 480.f * std::exp2( p[Tone] * 5.5f );
             const float cutEnd = std::min( 0.4f * fs, ( toneHz * v.cutVel + v.cutKey ) * v.cutHuman );
             v.svfK             = 1.4f - 0.55f * p[Tone];
+            const float vcAmt   = ( p[Voicing] - 0.5f ) * 2.f;                                         // -1 round .. +1 barky
+            const float pingAmt = p[Ping] < 0.5f ? ( p[Ping] - 0.5f ) * 2.f : ( p[Ping] - 0.5f ) * 4.4f; // -1 (none) .. +2.2 (about +10 dB)
             const float ref = 0.8f; // a strong hit's amplitude, used to level the pickups
             // Reed pickup: the reed swings between the fingers of a charged plate, so the
             // capacitance goes as 1 / (1 - y), with y how far the reed swings toward the plate.
@@ -1239,6 +1357,42 @@ namespace openbeat::epiano
                     y             = d;
                 }
 
+                float thk = 0.f;
+                if( v.hybrid )
+                {
+                    const float a = std::fabs( y );
+                    if( a > v.pkHold ) v.pkHold = a;
+                    v.curEnv = std::max( a, v.curEnv * v.kCurEnv );
+                    v.vcRamp = 1.f - ( 1.f - v.vcRamp ) * v.kVcRamp;
+                    if( vcAmt > 0.f )
+                    { // off-centre pickup: adds 2nd harmonic in proportion to how far the tine swings
+                        const float u = y / v.pkHold;
+                        y += v.pkHold * vcAmt * v.vcDrive * v.vcRamp * u * u;
+                    }
+                    v.vcLp += v.vcA * ( y - v.vcLp );
+                    if( vcAmt < 0.f ) y += -vcAmt * 0.9f * ( v.vcLp - y ); // centred: rounder, purer
+                    // the strike's bright part, louder or softer
+                    v.pgLp += v.pgA * ( y - v.pgLp );
+                    v.pgLp2 += v.pgA * ( v.pgLp - v.pgLp2 );
+                    y += pingAmt * v.pgEnv * ( y - v.pgLp2 );
+                    v.pgEnv *= v.pgK;
+                    // damper felt on the swinging tine/reed: the swing gets cut short on one side
+                    if( v.dmpTarget > 1e-4f || v.dmpEnv > 1e-4f )
+                    {
+                        v.dmpEnv += ( v.dmpTarget - v.dmpEnv ) * v.kDmpUp;
+                        v.dmpTarget *= v.kDmpDown;
+                        const float lim = v.curEnv * ( 1.f - 0.7f * v.dmpEnv );
+                        if( y > lim ) y = lim + ( y - lim ) * 0.25f;
+                    }
+                    if( v.thkAmp > 1e-6f )
+                    {
+                        thk = v.thkAmp * fastSin( v.thkPhase );
+                        v.thkPhase += v.thkInc;
+                        if( v.thkPhase >= 6.2831853f ) v.thkPhase -= 6.2831853f;
+                        v.thkAmp *= v.kThk;
+                    }
+                }
+
                 // DC block, then tone (cutoff glides down every 16 samples).
                 const float hp = y - v.hpX + v.hpCoef * v.hpY;
                 v.hpX          = y;
@@ -1267,7 +1421,7 @@ namespace openbeat::epiano
                 const float high = wn - v.bpLow - v.bpQ * v.bpBand;
                 v.bpBand += v.bpF * high;
 
-                float s = ( lp + v.bpBand ) * v.rel;
+                float s = ( lp + v.bpBand ) * v.rel + thk;
                 if( v.releasing ) v.rel *= v.kRel;
                 if( v.stealing )
                 {
@@ -1292,8 +1446,60 @@ namespace openbeat::epiano
                     releaseVoice( v );
                 }
             }
-            else if( level < 0.00003f && v.noise < 0.00001f )
+            else if( level < 0.00003f && v.noise < 0.00001f && v.thkAmp < 0.00001f )
                 v.active = false;
+        }
+
+        // The recorded-tine voicing of the speaker: Studio, and Tine 2.0 when it plays the recording.
+        bool usesStudioCab( int M ) const { return ( M == ModelStudio || M == ModelTine2 ) && banks[0]; }
+
+        // Sustain pedal mechanics (Tine 2.0 / Reed 2.0, set by Damper): pressing lifts the whole
+        // damper rail off the tines/reeds, a soft wooden knock and a faint, airy rush of felt;
+        // letting go drops it back, a slightly firmer knock.
+        struct Pedal
+        {
+            bool     active{ false };
+            float    phase{ 0 }, inc{ 0 }, amp{ 0 }, k{ 1 };       // the knock: a low, damped thud
+            float    noise{ 0 }, kNoise{ 1 }, bpLow{ 0 }, bpBand{ 0 }, bpF{ 0 };
+            uint32_t rng{ 12345 };
+        } pedal;
+
+        void pedalSound( bool Down )
+        {
+            const int model = paramToModel( getParam( Model ) );
+            if( !isHybridModel( model ) ) return;
+            const float d = getParam( Damper );
+            const float g = 2.f * std::pow( d, 1.5f );
+            if( g < 1e-4f ) return;
+            const bool rec = banks[isReedModel( model ) ? 1 : 0] != nullptr;
+            pedal.active = true;
+            pedal.phase  = 0.f;
+            pedal.inc    = 6.2831853f * ( Down ? 70.f : 85.f ) / fs;
+            pedal.amp    = g * ( rec ? 0.09f : 0.05f ) * ( Down ? 0.8f : 1.f );
+            pedal.k      = perSample( Down ? 0.045f : 0.035f );
+            pedal.noise  = g * ( rec ? 0.02f : 0.012f ) * ( Down ? 1.f : 0.6f );
+            pedal.kNoise = perSample( Down ? 0.09f : 0.04f );
+            pedal.bpF    = 2.f * std::sin( 3.14159265f * 650.f / fs );
+        }
+
+        void renderPedal( float* L, float* R, int n )
+        {
+            for( int i = 0; i < n; ++i )
+            {
+                const float thud = pedal.amp * fastSin( pedal.phase );
+                pedal.phase += pedal.inc;
+                if( pedal.phase >= 6.2831853f ) pedal.phase -= 6.2831853f;
+                pedal.amp *= pedal.k;
+                pedal.rng      = pedal.rng * 1664525u + 1013904223u;
+                const float wn = ( (float)( pedal.rng >> 9 ) * ( 1.f / 4194304.f ) - 1.f ) * pedal.noise;
+                pedal.noise *= pedal.kNoise;
+                pedal.bpLow += pedal.bpF * pedal.bpBand;
+                const float high = wn - pedal.bpLow - 1.6f * pedal.bpBand;
+                pedal.bpBand += pedal.bpF * high;
+                const float s = thud + pedal.bpBand;
+                L[i] += s, R[i] += s;
+            }
+            if( pedal.amp < 1e-6f && pedal.noise < 1e-6f ) pedal.active = false;
         }
 
         static constexpr int kChunk = 256;
@@ -1326,6 +1532,8 @@ namespace openbeat::epiano
         float  eqSet[3]{ -1, -1, -1 };
         Cabinet cabL, cabR;
         bool    cabReed{ false }, cabStudio{ false };
+        Biquad  preL, preR, postL, postR, postHiL, postHiR; // Warmth: around the tube (hybrids only)
+        float   warmSet{ -1 };
 
         static constexpr int kChorusLen = 4096; // power of two, ~85 ms at 48 kHz
         float                chBufL[kChorusLen]{}, chBufR[kChorusLen]{};

@@ -16,7 +16,7 @@ endif()
 
 # Test builds are numbered 1.1, 1.2, 1.3 ... Bump this for every build Mike tests; the number shows
 # in the app name on the iPad, in the plugin list of music apps, and on the plugin screen.
-project(OpenBeatzEPiano VERSION 1.9.0 LANGUAGES C CXX)
+project(OpenBeatzEPiano VERSION 2.1.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -34,6 +34,7 @@ else()
         GIT_SHALLOW    TRUE)
     FetchContent_MakeAvailable(juce)
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../common/OBZSkin.cmake)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(OBZ_FORMATS AUv3 Standalone) # AUv3 lives inside the standalone app on iOS
@@ -132,6 +133,8 @@ target_link_libraries(OpenBeatzEPiano
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)
 
+obz_use_skin(OpenBeatzEPiano)
+
 # Optional check without a host or screen: -DOBZ_BUILD_TESTS=ON, then run OpenBeatzEPianoTest.
 option(OBZ_BUILD_TESTS "Build the plugin smoke test" OFF)
 if(OBZ_BUILD_TESTS)
@@ -140,4 +143,5 @@ if(OBZ_BUILD_TESTS)
     target_include_directories(OpenBeatzEPianoTest PRIVATE ${OBZ_ENGINE_DIR} Source)
     target_compile_definitions(OpenBeatzEPianoTest PRIVATE OBZ_VERSION="${OBZ_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_Build_Standalone=0)
     target_link_libraries(OpenBeatzEPianoTest PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    obz_use_skin(OpenBeatzEPianoTest)
 endif()
