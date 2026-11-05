@@ -77,9 +77,13 @@ EPianoEditor::EPianoEditor( EPianoProcessor& p )
     modelAttachment = std::make_unique<ComboAttachment>( proc.params, EPianoProcessor::paramId( ep::Model ), modelBox );
     addAndMakeVisible( modelBox );
 
+    // Knob order on screen: the EQ sits right after Filter, then everything else in engine order.
+    std::vector<int> order{ ep::Tone, ep::Bass, ep::Mid, ep::Treble };
     for( int i = 0; i < ep::NumParams; ++i )
+        if( i != ep::Model && std::find( order.begin(), order.end(), i ) == order.end() ) order.push_back( i );
+
+    for( const int i : order )
     {
-        if( i == ep::Model ) continue;
         auto k = std::make_unique<Knob>();
         k->param = i;
         k->slider.setSliderStyle( juce::Slider::RotaryVerticalDrag );
@@ -121,7 +125,7 @@ EPianoEditor::EPianoEditor( EPianoProcessor& p )
 
     setResizable( true, true );
     setResizeLimits( 480, 320, 1600, 1000 );
-    setSize( 760, 440 );
+    setSize( 860, 440 );
     startTimerHz( 10 );
 }
 
@@ -245,9 +249,9 @@ void EPianoEditor::resized()
     keyboard.setBounds( area.removeFromBottom( juce::jmax( 70, area.getHeight() / 4 ) ) );
     keyboard.setKeyWidth( juce::jmax( 16.f, (float)keyboard.getWidth() / 36.f * 1.0f ) );
 
-    // Knobs: two rows of six.
+    // Knobs: two rows.
     auto       grid = area.reduced( 12, 8 );
-    const int  cols = 6, rows = 2;
+    const int  rows = 2, cols = ( (int)knobs.size() + rows - 1 ) / rows;
     const int  cw = grid.getWidth() / cols, rh = grid.getHeight() / rows;
     for( size_t i = 0; i < knobs.size(); ++i )
     {
