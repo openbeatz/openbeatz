@@ -208,6 +208,10 @@ private:
     bool handleMpk( int cc, int value );
     bool mpkShiftActive() const;
     void mpkShiftUsed();
+    void mpkShiftConsume();
+    void applyMuffle();
+    std::atomic<float> modWheel{ 0.f }, joyMuffle{ 0.f };
+    bool joyRepeat = false;
     enum Action
     {
         ShiftPad1 = 0,                 // .. ShiftPad1 + 15

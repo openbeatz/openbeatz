@@ -68,6 +68,23 @@ knob rests), press = load it onto the picked pad (hit a pad first to pick it) or
 Buttons: Up (folder up / out), Hear (again), +Empty (load onto the next empty pad), Exit. iCloud
 files that aren't on the iPad yet download when you land on them.
 
+## MPK Mini Plus (its "MPC" program)
+
+Setup > Controller: Auto picks it when an MPK is plugged in (and no KeyLab), or choose it.
+The MPK's own Shift, Note Repeat, Full Level, Arp and Tap send nothing to apps, and its
+transport buttons send only presses, so SPL uses a tap on << as its Shift (SHIFT shows on the
+screen; a pad or button uses it up, knob turns keep it for 3 s, << again turns it off).
+
+| Control | Does | With Shift (tap <<) |
+|---|---|---|
+| Pads (Pad Bank A / B) | pads 1-16 | Undo, Redo, Erase, Click / Note repeat, Crop, 16 levels, Count-in / Quantize, Bars, Double, Clear hits (x2) / Resample, Record in, Browse, Chop 8 |
+| K1-K8 | Tune, Decay, Filter, Reso, Attack, Start, End, Level (browsing: K8 = next sample) | Swing, Tempo, Master, Pan, Fine, Muffle, Pick pad, Bank A-D |
+| Play / Stop / Rec | play-stop / stop / overdub | Tap tempo / Undo / Resample |
+| >> | next sequence (browsing: load) | previous sequence |
+| Joystick up / down | note repeat while pushed | |
+| Joystick left / right | muffle (springs back) | |
+| Pitch / mod wheel | bend / muffle | |
+
 ## Working with OB Stage, the Looper and OB Studio (later)
 
 The engine (`engine/SamplerEngine.*`) is plain C++ with no screen, so OB Stage / OB Studio can host

@@ -15,8 +15,12 @@ namespace mpk
     // notes 36-51; knobs CC 70-77 (channel 1). Transport: CC 115-119 (rewind, forward, stop, play, rec).
     constexpr int FirstKnobCC = 70;
     constexpr int Rewind = 115, Forward = 116, Stop = 117, Play = 118, Record = 119;
-    // Shift: hold rewind (tap it alone = previous sequence). If the unit only sends presses (no
-    // releases), a tap arms Shift for the next 3 seconds instead.
+    // Joystick: up and down both send CC 2, left and right both CC 12 (0 at rest .. 127 at the edge).
+    // Pitch wheel = pitch bend, mod wheel = CC 1 (handled like any keyboard's).
+    constexpr int JoyUpDown = 2, JoyLeftRight = 12;
+    // The MPK's own Shift button sends nothing, and its transport buttons send only presses (127,
+    // no release). So << is SPL's Shift: tap it, then a pad / button / knob does its second job.
+    // Knob turns keep Shift on (3 s after the last turn); a pad or button uses it up; << again cancels.
     constexpr int ShiftCC = Rewind;
     constexpr juce::uint32 LatchedShiftMs = 3000;
 
@@ -28,7 +32,7 @@ namespace mpk
 
     // Shift + pad 1-16 (MPC style)
     const char* const shiftPadNames[16] = { "Undo", "Redo", "Erase", "Click",
-                                            "Note repeat", "Full level", "16 levels", "Count-in",
+                                            "Note repeat", "Crop", "16 levels", "Count-in",
                                             "Quantize", "Bars", "Double", "Clear hits",
                                             "Resample", "Record in", "Browse", "Chop 8" };
 }
@@ -70,6 +74,13 @@ bool SplProcessor::mpkShiftActive() const
 {
     if( !mpkShift.load() ) return false;
     return mpkMomentary || juce::Time::getMillisecondCounter() - mpkShiftMs.load() < mpk::LatchedShiftMs;
+}
+
+void SplProcessor::mpkShiftConsume()
+{
+    if( !mpkMomentary ) mpkShift = false;
+    mpkShiftWasUsed = true;
+    ++uiChanged;
 }
 
 void SplProcessor::mpkShiftUsed()
@@ -128,8 +139,8 @@ bool SplProcessor::handleMpk( int cc, int v )
             case mpk::KFine: nudgePad( sel, Fine, d, mpkMs[(size_t)k] ); break;
             case mpk::KMuffle:
                 mpkMs[(size_t)k] = now;
-                engine.setWheel( engine.wheelAmount() + (float)d / 127.f );
-                shownWheel = engine.wheelAmount();
+                modWheel = juce::jlimit( 0.f, 1.f, modWheel.load() + (float)d / 127.f );
+                applyMuffle();
                 break;
             case mpk::KPickPad: if( const int s = jog( 4 ) ) selectPad( ( sel + s % NumPads + NumPads ) % NumPads ); break;
             case mpk::KBank: if( const int s = jog( 8 ) ) setBank( ( bank.load() + s % NumBanks + NumBanks ) % NumBanks ); break;
@@ -139,7 +150,22 @@ bool SplProcessor::handleMpk( int cc, int v )
         return true;
     }
 
-    // ---- Shift (hold rewind) ----
+    // ---- joystick: up / down (CC 2) = note repeat while pushed, left / right (CC 12) = muffle,
+    // springing back like a DJ filter. Each axis only tells how far, not which way. ----
+    if( cc == mpk::JoyUpDown )
+    {
+        const bool on = joyRepeat ? v > 8 : v > 24;
+        if( on != joyRepeat ) { joyRepeat = on; engine.setNoteRepeat( on ); ++uiChanged; }
+        return true;
+    }
+    if( cc == mpk::JoyLeftRight )
+    {
+        joyMuffle = (float)v / 127.f;
+        applyMuffle();
+        return true;
+    }
+
+    // ---- Shift (tap rewind) ----
     if( cc == mpk::ShiftCC )
     {
         if( v > 0 )
@@ -147,9 +173,8 @@ bool SplProcessor::handleMpk( int cc, int v )
             if( mpkShift.load() && !mpkMomentary )
             {
                 // no releases from this unit: a second tap ends the latched Shift (or, unused, steps back)
-                const bool used = mpkShiftWasUsed;
-                mpkShift = false;
-                if( !used ) pushAction( browseOpenA.load() ? ABrowseUp : APrevSeq );
+                mpkShift = false; // << again: Shift off
+                if( browseOpenA.load() ) pushAction( ABrowseUp );
             }
             else
             {
@@ -162,7 +187,7 @@ bool SplProcessor::handleMpk( int cc, int v )
         {
             // a release: this unit sends them, so Shift is "while held"
             mpkMomentary = true;
-            if( mpkShift.load() && !mpkShiftWasUsed && now - mpkShiftMs.load() < 500 ) pushAction( browseOpenA.load() ? ABrowseUp : APrevSeq );
+            if( mpkShift.load() && !mpkShiftWasUsed && now - mpkShiftMs.load() < 500 && browseOpenA.load() ) pushAction( ABrowseUp );
             mpkShift = false;
         }
         ++uiChanged;
@@ -176,8 +201,8 @@ bool SplProcessor::handleMpk( int cc, int v )
         auto tap = [&]( int t ) { runTarget( t, 127 ); runTarget( t, 0 ); };
         if( shift )
         {
-            mpkShiftUsed();
-            if( cc == mpk::Forward ) pushAction( ACrop );
+            mpkShiftConsume();
+            if( cc == mpk::Forward ) pushAction( APrevSeq );
             else if( cc == mpk::Stop ) tap( TUndo );
             else if( cc == mpk::Play ) tap( TTap );
             else pushAction( AResample );
@@ -246,7 +271,7 @@ void SplProcessor::runAction( int a )
         case 2: engine.setErase( !engine.eraseOn() ); say( engine.eraseOn() ? "Erase on: hold pads while it plays to remove their hits" : "Erase off" ); break;
         case 3: engine.setClick( !engine.clickOn() ); say( engine.clickOn() ? "Click on" : "Click off" ); break;
         case 4: engine.setNoteRepeat( !engine.noteRepeatOn() ); say( engine.noteRepeatOn() ? "Note repeat on (at the quantize value)" : "Note repeat off" ); break;
-        case 5: engine.setFullLevel( !engine.fullLevelOn() ); say( engine.fullLevelOn() ? "Full level on" : "Full level off" ); break;
+        case 5: cropToTrim( sel ); say( "Cropped the picked pad to its start / end" ); break;
         case 6:
             setSixteenLevels( engine.sixteenLevels() == SixteenLevels::Off ? SixteenLevels::Tune : SixteenLevels::Off );
             say( engine.sixteenLevels() == SixteenLevels::Off ? "16 levels off" : "16 levels: the pads play the picked sound in 16 pitches" );
@@ -298,11 +323,12 @@ juce::String SplProcessor::controllerMapText() const
 {
     if( profile() == Profile::MpkMiniPlus )
         return "MPK Mini Plus (its MPC program): pads = pads 1-16 (Pad Bank A / B). Knobs K1-K8 = Tune, Decay, Filter, Reso, Attack, Start, End, Level "
-               "of the picked pad (turn slowly for fine steps). Hold << = Shift: K1-K8 = Swing, Tempo, Master, Pan, Fine, Muffle, Pick pad, Bank A-D. "
-               "Transport: Play, Stop, Rec (overdub), << = previous / >> = next sequence. Shift + Stop = Undo, Shift + Play = Tap tempo, Shift + Rec = Resample, "
-               "Shift + >> = Crop. Shift + pads 1-16 = Undo, Redo, Erase, Click / Note repeat, Full level, 16 levels, Count-in / Quantize, Bars, Double, "
+               "of the picked pad (turn slowly for fine steps). Tap << = Shift (SHIFT shows on the screen; << again = off): K1-K8 = Swing, Tempo, Master, Pan, Fine, Muffle, Pick pad, Bank A-D. "
+               "Transport: Play, Stop, Rec (overdub), >> = next sequence, Shift + >> = previous. Shift + Stop = Undo, Shift + Play = Tap tempo, Shift + Rec = Resample. "
+               "Shift + pads 1-16 = Undo, Redo, Erase, Click / Note repeat, Crop, 16 levels, Count-in / Quantize, Bars, Double, "
                "Clear hits / Resample, Record in, Browse, Chop 8. Browsing: K8 = next sample (you hear it), >> = load onto the picked pad, << = up / out. "
-               "Joystick: pitch bend and Muffle.";
+               "Joystick: push up / down = note repeat while pushed (hold pads to roll), left / right = muffle the beat (springs back). "
+               "Pitch wheel bends, mod wheel muffles. The MPK's own Shift, Note Repeat, Full Level, Arp and Tap work inside the MPK.";
     return "KeyLab (DAW mode): pads = pads 1-16, knobs 1-7 = Tune, Decay, Filter, Reso, Attack, Start, End of the picked pad (slow = fine steps), knob 8 = Swing, "
            "knob 9 = Tempo, faders 1-8 = pad levels (1-8 or 9-16, following Pad Bank), fader 9 = master. Play, Stop, Rec, Tap, Loop = note repeat (hold), "
            "<< >> = sequence, Metronome = click, Save = full level, Punch = erase (hold), Undo, Redo. Big knob picks the pad; PRESS IT for the menu on the "

@@ -643,7 +643,7 @@ juce::String SplEditor::lcdLine() const
         const auto [l1, l2] = proc.keyLabLines();
         return juce::String( proc.browsing() ? "BROWSE  " : "MENU  " ) + l1.toUpperCase() + "  " + l2;
     }
-    if( proc.mpkShiftShown() ) return "SHIFT   pads 1-16: UNDO REDO ERASE CLICK / REPEAT FULL 16LVL COUNT / QUANT BARS X2 CLR / RESAMP REC BROWSE CHOP";
+    if( proc.mpkShiftShown() ) return "SHIFT   pads 1-16: UNDO REDO ERASE CLICK / REPEAT CROP 16LVL COUNT / QUANT BARS X2 CLR / RESAMP REC BROWSE CHOP";
     juce::String seq = "SEQ " + juce::String( e.currentSequence() + 1 ).paddedLeft( '0', 2 );
     if( e.pendingSequence() >= 0 ) seq << ">" << juce::String( e.pendingSequence() + 1 ).paddedLeft( '0', 2 );
     juce::String pos = "--.-";

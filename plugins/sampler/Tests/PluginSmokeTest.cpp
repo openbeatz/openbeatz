@@ -346,29 +346,40 @@ int main( int argc, char** argv )
         juce::Thread::sleep( 200 );
         cc( 118, 127 );
         check( !proc.engine.isRunning(), "...and a second press stops it" );
-        // Shift (hold <<) + pad 4 = click
+        // << taps Shift on (the MPK sends no releases); Shift + pad 4 = click, and the pad uses Shift up
         const bool clickWas = proc.engine.clickOn();
         cc( 115, 127 );
-        check( proc.mpkShiftShown(), "holding << is Shift" );
+        check( proc.mpkShiftShown(), "tapping << turns Shift on" );
         auto pad = one( juce::MidiMessage::noteOn( 10, 39, (juce::uint8)100 ) );
         run( proc, 0.01, &pad );
         auto padOff = one( juce::MidiMessage::noteOff( 10, 39 ) );
         run( proc, 0.01, &padOff );
-        cc( 115, 0 );
         pump( 100 );
-        check( proc.engine.clickOn() != clickWas && !proc.mpkShiftShown(), "Shift + pad 4 toggles the click" );
+        check( proc.engine.clickOn() != clickWas && !proc.mpkShiftShown(), "Shift + pad 4 toggles the click and Shift goes off" );
         proc.engine.setClick( clickWas );
-        // Shift + K7 picks the pad
-        cc( 115, 127 ); cc( 76, 40 ); cc( 76, 48 ); cc( 115, 0 );
-        check( proc.selectedPad.load() == 4, "Shift + K7 picks pads" );
-        // << tapped alone = previous sequence
+        // Shift + K7 picks the pad (Shift stays while turning)
+        cc( 115, 127 ); cc( 76, 40 ); cc( 76, 44 ); cc( 76, 48 );
+        check( proc.selectedPad.load() == 4 && proc.mpkShiftShown(), "Shift + K7 picks pads" );
+        cc( 115, 127 );
+        check( !proc.mpkShiftShown(), "<< again turns Shift off" );
+        // Shift + >> = previous sequence
         const int seqBefore = proc.engine.currentSequence();
-        cc( 115, 127 ); cc( 115, 0 );
+        juce::Thread::sleep( 200 );
+        cc( 115, 127 ); cc( 116, 127 );
         pump( 100 );
         run( proc, 0.05 );
-        check( proc.engine.currentSequence() == ( seqBefore + NumSequences - 1 ) % NumSequences, "<< tapped alone = previous sequence" );
+        check( proc.engine.currentSequence() == ( seqBefore + NumSequences - 1 ) % NumSequences, "Shift + >> = previous sequence" );
         proc.engine.selectSequence( seqBefore );
         run( proc, 0.05 );
+        // joystick
+        cc( 2, 100 );
+        check( proc.engine.noteRepeatOn(), "joystick up / down = note repeat while pushed" );
+        cc( 2, 0 );
+        check( !proc.engine.noteRepeatOn(), "...off when let go" );
+        cc( 12, 127 );
+        check( proc.engine.wheelAmount() > 0.99f, "joystick left / right muffles" );
+        cc( 12, 0 );
+        check( proc.engine.wheelAmount() < 0.01f, "...and springs back" );
         proc.selectPad( 2 );
         proc.setControllerChoice( SplProcessor::ChooseAuto );
     }

@@ -224,7 +224,7 @@ void SplProcessor::handleMidi( const juce::MidiMessage& m, int offset )
             if( padNote && padChannel && profile() == Profile::MpkMiniPlus && mpkShiftActive() )
             {
                 pushAction( ShiftPad1 + ( note - 36 ) % 16 );
-                mpkShiftUsed();
+                mpkShiftConsume();
                 return;
             }
             if( padNote && ( padChannel || keysMode.load() == (int)KeysMode::Pads ) )
@@ -295,7 +295,7 @@ void SplProcessor::handleController( int cc, int value )
     for( int t = 0; t < NumTargets; ++t )
         if( ccForTarget[(size_t)t].load( std::memory_order_relaxed ) == cc ) { runTarget( t, value ); mapped = true; }
     if( mapped ) return;
-    if( cc == 1 ) { engine.setWheel( value / 127.f ); shownWheel = value / 127.f; }
+    if( cc == 1 ) { modWheel = value / 127.f; applyMuffle(); }
 }
 
 // One pad setting moved by d knob clicks: fine steps when turned slowly, bigger ones when fast.
@@ -318,6 +318,14 @@ void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs )
     engine.setPadParam( p, pp, nv );
     editPad = p; editParam = pp; editStamp = (int)now;
     ++uiChanged;
+}
+
+// the mod wheel and the MPK joystick (which springs back) both muffle the beat: the stronger one wins
+void SplProcessor::applyMuffle()
+{
+    const float w = juce::jmax( modWheel.load(), joyMuffle.load() );
+    engine.setWheel( w );
+    shownWheel = w;
 }
 
 int SplProcessor::knobDelta( int t, int v )
@@ -359,7 +367,7 @@ void SplProcessor::runTarget( int t, int v )
         case TSwing: setParam( "swing", 50.f + x * 25.f ); return;
         case TTempo: setParam( "tempo", 60.f + (float)v ); return;
         case TMaster: setParam( "master", x * 1.2f ); return;
-        case TWheel: engine.setWheel( x ); shownWheel = x; return;
+        case TWheel: modWheel = x; applyMuffle(); return;
         default: break;
     }
     if( t >= TFader1 && t <= TFader8 )
