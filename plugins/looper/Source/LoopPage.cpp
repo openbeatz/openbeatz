@@ -545,7 +545,7 @@ void LoopPage::paint( juce::Graphics& g )
     {
         g.setColour( dim );
         g.drawText( host.keyLabLinked && host.keyLabLinked()
-                        ? "KeyLab: pads = clips (bank B = row B)  |  faders = volumes  |  Play, Stop, Rec = overdub  |  << >> pick track  |  Tap, Metronome  |  hold a pad to clear"
+                        ? "KeyLab: pads = clips  |  hold pad = clear  |  hold Stop + pad = mute  |  Save = length (hold: start on)  |  Metronome (hold: count-in)  |  knob 9 = tempo"
                         : "Tap a clip to record; tap again to loop it; tap to stop / play. Hold to clear. Loops start on the bar.",
                     messageBox, juce::Justification::centredLeft, true );
     }

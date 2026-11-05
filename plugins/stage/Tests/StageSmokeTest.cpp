@@ -345,7 +345,7 @@ int main( int argc, char** argv )
         run( barBlocks * 6 );                  // the E-Piano has long gone quiet
         const float audioPeak = run( barBlocks );
         lp.setTrackMute( 0, true );
-        run( 4 );
+        run( 60 ); // (the volume glides down over a few hundred milliseconds)
         const float mutedPeak = run( barBlocks );
         lp.setTrackMute( 0, false );
         const bool audioOk = recOk && loopsOk && audioPeak > 0.02f && mutedPeak < 0.002f;

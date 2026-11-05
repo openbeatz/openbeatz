@@ -73,6 +73,16 @@ public:
     void setMonitorInput( bool on ) { monitor = on; }
     void setInputLatency( int samples ) { inputLatency = juce::jmax( 0, samples ); }
 
+    // ---- one-press versions for the KeyLab (they also pop up on its screen) ----
+    void cycleRecordLength();      // Open -> 1 -> 2 -> 4 -> 8 bars
+    void cycleQuantize();          // Bar -> Beat -> Free
+    void toggleClick();
+    void toggleCountIn();
+    void toggleMute( int track );
+    void toggleTrackType( int track ); // audio <-> MIDI
+    void cycleSource( int track );     // keys -> input -> both
+    void nudgeTempo( double bpm );     // like setTempo, from a knob
+
     // ---- status (any thread) ----
     ClipStatus clip( int c ) const;
     bool isRunning() const { return running.load(); }
@@ -119,7 +129,7 @@ private:
         Pending pending = Pending::None;
         juce::int64 pendingAt = 0;
         bool midi = false, overdub = false, stopAfterClose = false, clearAfterFade = false;
-        int instrument = -1;
+        int instrument = -1, track = 0;
         juce::int64 length = 0;   // samples, a whole number of bars (or beats)
         juce::int64 recStart = 0; // transport sample where recording began
         juce::int64 anchor = 0;   // transport sample where the loop was at its start
@@ -193,6 +203,10 @@ private:
     std::atomic<bool> running{ false }, countingIn{ false }, click{ false }, countIn{ false }, monitor{ false };
     std::atomic<int> quantize{ (int)Quantize::Bar }, recordBars{ 0 }, selected{ 0 }, barNow{ 0 }, beatNow{ 0 };
     std::atomic<float> master{ 0.8f }, memUsed{ 0.f };
+    // volumes glide to where the fader is (a KeyLab fader moves in 128 steps; jumps would crackle)
+    std::array<float, NumTracks> trackGain{};
+    std::array<std::vector<float>, NumTracks> gainRamp;
+    float masterGain = 0.8f;
     std::atomic<int> inputLatency{ 0 };
     juce::int64 barLen = 128000, beatLen = 32000; // whole samples, so loops never drift
     int liveInst = 0;

@@ -13,7 +13,8 @@ namespace
 
     enum Msg { MsgNone, MsgRecording, MsgWaitRecord, MsgLooped, MsgPlaying, MsgWaitPlay, MsgStopping, MsgStopped, MsgCleared,
                MsgOverdubOn, MsgOverdubOff, MsgUndo, MsgRedo, MsgNothingToUndo, MsgTempo, MsgTempoLocked, MsgTrackFull,
-               MsgMemoryFull, MsgCancelled, MsgPaused, MsgStarted, MsgAllStopped, MsgCountIn, MsgTrack, MsgAllCleared };
+               MsgMemoryFull, MsgCancelled, MsgPaused, MsgStarted, MsgAllStopped, MsgCountIn, MsgTrack, MsgAllCleared,
+               MsgLength, MsgQuantize, MsgClick, MsgCountInSetting, MsgMute, MsgSource };
 }
 
 LoopEngine::LoopEngine()
@@ -57,6 +58,7 @@ void LoopEngine::prepare( double sampleRate, int maxBlockSize, double poolSecond
         running = false;
         pos = 0;
     }
+    for( int c = 0; c < NumClips; ++c ) clips[(size_t)c].track = trackOf( c );
     for( auto& k : clips )
     {
         k.blocks.reserve( (size_t)numPoolBlocks );
@@ -66,6 +68,12 @@ void LoopEngine::prepare( double sampleRate, int maxBlockSize, double poolSecond
         k.seam.resize( 2 * SeamLen );
     }
     taps.reserve( 8 );
+    for( int t = 0; t < NumTracks; ++t )
+    {
+        gainRamp[(size_t)t].assign( (size_t)juce::jmax( 1, maxBlockSize ), 0.f );
+        trackGain[(size_t)t] = trackMute[(size_t)t].load() ? 0.f : trackVolume[(size_t)t].load();
+    }
+    masterGain = master.load();
     setBarLength( bpm.load() );
     publish();
 }
@@ -131,6 +139,16 @@ juce::String LoopEngine::newMessage( int& seen ) const
         case MsgCountIn: return "Count-in...";
         case MsgTrack: return tr + ( trackIsMidi( a ) ? " (MIDI)" : " (audio)" );
         case MsgAllCleared: return "All loops cleared";
+        case MsgLength: return a == 0 ? juce::String( "Length: open (tap to close)" ) : "Length: " + juce::String( a ) + ( a == 1 ? " bar" : " bars" );
+        case MsgQuantize: return a == 0 ? "Start on: bar" : a == 1 ? "Start on: beat" : "Start on: right away";
+        case MsgClick: return a ? "Click on" : "Click off";
+        case MsgCountInSetting: return a ? "Count-in on" : "Count-in off";
+        case MsgMute: return "Track " + juce::String( ( a & 0xff ) + 1 ) + ( a >> 8 ? ": muted" : ": unmuted" );
+        case MsgSource:
+        {
+            const auto src = trackSourceOf( a );
+            return tr + " records " + ( src == Source::Keys ? "keys" : src == Source::Input ? "input" : "keys + input" );
+        }
         default: return {};
     }
 }
@@ -171,6 +189,51 @@ bool LoopEngine::instrumentInUse( int i ) const
         if( k.midi && k.instrument == i && k.state == ClipState::Playing && running.load() ) return true;
     return false;
 }
+
+// ---- one-press controls --------------------------------------------------------------------------
+
+void LoopEngine::cycleRecordLength()
+{
+    static const int steps[] = { 0, 1, 2, 4, 8 };
+    int next = 0;
+    for( int i = 0; i < 5; ++i )
+        if( steps[i] == recordBars.load() ) next = steps[( i + 1 ) % 5];
+    recordBars = next;
+    say( MsgLength, next );
+}
+
+void LoopEngine::cycleQuantize()
+{
+    quantize = ( quantize.load() + 1 ) % 3;
+    say( MsgQuantize, quantize.load() );
+}
+
+void LoopEngine::toggleClick() { click = !click.load(); say( MsgClick, click.load() ? 1 : 0 ); }
+void LoopEngine::toggleCountIn() { countIn = !countIn.load(); say( MsgCountInSetting, countIn.load() ? 1 : 0 ); }
+
+void LoopEngine::toggleMute( int t )
+{
+    if( !valid( t ) ) return;
+    trackMute[(size_t)t] = !trackMute[(size_t)t].load();
+    say( MsgMute, t | ( trackMute[(size_t)t].load() ? 0x100 : 0 ) );
+}
+
+void LoopEngine::toggleTrackType( int t )
+{
+    if( !valid( t ) ) return;
+    trackMidi[(size_t)t] = !trackMidi[(size_t)t].load();
+    selected = t;
+    say( MsgTrack, t );
+}
+
+void LoopEngine::cycleSource( int t )
+{
+    if( !valid( t ) ) return;
+    trackSource[(size_t)t] = ( trackSource[(size_t)t].load() + 1 ) % 3;
+    say( MsgSource, t );
+}
+
+void LoopEngine::nudgeTempo( double b ) { setTempo( b ); }
 
 // ---- commands ----------------------------------------------------------------------------------
 
@@ -721,12 +784,23 @@ void LoopEngine::midiNotesOff( Clip& k, juce::MidiBuffer& out, int samplePos )
 void LoopEngine::playMidi( Clip& k, juce::MidiBuffer& out, juce::int64 from, int n, int startSample )
 {
     if( k.length <= 0 || k.events.empty() ) return;
+    const int t = juce::jlimit( 0, NumTracks - 1, k.track );
+    const float velScale = trackMute[(size_t)t].load() ? 0.f : juce::jlimit( 0.f, 1.f, trackVolume[(size_t)t].load() / 0.8f * master.load() / 0.8f );
     auto emit = [&]( juce::int64 a, juce::int64 b, int sampleBase ) { // loop offsets [a, b)
         auto it = std::lower_bound( k.events.begin(), k.events.end(), a, []( const Event& e, juce::int64 v ) { return e.at < v; } );
         for( ; it != k.events.end() && it->at < b; ++it )
         {
             const auto m = juce::MidiMessage( it->data, it->size );
-            if( m.isNoteOn() ) { k.sounding[(size_t)( m.getChannel() - 1 )][(size_t)m.getNoteNumber()] = true; k.anySounding = true; }
+            if( m.isNoteOn() )
+            {
+                // a MIDI track's fader (and mute) sets how hard its notes play
+                const int vel = juce::roundToInt( (float)m.getVelocity() * velScale );
+                if( vel < 1 ) continue;
+                k.sounding[(size_t)( m.getChannel() - 1 )][(size_t)m.getNoteNumber()] = true;
+                k.anySounding = true;
+                out.addEvent( juce::MidiMessage::noteOn( m.getChannel(), m.getNoteNumber(), (juce::uint8)juce::jmin( 127, vel ) ), sampleBase + (int)( it->at - a ) );
+                continue;
+            }
             else if( m.isNoteOff() ) k.sounding[(size_t)( m.getChannel() - 1 )][(size_t)m.getNoteNumber()] = false;
             out.addEvent( m, sampleBase + (int)( it->at - a ) );
         }
@@ -877,6 +951,27 @@ void LoopEngine::endBlock( const juce::AudioBuffer<float>& keys, const juce::Aud
     auto inAt = [&]( const float* p, int i ) { return p != nullptr && i < inLen ? p[i] : 0.f; };
     const juce::int64 lat = inputLatency.load();
 
+    // each track's volume glides (about 30 ms) to where its fader is now
+    {
+        const float coef = 1.f - std::exp( -1.f / (float)( 0.03 * sr ) );
+        const float masterTarget = master.load();
+        for( int t = 0; t < NumTracks; ++t )
+        {
+            auto& ramp = gainRamp[(size_t)t];
+            if( (int)ramp.size() < n ) ramp.resize( (size_t)n ); // (only if the host sends a bigger block than promised)
+            const float target = trackMute[(size_t)t].load() ? 0.f : trackVolume[(size_t)t].load();
+            float g = trackGain[(size_t)t], m = masterGain;
+            for( int i = 0; i < n; ++i )
+            {
+                g += ( target - g ) * coef;
+                m += ( masterTarget - m ) * coef;
+                ramp[(size_t)i] = g * m;
+            }
+            trackGain[(size_t)t] = g;
+            if( t == NumTracks - 1 ) masterGain = m;
+        }
+    }
+
     if( blockRunning )
     {
         // loop gain: fades everything out when pausing
@@ -889,7 +984,7 @@ void LoopEngine::endBlock( const juce::AudioBuffer<float>& keys, const juce::Aud
             const int t = trackOf( c );
             const auto src = (Source)trackSource[(size_t)t].load();
             const bool useKeys = src != Source::Input, useInput = src != Source::Keys;
-            const float vol = trackMute[(size_t)t].load() ? 0.f : trackVolume[(size_t)t].load() * master.load();
+            const float* vol = gainRamp[(size_t)t].data();
             for( int si = 0; si < numSegments[(size_t)c]; ++si )
             {
                 const auto& sg = segments[(size_t)c][(size_t)si];
@@ -955,7 +1050,7 @@ void LoopEngine::endBlock( const juce::AudioBuffer<float>& keys, const juce::Aud
                     const float* l = sampleAt( k, off, 0 );
                     const float* r = sampleAt( k, off, 1 );
                     if( l == nullptr ) continue;
-                    const float gain = vol * fg * g;
+                    const float gain = vol[i] * fg * g;
                     const float lv = *l * gain, rv = *r * gain;
                     if( outCh > 0 ) out.getWritePointer( 0 )[i] += lv;
                     if( outCh > 1 ) out.getWritePointer( 1 )[i] += rv;

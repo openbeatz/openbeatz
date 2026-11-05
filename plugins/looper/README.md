@@ -22,14 +22,25 @@ Press **Loop** on the KeyLab (or the **Loop** button in OB Stage) to switch the 
 | Pad (empty) | record; tap again to close the loop on the bar |
 | Pad (playing / stopped) | stop / play on the next bar; tap again before the bar to cancel |
 | Hold a pad | clear that clip |
-| Faders 1-8 / fader 9 | track volumes / all loops |
+| Hold Stop + pad | mute / unmute that track |
+| Hold Punch + pad | that track records audio <-> MIDI |
+| Faders 1-8 / fader 9 | track volumes / all loops (they glide, no crackle) |
+| Knob 9 | tempo 60-187 BPM (while there are no loops) |
+| Knobs 1-8 | the playing instrument (MIDI Learn), as always |
 | Play | start / pause everything |
-| Stop | stop every clip on the next bar (twice: at once) |
+| Stop | stop every clip on the next bar (twice: at once); hold 1 s: clear every loop |
 | Rec | overdub the picked track (or record its next empty clip) |
 | << / >> | pick the previous / next track |
 | Undo / Redo | take back / put back the picked track's last pass |
-| Tap / Metronome | tap tempo / click on-off |
-| Punch | the picked track records audio <-> MIDI |
+| Tap | tap tempo (while there are no loops) |
+| Metronome | click on / off; hold: count-in on / off |
+| Save | recording length: open, 1, 2, 4, 8 bars; hold: start on bar / beat / right away |
+| Punch | picked track audio <-> MIDI; hold: it records keys / input / both |
+| Loop | Loop mode on / off (pads = clips or favorites) |
+| Big knob, 4 screen buttons | browse and pick sounds, as always |
+
+Only "Hear input" (play the audio input through the speakers) is on the screen alone, on purpose:
+switching it on by accident without headphones would howl.
 
 Pad lights: red = recording, the instrument's colour = playing (dim = stopped), blinking = waiting for
 the bar. The big knob and the four screen buttons still pick sounds, so you can change sound between

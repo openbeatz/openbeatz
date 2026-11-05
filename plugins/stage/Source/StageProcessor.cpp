@@ -247,30 +247,61 @@ void StageProcessor::setLoopMode( bool on )
     if( link.isConnected() ) link.send( keylab::popup( "Loop mode", on ? "Pads play loops" : "Pads = favorites" ) );
 }
 
-void StageProcessor::handleTransport( int cc )
+// Most buttons act when pressed. Four have a second job when held for a moment (they act when let go):
+//   Stop       tap: stop all on the bar (twice: now)   hold 1 s: clear every loop   hold + pad: mute / unmute that track
+//   Metronome  tap: click on / off                      hold: count-in on / off
+//   Save       tap: recording length (open, 1, 2, 4, 8) hold: start on (bar, beat, right away)
+//   Punch      tap: picked track audio <-> MIDI         hold: what it records (keys, input, both)   hold + pad: that track audio <-> MIDI
+void StageProcessor::handleTransport( int cc, bool down )
 {
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool twoJobs = cc == keylab::StopButton || cc == keylab::MetronomeButton || cc == keylab::SaveButton || cc == keylab::PunchButton;
+    if( down )
+    {
+        heldSince[(size_t)cc] = now;
+        comboUsed[(size_t)cc] = false;
+        if( twoJobs ) return; // decided when it's let go
+    }
+    else
+    {
+        if( !twoJobs || heldSince[(size_t)cc] == 0 ) return;
+        const bool held = now - heldSince[(size_t)cc] >= ( cc == keylab::StopButton ? 1000u : 500u );
+        heldSince[(size_t)cc] = 0;
+        if( comboUsed[(size_t)cc] ) return; // it was held with a pad: that was the job
+        const int t = loops.selectedTrack();
+        switch( cc )
+        {
+            case keylab::StopButton: held ? loops.clearAll() : loops.stopAll(); break;
+            case keylab::MetronomeButton: held ? loops.toggleCountIn() : loops.toggleClick(); break;
+            case keylab::SaveButton: held ? loops.cycleQuantize() : loops.cycleRecordLength(); break;
+            case keylab::PunchButton: held ? loops.cycleSource( t ) : loops.toggleTrackType( t ); break;
+            default: break;
+        }
+        ++changed;
+        return;
+    }
     switch( cc )
     {
-        case keylab::StopButton: loops.stopAll(); break;
         case keylab::PlayButton: loops.togglePlay(); break;
         case keylab::RecordButton: loops.toggleOverdub(); break;
         case keylab::TapButton: loops.tapTempo(); break;
         case keylab::LoopButton: ++toggleLoopMode; break;
         case keylab::RewindButton: loops.stepTrack( -1 ); break;
         case keylab::ForwardButton: loops.stepTrack( +1 ); break;
-        case keylab::MetronomeButton: loops.setClick( !loops.clickOn() ); break;
-        case keylab::PunchButton: // the picked track records audio <-> MIDI
-        {
-            const int t = loops.selectedTrack();
-            loops.setTrackMidi( t, !loops.trackIsMidi( t ) );
-            loops.selectTrack( t ); // (shows it on the KeyLab)
-            break;
-        }
         case keylab::UndoButton: loops.undo(); break;
         case keylab::RedoButton: loops.redo(); break;
         default: break;
     }
     ++changed;
+}
+
+// A pad pressed while Stop or Punch is held: mute / switch that track instead of launching.
+bool StageProcessor::padCombo( int pad )
+{
+    const int t = obzloop::trackOf( clipForPad( pad ) );
+    if( heldSince[(size_t)keylab::StopButton] != 0 ) { comboUsed[(size_t)keylab::StopButton] = true; loops.toggleMute( t ); ++changed; return true; }
+    if( heldSince[(size_t)keylab::PunchButton] != 0 ) { comboUsed[(size_t)keylab::PunchButton] = true; loops.toggleTrackType( t ); ++changed; return true; }
+    return false;
 }
 
 // Loop mode on the KeyLab: each pad shows its clip (red = recording, the instrument's colour = playing,
@@ -551,7 +582,7 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
             for( const auto meta : midi )
             {
                 const auto m = meta.getMessage();
-                if( keylab::isTransportCC( m ) ) { if( m.getControllerValue() > 0 ) handleTransport( m.getControllerNumber() ); }
+                if( keylab::isTransportCC( m ) ) handleTransport( m.getControllerNumber(), m.getControllerValue() > 0 );
                 else if( !keylab::isNavigationCC( m ) ) offMidi.addEvent( m, meta.samplePosition );
             }
             midi.swapWith( offMidi );
@@ -572,7 +603,7 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
         {
             const auto m = meta.getMessage();
             any |= ( m.isNoteOnOrOff() && m.getChannel() == keylab::PadChannel && keylab::padForNote( m.getNoteNumber() ) >= 0 )
-                   || ( keyLabActive.load() && keylab::faderIndex( m ) >= 0 );
+                   || ( keyLabActive.load() && ( keylab::faderIndex( m ) >= 0 || isTempoKnob( m ) ) );
         }
         if( any )
         {
@@ -584,8 +615,13 @@ void StageProcessor::processBlock( juce::AudioBuffer<float>& buffer, juce::MidiB
                 const int fader = keyLabActive.load() ? keylab::faderIndex( m ) : -1;
                 if( pad >= 0 )
                 {
-                    if( m.isNoteOn() ) loops.pressPad( clipForPad( pad ) );
+                    if( m.isNoteOn() ) { if( !padCombo( pad ) ) loops.pressPad( clipForPad( pad ) ); }
                     else loops.releasePad( clipForPad( pad ) );
+                }
+                else if( keyLabActive.load() && isTempoKnob( m ) )
+                {
+                    // knob 9 sets the tempo (60-187 BPM) while there are no loops
+                    if( !loops.hasAnyClips() ) { loops.nudgeTempo( 60.0 + m.getControllerValue() ); ++changed; }
                 }
                 else if( fader >= 0 )
                 {

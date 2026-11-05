@@ -141,6 +141,16 @@ int main()
         r.runSamples( 2 * Bar );
         CHECK( std::abs( level( 2 * Bar ) - withDub ) < 0.01, "redo puts it back" );
 
+        std::cout << "-- a fader jump glides instead of clicking\n";
+        r.e.setTrackVolume( 0, 0.f );
+        const auto before = r.outL.size();
+        r.run( 40 );
+        float worst = 0;
+        for( auto i = before + 1; i < r.outL.size(); ++i ) worst = std::max( worst, std::abs( r.outL[i] - r.outL[i - 1] ) );
+        CHECK( worst < 0.01f && std::abs( r.outL.back() ) < 0.001f, "volume glides down (largest step " + std::to_string( worst ) + ")" );
+        r.e.setTrackVolume( 0, 0.8f );
+        r.run( 40 );
+
         std::cout << "-- long press clears\n";
         r.e.pressPad( 0 );
         r.runSamples( (juce::int64)( Rate * 0.8 ) );

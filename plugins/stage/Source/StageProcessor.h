@@ -120,7 +120,11 @@ private:
     void runTarget( int target );
     void showPads();
     void openAllMidiInputs();
-    void handleTransport( int cc );   // audio thread: a KeyLab transport button was pressed
+    void handleTransport( int cc, bool down ); // audio thread: a KeyLab transport button was pressed / let go
+    bool padCombo( int pad );                  // a pad pressed while Stop / Punch is held
+    static bool isTempoKnob( const juce::MidiMessage& m ) { return m.isController() && m.getControllerNumber() == 104; }
+    std::array<juce::uint32, 128> heldSince{};
+    std::array<bool, 128> comboUsed{};
     void showLoopsOnKeyLab();         // pads and transport lights in Loop mode
     void loopsInAudio( juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int want );
     void fadeOutOld( juce::AudioBuffer<float>& buffer, int n );
