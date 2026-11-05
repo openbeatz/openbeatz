@@ -54,6 +54,10 @@ public:
     void resetCCs();
     std::atomic<int> mapVersion{ 0 }; // bumps whenever the map changes, so the screen can refresh
 
+    // Studio model: a recorded sample bank (.obzbank) shipped inside the app/plugin bundle on
+    // local builds only. Without one, Studio plays the Tine model.
+    bool hasStudioBank() const { return studioBankLoaded; }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void handleMidi( const juce::MidiMessage& m );
@@ -63,6 +67,8 @@ private:
     std::array<std::atomic<float>*, openbeat::epiano::NumParams> raw{};
     int currentPreset = 0;
     void assignCC( int Id, int Cc );
+    void loadStudioBank();
+    bool studioBankLoaded = false;
 
     std::array<std::atomic<int>, openbeat::epiano::NumParams> ccForParam{};
     std::atomic<int> learnTarget{ -1 };
