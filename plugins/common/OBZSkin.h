@@ -20,6 +20,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <map>
 #include "OBZFonts.h"
+#include "OBZFader.h"
 #include "OBZIcons.h"
 
 namespace obz
@@ -564,37 +565,5 @@ namespace obz
             g.setFont( f( Face::Label, 14.f ) );
             g.drawFittedText( text, juce::Rectangle<int>( w, h ).reduced( 6, 2 ), juce::Justification::centredLeft, 3 );
         }
-    };
-
-    // ---- fader ----------------------------------------------------------------------------------
-
-    // A fader that moves the same amount for the same finger travel however short it is drawn:
-    // the full range takes about 260 points of dragging, so small screens still allow fine moves.
-    // It moves from where it is (a tap never jumps), and a double-tap puts it back.
-    class Fader : public juce::Slider
-    {
-    public:
-        static constexpr float FullThrow = 260.f;
-
-        Fader() { setSliderSnapsToMousePosition( false ); }
-
-        void mouseDown( const juce::MouseEvent& e ) override
-        {
-            juce::Slider::mouseDown( e ); // starts the host gesture
-            startProportion = (float)valueToProportionOfLength( getValue() );
-        }
-
-        void mouseDrag( const juce::MouseEvent& e ) override
-        {
-            if( !isEnabled() ) return;
-            const bool vertical = isVertical();
-            const float moved = vertical ? (float)-e.getDistanceFromDragStartY() : (float)e.getDistanceFromDragStartX();
-            const float fine = e.mods.isShiftDown() || e.mods.isAltDown() ? 0.25f : 1.f;
-            const auto p = juce::jlimit( 0.f, 1.f, startProportion + moved / FullThrow * fine );
-            setValue( proportionOfLengthToValue( p ), juce::sendNotificationSync );
-        }
-
-    private:
-        float startProportion = 0.f;
     };
 }

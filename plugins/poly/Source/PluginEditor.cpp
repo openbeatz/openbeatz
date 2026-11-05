@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "PluginEditor.h"
+#include "../../common/OBZFader.h"
 
 namespace poly = openbeat::poly;
 
