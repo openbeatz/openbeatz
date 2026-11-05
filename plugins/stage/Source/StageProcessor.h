@@ -38,6 +38,7 @@ public:
     bool isBrowsing() const { return browsing; }
     int browseInstrument() const { return cursorInst; }
     int browseSound() const { return cursorSound; }
+    std::atomic<int> keyLabLoads{ 0 }; // bumped when the knob press loads a sound (the screen closes the list)
 
     void prepareToPlay( double sampleRate, int samplesPerBlock ) override;
     void releaseResources() override;

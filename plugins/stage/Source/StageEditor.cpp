@@ -115,6 +115,7 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     setSize( 1100, 780 + BarHeight + SoundBarHeight );
 
     refresh();
+    seenLoads = proc.keyLabLoads.load();
     if( proc.isBrowsing() ) setBrowser( true );
     startTimerHz( 15 );
 }
@@ -177,8 +178,25 @@ void StageEditor::timerCallback()
         lastSeen = last;
         repaint( 0, 0, getWidth(), BarHeight );
     }
-    // KeyLab browsing opens the browser so you can see where the knob is
-    if( proc.isBrowsing() && !browserOn ) setBrowser( true );
+    // KeyLab browsing opens the sound list so you can see where the knob is; pressing the knob loads
+    // the sound and goes back to the instrument's own screen (so does giving up on browsing).
+    const int loads = proc.keyLabLoads.load();
+    if( loads != seenLoads )
+    {
+        seenLoads = loads;
+        if( browserOn ) setBrowser( false );
+        openedByKnob = false;
+    }
+    if( proc.isBrowsing() && !browserOn )
+    {
+        setBrowser( true );
+        openedByKnob = true;
+    }
+    if( !proc.isBrowsing() && openedByKnob )
+    {
+        openedByKnob = false;
+        if( browserOn ) setBrowser( false );
+    }
 }
 
 void StageEditor::paint( juce::Graphics& g )

@@ -131,6 +131,7 @@ void StageProcessor::handleKeyLab( keylab::Event e )
                 browsing = false;
                 browseTimeout.stopTimer();
                 selectSound( cursorInst, cursorSound );
+                ++keyLabLoads;
             }
             break;
         case keylab::Context1: browsing = false; stepInstrument( -1 ); break;

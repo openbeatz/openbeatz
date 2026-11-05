@@ -52,6 +52,8 @@ private:
     bool browserOn = false;
     int shown = -1, seenChange = -1;
     juce::String lastSeen;
+    int seenLoads = 0;
+    bool openedByKnob = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( StageEditor )
 };
