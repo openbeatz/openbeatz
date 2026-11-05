@@ -1,0 +1,64 @@
+# Builds the OpenBeatz Penta plugin: the Mac AU (downloadable) and an iPad AUv3 compile check.
+# The iPad build here is unsigned; to put it on your own iPad, use plugins/penta/ios/open-in-xcode.sh on your Mac.
+name: Penta plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/penta/**'
+      - '.github/workflows/penta-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render every sound
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -I plugins/penta/engine plugins/penta/tools/penta_render.cpp -o penta_render
+          mkdir -p demos && ./penta_render demos
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU, standalone app and smoke test
+        run: |
+          cmake -S plugins/penta -B build/penta -G Xcode -DOBZ_BUILD_TESTS=ON
+          cmake --build build/penta --config Release -- -quiet
+      - name: Smoke test (plays every sound)
+        run: |
+          "$(find build/penta -path '*Release*' -name OpenBeatzPentaTest -type f -perm -u+x | head -1)"
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/penta/OpenBeatzPenta_artefacts/Release/AU/OpenBeatz Penta.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObPt Obtz
+      - name: Package
+        run: |
+          cd build/penta/OpenBeatzPenta_artefacts/Release
+          ditto -c -k --keepParent "AU/OpenBeatz Penta.component" "$RUNNER_TEMP/OpenBeatz-Penta-AU-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenBeatz-Penta-AU-mac
+          path: ${{ runner.temp }}/OpenBeatz-Penta-AU-mac.zip
+          retention-days: 30
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/penta -B build/penta-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/penta-ios --config Release --target OpenBeatzPenta_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          find build/penta-ios -name '*.appex' -maxdepth 6
