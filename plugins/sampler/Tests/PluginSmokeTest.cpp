@@ -386,6 +386,8 @@ int main( int argc, char** argv )
 
     // ---- MIDI learn ----
     {
+        // Auto would pick the MPK profile when an MPK is plugged into this computer (its knobs are CC 70-77)
+        proc.setControllerChoice( SplProcessor::ChooseKeyLab );
         proc.setLearnTarget( SplProcessor::TCutoff );
         auto m = one( juce::MidiMessage::controllerEvent( 1, 74, 10 ) );
         run( proc, 0.05, &m );
