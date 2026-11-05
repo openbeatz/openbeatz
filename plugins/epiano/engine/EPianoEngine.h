@@ -1598,7 +1598,7 @@ namespace openbeat::epiano
         }
         // The model's output is at the recording's own (DI) level; this matches Studio's loudness.
         static constexpr float kTineModelGain = 3.2f;
-        static constexpr float kReedModelGain = 2.5f; // about Reed Classic's loudness in the middle of the keyboard
+        static constexpr float kReedModelGain = 3.4f; // about Reed Classic's loudness in the middle of the keyboard
 
         static constexpr int kChunk = 256;
 
