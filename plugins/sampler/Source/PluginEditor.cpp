@@ -631,6 +631,11 @@ void SplEditor::refreshPadControls()
 juce::String SplEditor::lcdLine() const
 {
     auto& e = proc.engine;
+    if( proc.keyLabMenuOpen() )
+    {
+        const auto [l1, l2] = proc.keyLabLines();
+        return "KEYLAB  " + l1.toUpperCase() + "  " + l2;
+    }
     juce::String seq = "SEQ " + juce::String( e.currentSequence() + 1 ).paddedLeft( '0', 2 );
     if( e.pendingSequence() >= 0 ) seq << ">" << juce::String( e.pendingSequence() + 1 ).paddedLeft( '0', 2 );
     juce::String pos = "--.-";
@@ -740,8 +745,9 @@ void SplEditor::paint( juce::Graphics& g )
         g.drawFittedText(
             "KeyLab (DAW mode): pads = pads 1-16, knobs 1-7 = Tune, Decay, Filter, Reso, Attack, Start, End of the picked pad, knob 8 = Swing, "
             "knob 9 = Tempo, faders 1-8 = pad levels (1-8 or 9-16, following Pad Bank), fader 9 = master. Play, Stop, Rec, Tap, Loop = note repeat (hold), "
-            "<< >> = sequence, Metronome = click, Save = full level, Punch = erase (hold), Undo, Redo. Big knob picks the pad (press to hear it); the screen "
-            "buttons: bank down / up, 16 levels, full level. Mod wheel muffles the beat, pitch bend bends it. Everything can be re-learned with MIDI Learn.",
+            "<< >> = sequence, Metronome = click, Save = full level, Punch = erase (hold), Undo, Redo. Big knob picks the pad; PRESS IT for the menu on the "
+            "KeyLab screen (resample, record, load from Documents/OB SPL3000, chop, crop, pad settings, bars, quantize, save the beat ...): turn = choose, press = do / "
+            "edit, buttons Back - + Exit. Home screen buttons: bank down / up, 16 levels, resample. Mod wheel muffles the beat, pitch bend bends it. Everything can be re-learned with MIDI Learn.",
             setupInfoArea, juce::Justification::topLeft, 8, 0.9f );
     }
 }

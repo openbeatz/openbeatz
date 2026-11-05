@@ -246,6 +246,63 @@ int main( int argc, char** argv )
         check( std::abs( proc.engine.padParam( 2, Level ) - 32.f / 127.f ) < 0.01f, "KeyLab fader 3 sets pad 3's level" );
     }
 
+    // ---- KeyLab menu (big knob press) ----
+    {
+        auto ev = [&]( keylab::Control c, int v = 0 ) { proc.handleKeyLab( { c, v } ); };
+        proc.selectPad( 2 );
+        ev( keylab::Turn, 1 );
+        check( proc.selectedPad.load() == 3 && !proc.keyLabMenuOpen(), "KeyLab big knob picks the next pad" );
+        ev( keylab::Turn, -1 );
+        ev( keylab::Press );
+        check( proc.keyLabMenuOpen() && proc.keyLabLines().first.startsWith( "Menu 1/" ), "pressing it opens the menu" );
+        // find "Reverse" and flip it
+        auto findLine = [&]( const juce::String& name ) {
+            for( int i = 0; i < 40; ++i ) { if( proc.keyLabLines().second.startsWith( name ) ) return true; ev( keylab::Turn, 1 ); }
+            return false;
+        };
+        check( findLine( "Reverse" ), "menu has Reverse" );
+        ev( keylab::Press );
+        check( proc.engine.padParam( 2, Reverse ) > 0.5f, "Reverse flips the picked pad" );
+        ev( keylab::Press );
+        // Bars: press, turn, press
+        ev( keylab::Turn, -40 );
+        check( findLine( "Bars" ), "menu has Bars" );
+        const int bars = proc.engine.barsOf( proc.engine.currentSequence() );
+        ev( keylab::Press ); ev( keylab::Turn, 1 ); ev( keylab::Press );
+        run( proc, 0.05 );
+        check( proc.engine.barsOf( proc.engine.currentSequence() ) == bars * 2, "Bars: press, turn, press makes the sequence longer" );
+        ev( keylab::Press ); ev( keylab::Turn, -1 ); ev( keylab::Press );
+        run( proc, 0.05 );
+        // Clear pad asks twice
+        ev( keylab::Turn, -40 );
+        check( findLine( "Clear pad" ), "menu has Clear pad" );
+        proc.selectPad( 15 );
+        const bool had = proc.engine.sampleOn( 15 ) != nullptr;
+        ev( keylab::Press );
+        check( proc.engine.sampleOn( 15 ) != nullptr == had && proc.keyLabLines().second.startsWith( "Sure" ), "Clear pad asks first" );
+        ev( keylab::Press );
+        check( proc.engine.sampleOn( 15 ) == nullptr, "...and clears on the second press" );
+        // Copy pad 3 onto the now empty pad 16
+        proc.selectPad( 2 );
+        proc.engine.setPadParam( 2, Reverse, 1.f );
+        ev( keylab::Turn, -40 );
+        check( findLine( "Copy pad" ), "menu has Copy pad" );
+        ev( keylab::Press );
+        check( proc.engine.sampleOn( 15 ) == proc.engine.sampleOn( 2 ) && proc.engine.padParam( 15, Reverse ) > 0.5f, "Copy pad copies the sound and settings" );
+        proc.engine.setPadParam( 2, Reverse, 0.f );
+        proc.loadStarterKit( 0 );
+        // Save beat writes a WAV into the user folder
+        ev( keylab::Turn, 40 );
+        check( proc.keyLabLines().second.startsWith( "Save beat" ), "Save beat is the last line" );
+        const auto before = SplProcessor::userFolder().findChildFiles( juce::File::findFiles, false, "*.wav" ).size();
+        ev( keylab::Press );
+        const auto saved = SplProcessor::userFolder().findChildFiles( juce::File::findFiles, false, "*.wav" );
+        check( saved.size() == before + 1, "Save beat writes a WAV to Documents/OB SPL3000" );
+        for( auto& f : saved ) if( f.getFileName().startsWith( "Beat Seq" ) && f.getLastModificationTime() > juce::Time::getCurrentTime() - juce::RelativeTime::minutes( 1 ) ) f.deleteFile();
+        ev( keylab::Context4 );
+        check( !proc.keyLabMenuOpen() && proc.keyLabLines().first.startsWith( "SPL" ), "Exit closes the menu" );
+    }
+
     // ---- MIDI learn ----
     {
         proc.setLearnTarget( SplProcessor::TCutoff );

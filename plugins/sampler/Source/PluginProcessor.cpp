@@ -392,6 +392,7 @@ void SplProcessor::timerCallback()
     if( got >= 0 )
     {
         selectPad( got );
+        popup( "Recorded", "onto pad " + juce::String( char( 'A' + got / PadsPerBank ) ) + juce::String( got % PadsPerBank + 1 ).paddedLeft( '0', 2 ) );
         setStatus( "Recorded onto pad " + juce::String( char( 'A' + got / PadsPerBank ) ) + juce::String( got % PadsPerBank + 1 ).paddedLeft( '0', 2 ) );
     }
     // tap tempo and the host tempo show on the tempo control
@@ -428,53 +429,16 @@ void SplProcessor::startKeyLab()
 {
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
     link.onConnected = [this] {
-        link.send( keylab::footer( { "<Bank", "Bank>", "16Lvl", "Full" } ) );
+        footerIsMenu = !menuOpen;
+        showFooter();
         padLit.fill( 1 );
         buttonLit.fill( 1 );
         shownSel = shownSeq = shownBankK = -1;
+        sentLine1 = sentLine2 = {};
         showOnKeyLab();
     };
     link.onStatusChanged = [this] { ++uiChanged; };
     link.start();
-}
-
-void SplProcessor::handleKeyLab( keylab::Event e )
-{
-    switch( e.control )
-    {
-        case keylab::Turn: selectPad( ( selectedPad.load() + e.value + NumPads ) % NumPads ); break;
-        case keylab::Press: engine.audition( selectedPad.load() ); break;
-        case keylab::Context1: setBank( ( bank.load() + NumBanks - 1 ) % NumBanks ); popup( "Bank", juce::String::charToString( 'A' + bank.load() ) ); break;
-        case keylab::Context2: setBank( ( bank.load() + 1 ) % NumBanks ); popup( "Bank", juce::String::charToString( 'A' + bank.load() ) ); break;
-        case keylab::Context3:
-            setSixteenLevels( engine.sixteenLevels() == SixteenLevels::Off ? SixteenLevels::Tune : SixteenLevels::Off );
-            popup( "16 levels", engine.sixteenLevels() == SixteenLevels::Off ? "Off" : "Pads play " + padName( selectedPad.load() ) );
-            break;
-        case keylab::Context4:
-            engine.setFullLevel( !engine.fullLevelOn() );
-            popup( "Full level", engine.fullLevelOn() ? "On" : "Off" );
-            break;
-        case keylab::ProgramChanged: if( e.value == 1 ) showOnKeyLab(); break;
-        default: break;
-    }
-    ++uiChanged;
-}
-
-void SplProcessor::popup( const juce::String& a, const juce::String& b )
-{
-    if( link.isConnected() ) link.send( keylab::popup( a, b ) );
-}
-
-void SplProcessor::showOnKeyLab()
-{
-    if( !link.isConnected() ) return;
-    const int sel = selectedPad.load(), seqNo = engine.currentSequence();
-    if( sel == shownSel && seqNo == shownSeq && bank.load() == shownBankK ) return;
-    if( seqNo != shownSeq && shownSeq >= 0 ) popup( "Sequence", juce::String( seqNo + 1 ).paddedLeft( '0', 2 ) );
-    shownSel = sel; shownSeq = seqNo; shownBankK = bank.load();
-    const auto padLabel = juce::String::charToString( 'A' + sel / PadsPerBank ) + juce::String( sel % PadsPerBank + 1 ).paddedLeft( '0', 2 );
-    const auto name = padName( sel );
-    link.send( keylab::screen( "SPL Seq" + juce::String( seqNo + 1 ).paddedLeft( '0', 2 ), padLabel + " " + ( name.isEmpty() ? "(empty)" : name ), keylab::NoIcon ) );
 }
 
 // KeyLab pads: dim = has a sound, bright = just hit, white = the picked pad, off = empty.

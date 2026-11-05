@@ -14,7 +14,7 @@ elseif(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(OBSPL3000 VERSION 1.0.0 LANGUAGES C CXX)
+project(OBSPL3000 VERSION 1.1.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -94,6 +94,7 @@ set(OBZ_ENGINE_DIR "${CMAKE_CURRENT_LIST_DIR}/engine")
 set(OBZ_KEYLAB_DIR "${CMAKE_CURRENT_LIST_DIR}/../stage/Source") # KeyLab link shared with OB Stage
 set(OBZ_SPL_SOURCES
     Source/PluginProcessor.cpp
+    Source/KeyLabMenu.cpp
     Source/PluginEditor.cpp
     Source/MediaImport.cpp
     engine/SamplerEngine.cpp

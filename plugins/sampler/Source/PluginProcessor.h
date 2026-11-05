@@ -96,6 +96,16 @@ public:
 
     // ---- KeyLab (standalone) ----
     bool keyLabConnected() const { return link.isConnected(); }
+    // The KeyLab's big knob, its press and the 4 buttons under its screen (also used by the tests).
+    void handleKeyLab( keylab::Event e );
+    // The menu on the KeyLab screen (press the big knob): every job the iPad screen can do, so the
+    // iPad can stay on the stand. Two lines of text, also shown on the app's LCD while it's open.
+    bool keyLabMenuOpen() const { return menuOpen; }
+    std::pair<juce::String, juce::String> keyLabLines();
+    // Where "Save beat" puts WAVs and where "Load sample" looks (Documents/OB SPL3000; the Files app on iPad).
+    static juce::File userFolder();
+    juce::File saveBeatToFolder(); // renders the sequence into the folder; empty file on failure
+    int  recordTarget() const;     // the pad a resample / recording goes to: the first empty one
     std::atomic<float> shownBend{ 0.f }, shownWheel{ 0.f };
 
 private:
@@ -109,8 +119,29 @@ private:
     void assignCC( int t, int cc );
     void pushParams();
     void startKeyLab();
-    void handleKeyLab( keylab::Event e );
     void showOnKeyLab();
+    void showFooter();
+    void menuEvent( keylab::Event e );
+    void quickResample();
+    void copyPad( int from, int to );
+
+    // a line of the KeyLab menu: an action (press runs it), a switch (press flips it) or a value
+    // (press, turn, press; run, if there is one, happens on that second press)
+    struct MenuItem
+    {
+        juce::String name;
+        std::function<juce::String()> value;   // shown after the name
+        std::function<void( int )> change;     // turn / - + : by steps
+        std::function<void()> run;
+        std::function<void()> onEnter;         // before a value is edited (e.g. look in the folder)
+        bool confirm = false;                  // asks for a second press (clearing things)
+        bool isSwitch = false;
+    };
+    std::vector<MenuItem> menuItems();
+    bool menuOpen = false, menuEdit = false, footerIsMenu = false;
+    int menuSel = 0, menuArmed = -1, menuChop = 4, menuFile = 0;
+    juce::Array<juce::File> menuFiles;
+    juce::String sentLine1, sentLine2;
     void showPadsOnKeyLab();
     void popup( const juce::String& a, const juce::String& b );
     void openAllMidiInputs();
