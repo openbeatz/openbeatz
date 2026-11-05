@@ -24,7 +24,9 @@ namespace obz
         void mouseDrag( const juce::MouseEvent& e ) override
         {
             if( !isEnabled() ) return;
-            const bool vertical = isVertical();
+            // up/down for vertical faders and vertical-drag knobs, left/right otherwise
+            const bool vertical = isVertical() || getSliderStyle() == juce::Slider::RotaryVerticalDrag
+                                  || getSliderStyle() == juce::Slider::RotaryHorizontalVerticalDrag;
             const float moved = vertical ? (float)-e.getDistanceFromDragStartY() : (float)e.getDistanceFromDragStartX();
             const float fine = e.mods.isShiftDown() || e.mods.isAltDown() ? 0.25f : 1.f;
             const auto p = juce::jlimit( 0.f, 1.f, startProportion + moved / FullThrow * fine );
