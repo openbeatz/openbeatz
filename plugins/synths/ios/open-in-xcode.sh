@@ -13,6 +13,6 @@ TEAM="${OBZ_TEAM_ID:-$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIde
 cmake -S "$SRC" -B "$OUT" -G Xcode ${OBZ_JUCE_DIR:+-DOBZ_JUCE_DIR="$OBZ_JUCE_DIR"} \
     -DCMAKE_SYSTEM_NAME=iOS \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-    -DOBZ_TEAM_ID="$TEAM"
+    -DOBZ_TEAM_ID="$TEAM" ${OBZ_BUNDLE_ID:+-DOBZ_BUNDLE_ID="$OBZ_BUNDLE_ID"}
 
 [ "${OBZ_NO_OPEN:-0}" = "1" ] || open "$OUT/OpenBeatzSynths.xcodeproj"

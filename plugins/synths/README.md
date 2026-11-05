@@ -28,6 +28,8 @@ The host's sound list (program change, preset menu in AUM etc.) is the picked sy
    GarageBand and Logic for iPad under OpenBeatz as "OpenBeatz Synths 1.0".
 
 It's one app with one extension, so it takes one of the free Apple account's 3 app slots.
+If Apple says the App ID limit is reached (free accounts get 10 new ids a week), reuse the id of an
+app you took off the iPad: `OBZ_BUNDLE_ID=com.openbeatz.poly plugins/synths/ios/open-in-xcode.sh`.
 
 ## Build on a Mac (AU)
 

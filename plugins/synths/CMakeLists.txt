@@ -42,6 +42,9 @@ else()
 endif()
 
 set(OBZ_TEAM_ID "" CACHE STRING "Apple development team id (iOS device builds)")
+# A free Apple account allows only 10 new app ids a week. To reuse one you already registered (for an
+# app you took off the iPad), pass e.g. -DOBZ_BUNDLE_ID=com.openbeatz.poly; the plugin inside follows it.
+set(OBZ_BUNDLE_ID "com.openbeatz.synths" CACHE STRING "App bundle id")
 
 juce_add_plugin(OpenBeatzSynths
     PRODUCT_NAME                "OpenBeatz Synths"
@@ -49,7 +52,7 @@ juce_add_plugin(OpenBeatzSynths
     VERSION                     ${PROJECT_VERSION}
     PLIST_TO_MERGE              "<plist><dict><key>CFBundleDisplayName</key><string>OB Synths ${OBZ_VERSION}</string></dict></plist>"
     COMPANY_NAME                "OpenBeatz"
-    BUNDLE_ID                   "com.openbeatz.synths"
+    BUNDLE_ID                   "${OBZ_BUNDLE_ID}"
     PLUGIN_MANUFACTURER_CODE    Obtz
     PLUGIN_CODE                 ObSy
     FORMATS                     ${OBZ_FORMATS}
