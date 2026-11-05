@@ -1,7 +1,7 @@
 # OpenBeatz Synths (one AUv3 for iPad, AU for Mac)
 
 Mono, Poly, Penta and FM in one app and one plugin. Tap a name in the strip at the top to switch
-synth. Version 1.0 (shown in the app name and on screen; every test build gets the next number).
+synth. Version 1.1 (shown in the app name and on screen; every test build gets the next number).
 
 - **Mono**: fat 3-oscillator mono bass and lead.
 - **Poly**: warm 80s poly with chorus.
@@ -24,8 +24,8 @@ The host's sound list (program change, preset menu in AUM etc.) is the picked sy
 1. Plug in the iPad (or use Wi-Fi once paired) and unlock it.
 2. On the Mac, run `plugins/synths/ios/open-in-xcode.sh`. Xcode opens the project.
 3. Pick the scheme **OpenBeatzSynths_Standalone** and your iPad, and press **Run**.
-4. Open the "OB Synths 1.0" app once. The AUv3 then shows up in AUM, Loopy Pro, Cubasis,
-   GarageBand and Logic for iPad under OpenBeatz as "OpenBeatz Synths 1.0".
+4. Open the "OB Synths 1.1" app once. The AUv3 then shows up in AUM, Loopy Pro, Cubasis,
+   GarageBand and Logic for iPad under OpenBeatz as "OpenBeatz Synths 1.1".
 
 It's one app with one extension, so it takes one of the free Apple account's 3 app slots.
 If Apple says the App ID limit is reached (free accounts get 10 new ids a week), reuse the id of an

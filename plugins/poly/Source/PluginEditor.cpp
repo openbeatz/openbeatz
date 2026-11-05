@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "PluginEditor.h"
+#include "../../common/OBZFader.h"
 
 namespace poly = openbeat::poly;
 
@@ -192,7 +193,7 @@ PolyEditor::PolyEditor( PolyProcessor& p )
         }
         else
         {
-            c->knob = std::make_unique<juce::Slider>();
+            c->knob = std::make_unique<obz::Fader>(); // same finger travel for the full range, however short it is drawn
             addAndMakeVisible( *c->knob ); // first, so the value box picks up this look
             c->knob->setSliderStyle( juce::Slider::LinearVertical );
             c->knob->setSliderSnapsToMousePosition( false ); // drag from where it is, good for fingers
