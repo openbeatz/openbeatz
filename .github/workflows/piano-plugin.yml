@@ -1,0 +1,74 @@
+# Builds the OpenBeatz Piano plugin: the Mac AU (downloadable) and an iPad AUv3 compile check.
+# The recordings (piano.obzpiano) come from the GitHub release "piano-bank-v1" (see plugins/piano/PianoBank.cmake).
+# The iPad build here is unsigned; to put it on your own iPad, use plugins/piano/ios/open-in-xcode.sh on your Mac.
+name: Piano plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/piano/**'
+      - '.github/workflows/piano-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the engine and render the demos (if the bank is published)
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -I plugins/piano/engine plugins/piano/tools/piano_render.cpp -o piano_render
+          if curl -fsSL -o piano.obzpiano https://github.com/openbeatz/openbeatz/releases/download/piano-bank-v1/piano.obzpiano; then
+            mkdir -p demos && ./piano_render piano.obzpiano demos
+          else
+            echo "No published piano bank yet: engine compiled, demos skipped."
+          fi
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU, standalone app and smoke test
+        run: |
+          cmake -S plugins/piano -B build/piano -G Xcode -DOBZ_BUILD_TESTS=ON
+          cmake --build build/piano --config Release -- -quiet
+      - name: Smoke test (plays every sound)
+        run: |
+          bank=build/piano/piano-bank/piano.obzpiano
+          if [ -f "$bank" ]; then
+            OBZ_PIANO_BANK="$PWD/$bank" "$(find build/piano -path '*Release*' -name OpenBeatzPianoTest -type f -perm -u+x | head -1)"
+          else
+            echo "No published piano bank yet: smoke test skipped."
+          fi
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/piano/OpenBeatzPiano_artefacts/Release/AU/OpenBeatz Piano.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObPn Obtz
+      - name: Package
+        run: |
+          cd build/piano/OpenBeatzPiano_artefacts/Release
+          ditto -c -k --keepParent "AU/OpenBeatz Piano.component" "$RUNNER_TEMP/OpenBeatz-Piano-AU-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenBeatz-Piano-AU-mac
+          path: ${{ runner.temp }}/OpenBeatz-Piano-AU-mac.zip
+          retention-days: 30
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/piano -B build/piano-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/piano-ios --config Release --target OpenBeatzPiano_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          find build/piano-ios -name '*.appex' -maxdepth 6

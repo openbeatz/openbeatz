@@ -8,6 +8,7 @@
 #include "../../penta/Source/PluginProcessor.h"
 #include "../../fm/Source/PluginProcessor.h"
 #include "../../organ/Source/PluginProcessor.h"
+#include "../../piano/Source/PluginProcessor.h"
 #include "../../sampler/Source/PluginProcessor.h"
 #include "../../stage/Source/StageProcessor.h"
 #include "../../amp/Source/RackProcessor.h"
@@ -60,6 +61,7 @@ const std::vector<PluginHost::Internal>& PluginHost::internals()
         { "penta", "OB Penta", "Two-oscillator poly", true },
         { "fm", "OB FM", "6-operator FM, loads .syx banks", true },
         { "organ", "OB Tonewheel", "Tonewheel organ + rotary", true },
+        { "piano", "OB Piano", "Acoustic grand: felt, lofi, room", true },
         { "spl3000", "OB SPL3000", "Pad sampler and drum sequencer", true },
         { "stage", "OB Stage", "Every OB instrument + Stage FX + the Looper", true },
         { "amp", "OB Amp", "Guitar and bass amps, cabinets, pedals", false },
@@ -78,6 +80,7 @@ void PluginHost::createInternal( const juce::String& id, Done done )
     else if( id == "penta" ) p = std::make_unique<PentaProcessor>();
     else if( id == "fm" ) p = std::make_unique<FMProcessor>();
     else if( id == "organ" ) p = std::make_unique<OrganProcessor>();
+    else if( id == "piano" ) p = std::make_unique<PianoProcessor>();
     else if( id == "spl3000" ) p = std::make_unique<SplProcessor>();
     else if( id == "stage" ) p = std::make_unique<StageProcessor>();
     else if( id == "obfx" ) p = std::make_unique<ObFxProcessor>();

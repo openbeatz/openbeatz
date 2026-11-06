@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzStudio VERSION 2.6.0 LANGUAGES C CXX)
+project(OpenBeatzStudio VERSION 2.7.0 LANGUAGES C CXX)
 set(OBZ_STUDIO_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(APPLE)
     enable_language(OBJCXX)
@@ -106,12 +106,16 @@ foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.
     endif()
 endforeach()
 
+# The OB Piano's recordings (shareable, see plugins/piano/PianoBank.cmake).
+include(${CMAKE_CURRENT_LIST_DIR}/../piano/PianoBank.cmake)
+obz_bundle_piano_bank(OpenBeatzStudio)
+
 # ---- the OpenBeatz apps that run inside Studio, straight from their own folders --------------------
 # Same files as each single app, so every update reaches Studio on its next build. Each one's
 # createPluginFilter() is renamed (Studio is an app; it makes them itself).
 set(OBZ_PLUGINS "${CMAKE_CURRENT_LIST_DIR}/..")
 set(OBZ_HOSTED_SOURCES)
-foreach(s epiano mono poly penta fm organ)
+foreach(s epiano mono poly penta fm organ piano)
     file(STRINGS "${OBZ_PLUGINS}/${s}/CMakeLists.txt" projLine REGEX "^project\\(.* VERSION ")
     string(REGEX REPLACE ".* VERSION ([0-9]+)\\.([0-9]+).*" "\\1.\\2" instVersion "${projLine}")
     file(GLOB srcs CONFIGURE_DEPENDS "${OBZ_PLUGINS}/${s}/Source/*.cpp")
@@ -162,7 +166,7 @@ set_source_files_properties(${OBZ_RACK_SOURCES} PROPERTIES COMPILE_DEFINITIONS "
 list(APPEND OBZ_HOSTED_SOURCES ${OBZ_STAGE_SOURCES} ${OBZ_SPL_SOURCES} ${OBZ_RACK_SOURCES})
 set(OBZ_HOSTED_DIRS
     ${OBZ_PLUGINS}/epiano/engine
-    ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine
+    ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine ${OBZ_PLUGINS}/piano/engine
     ${OBZ_PLUGINS}/looper/engine ${OBZ_PLUGINS}/looper/Source
     ${OBZ_PLUGINS}/stage/Source
     ${OBZ_PLUGINS}/sampler/engine ${OBZ_PLUGINS}/sampler/Source

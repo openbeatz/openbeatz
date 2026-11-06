@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzStage VERSION 2.14.0 LANGUAGES C CXX)
+project(OpenBeatzStage VERSION 2.15.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -112,12 +112,21 @@ foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.
     endif()
 endforeach()
 
+# The piano's recordings (shareable, see plugins/piano/PianoBank.cmake). On iPad the app reads them
+# from its embedded plugin, so they are stored only once.
+include(${CMAKE_CURRENT_LIST_DIR}/../piano/PianoBank.cmake)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    obz_bundle_piano_bank(OpenBeatzStage_AUv3)
+else()
+    obz_bundle_piano_bank(OpenBeatzStage_AU OpenBeatzStage_Standalone OpenBeatzStage_VST3)
+endif()
+
 # The instruments, straight from their own folders: Stage compiles the very same files as each single
 # app, so every instrument update is in the next Stage build automatically (new .cpp files too, they
 # are picked up by the glob). Each one's createPluginFilter() is renamed so only this plugin's one is left.
 set(OBZ_PLUGINS "${CMAKE_CURRENT_LIST_DIR}/..")
 set(OBZ_SYNTH_SOURCES)
-foreach(s epiano mono poly penta fm organ)
+foreach(s epiano mono poly penta fm organ piano)
     # each instrument shows its own version number, not Stage's
     file(STRINGS "${OBZ_PLUGINS}/${s}/CMakeLists.txt" projLine REGEX "^project\\(.* VERSION ")
     string(REGEX REPLACE ".* VERSION ([0-9]+)\\.([0-9]+).*" "\\1.\\2" instVersion "${projLine}")
@@ -129,7 +138,7 @@ foreach(s epiano mono poly penta fm organ)
     endforeach()
 endforeach()
 set_source_files_properties(Source/StageEditor.cpp PROPERTIES COMPILE_DEFINITIONS "OBZ_VERSION=\"${OBZ_VERSION}\"")
-set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/epiano/engine ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine)
+set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/epiano/engine ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine ${OBZ_PLUGINS}/piano/engine)
 
 # The looper (plugins/looper): its engine and its screen.
 set(OBZ_LOOPER_SOURCES ${OBZ_PLUGINS}/looper/engine/LoopEngine.cpp ${OBZ_PLUGINS}/looper/Source/LoopPage.cpp)

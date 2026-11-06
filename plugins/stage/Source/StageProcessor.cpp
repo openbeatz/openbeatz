@@ -9,6 +9,7 @@
 #include "../../penta/Source/PluginProcessor.h"
 #include "../../fm/Source/PluginProcessor.h"
 #include "../../organ/Source/PluginProcessor.h"
+#include "../../piano/Source/PluginProcessor.h"
 
 #if JucePlugin_Build_Standalone
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -24,6 +25,7 @@ const StageProcessor::Info& StageProcessor::info( int i )
         { "Penta", "2-osc analog poly, sync & poly-mod", 0xffb58ee8, keylab::Lead },
         { "FM", "6-op FM, loads .syx banks", 0xff35d1cc, keylab::Keys },
         { "Organ", "tonewheel organ with rotary cabinet", 0xffe68c61, keylab::Organ },
+        { "Piano", "acoustic grand, felt and lofi", 0xffeadcc0, keylab::Keys },
     };
     return table[juce::jlimit( 0, NumInstruments - 1, i )];
 }
@@ -45,6 +47,7 @@ StageProcessor::StageProcessor()
     instruments[3] = std::make_unique<PentaProcessor>();
     instruments[4] = std::make_unique<FMProcessor>();
     instruments[5] = std::make_unique<OrganProcessor>();
+    instruments[6] = std::make_unique<PianoProcessor>();
     for( int i = 0; i < NumInstruments; ++i ) resetFx( i );
 
     link.onEvent = [this]( keylab::Event e ) { handleKeyLab( e ); };
