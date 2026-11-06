@@ -272,22 +272,26 @@ History::Props History::snapProps( int t ) const
 {
     Props p;
     p.volume = engine.volume( t );
-    if( t < 0 ) return p; // master or a send bus: just its level
+    if( t == MasterTrack ) p.glue = engine.glue();
+    if( t < 0 ) return p; // master or a send bus: just its level (and the master's Glue)
     p.name = engine.trackName( t );
     p.colour = engine.trackColour( t );
     p.pan = engine.pan( t );
     for( int b = 0; b < NumReturns; ++b ) p.sends[(size_t)b] = engine.send( t, b );
+    for( int k = 0; k < (int)p.strip.size(); ++k ) p.strip[(size_t)k] = engine.strip( t, (Strip)k );
     return p;
 }
 
 void History::putProps( int t, const Props& p )
 {
     engine.setVolume( t, p.volume );
+    if( t == MasterTrack ) engine.setGlue( p.glue );
     if( t < 0 ) return;
     engine.setTrackName( t, p.name );
     engine.setTrackColour( t, p.colour );
     engine.setPan( t, p.pan );
     for( int b = 0; b < NumReturns; ++b ) engine.setSend( t, b, p.sends[(size_t)b] );
+    for( int k = 0; k < (int)p.strip.size(); ++k ) engine.setStrip( t, (Strip)k, p.strip[(size_t)k] );
 }
 
 History::PluginSnap History::snapPlugin( int t, int slot ) const

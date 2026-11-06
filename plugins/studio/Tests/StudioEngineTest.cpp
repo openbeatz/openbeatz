@@ -648,6 +648,75 @@ static void clipEdits()
     std::cout << "clip edits: ok" << std::endl;
 }
 
+// the channel strip (EQ + compressor on each track) and the master's Glue
+static void channelStrip()
+{
+    Rig r;
+    auto& e = r.e;
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::In ); // a 0.5 sine at 220 Hz
+    e.setLimiter( false );
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.01f ); // all flat: untouched
+    CHECK( e.compReduction( t ) == 0.f && e.glueReduction() == 0.f );
+
+    // knobs keep their limits and defaults
+    CHECK( e.strip( t, Strip::MidFreq ) == 1000.f && e.strip( t, Strip::LowCut ) == 0.f );
+    e.setStrip( t, Strip::Low, 40.f );
+    CHECK( e.strip( t, Strip::Low ) == 12.f );
+    e.setStrip( t, Strip::Low, 0.f );
+    e.setStrip( t, Strip::LowCut, 10.f );
+    CHECK( e.strip( t, Strip::LowCut ) == 0.f ); // below 20 Hz = off
+
+    // a low cut at 500 Hz takes the 220 Hz sine well down (12 dB / octave: about -14 dB)
+    e.setStrip( t, Strip::LowCut, 500.f );
+    r.run( r.blocksFor( 0.5 ) );
+    std::cout << "  low cut 500 Hz on 220 Hz: " << r.lastPeak << std::endl;
+    CHECK( r.lastPeak < 0.15f && r.lastPeak > 0.05f );
+    e.setStrip( t, Strip::LowCut, 0.f );
+    r.run( r.blocksFor( 0.3 ) );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.01f );
+
+    // Mid +6 dB at 220 Hz: twice as loud
+    e.setStrip( t, Strip::MidFreq, 220.f );
+    e.setStrip( t, Strip::Mid, 6.f );
+    r.run( r.blocksFor( 0.5 ) );
+    CHECK( std::abs( r.lastPeak - 1.0f ) < 0.03f );
+    e.setStrip( t, Strip::Mid, 0.f );
+    r.run( r.blocksFor( 0.3 ) );
+
+    // the compressor turns down and makes it up again: a steady sine stays about as loud
+    e.setStrip( t, Strip::Comp, 1.f );
+    r.run( r.blocksFor( 2.0 ) );
+    std::cout << "  comp 100%: " << e.compReduction( t ) << " dB, peak " << r.lastPeak << std::endl;
+    CHECK( e.compReduction( t ) > 6.f );
+    CHECK( r.lastPeak > 0.25f && r.lastPeak < 0.9f ); // a loud sine (-6 dB) hits it hard: a bit quieter
+    e.setStrip( t, Strip::Comp, 0.f );
+    r.run( r.blocksFor( 3.0 ) );
+    std::cout << "  comp off: " << e.compReduction( t ) << " dB, peak " << r.lastPeak << std::endl;
+    CHECK( e.compReduction( t ) < 0.3f ); // the slow release lets go over a few seconds
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f );
+
+    // Glue on the master, same idea, gentler
+    e.setGlue( 0.6f );
+    r.run( r.blocksFor( 2.0 ) );
+    CHECK( e.glueReduction() > 1.f && e.glueReduction() < 10.f );
+    CHECK( r.lastPeak > 0.3f && r.lastPeak < 0.8f );
+    e.setGlue( 0.f );
+    r.run( r.blocksFor( 3.0 ) );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f );
+
+    // undo hook: a knob change is announced first
+    int told = 0;
+    e.beforeTrackChange = [&told]( int, const char* ) { ++told; };
+    e.setStrip( t, Strip::High, 3.f );
+    e.setStrip( t, Strip::High, 3.f ); // no change: no announcement
+    e.setGlue( 0.4f );
+    CHECK( told == 2 );
+    e.beforeTrackChange = nullptr;
+    std::cout << "channel strip: ok" << std::endl;
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -660,6 +729,7 @@ int main()
     stuckNotes();
     recordOnPlay();
     sendsAndLimiter();
+    channelStrip();
     clockAndCue();
     timeStretch();
     clipEdits();

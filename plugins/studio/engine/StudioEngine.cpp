@@ -68,6 +68,7 @@ void StudioEngine::prepare( double sampleRate, int maxBlockSize, double poolMinu
     collector.reset( sr );
     taps.reserve( 8 );
     masterGain.reset( sr, 0.03 );
+    glueComp.prepare( sr );
     masterGain.setCurrentAndTargetValue( dbToGain( masterDb ) );
 
     for( auto& h : masterFx )
@@ -119,6 +120,7 @@ void StudioEngine::prepareTrack( Track& k )
     k.midi.ensureSize( 4096 );
     k.gainL.reset( sr, 0.03 );
     k.gainR.reset( sr, 0.03 );
+    k.strip.prepare( sr );
     for( size_t b = 0; b < k.sendGain.size(); ++b ) { k.sendGain[b].reset( sr, 0.03 ); k.sendGain[b].setCurrentAndTargetValue( k.sends[b] ); }
     for( auto& c : k.clips )
     {
@@ -301,6 +303,60 @@ void StudioEngine::setSend( int t, int bus, float level )
     if( auto* k = tr( t ); k != nullptr && k->sends[(size_t)bus] != level ) willChangeTrack( t, bus == 0 ? "send A" : "send B" );
     const juce::ScopedLock sl( lock );
     if( auto* k = tr( t ) ) k->sends[(size_t)bus] = level;
+    bump();
+}
+
+void StudioEngine::setStrip( int t, Strip knob, float v )
+{
+    auto* k = tr( t );
+    if( k == nullptr ) return;
+    switch( knob )
+    {
+        case Strip::LowCut:  v = v < obz::ChannelEQ::MinCut ? 0.f : juce::jlimit( obz::ChannelEQ::MinCut, obz::ChannelEQ::MaxCut, v ); break;
+        case Strip::MidFreq: v = juce::jlimit( obz::ChannelEQ::MinMid, obz::ChannelEQ::MaxMid, v ); break;
+        case Strip::Comp:    v = juce::jlimit( 0.f, 1.f, v ); break;
+        default:             v = juce::jlimit( -12.f, 12.f, v ); break;
+    }
+    if( strip( t, knob ) == v ) return;
+    willChangeTrack( t, knob == Strip::Comp ? "compressor" : "EQ" );
+    const juce::ScopedLock sl( lock );
+    switch( knob )
+    {
+        case Strip::LowCut:  k->eq.lowCut = v; break;
+        case Strip::Low:     k->eq.low = v; break;
+        case Strip::Mid:     k->eq.mid = v; break;
+        case Strip::MidFreq: k->eq.midFreq = v; break;
+        case Strip::High:    k->eq.high = v; break;
+        case Strip::Comp:    k->comp = v; break;
+    }
+    bump();
+}
+
+float StudioEngine::strip( int t, Strip knob ) const
+{
+    auto* k = tr( t );
+    if( k == nullptr ) return knob == Strip::MidFreq ? 1000.f : 0.f;
+    switch( knob )
+    {
+        case Strip::LowCut:  return k->eq.lowCut;
+        case Strip::Low:     return k->eq.low;
+        case Strip::Mid:     return k->eq.mid;
+        case Strip::MidFreq: return k->eq.midFreq;
+        case Strip::High:    return k->eq.high;
+        case Strip::Comp:    return k->comp;
+    }
+    return 0.f;
+}
+
+obz::ChannelEQ::Settings StudioEngine::eqSettings( int t ) const { auto* k = tr( t ); return k != nullptr ? k->eq : obz::ChannelEQ::Settings{}; }
+float StudioEngine::compReduction( int t ) const { auto* k = tr( t ); return k != nullptr ? k->compDb.load() : 0.f; }
+
+void StudioEngine::setGlue( float a )
+{
+    a = juce::jlimit( 0.f, 1.f, a );
+    if( glueAmt.load() == a ) return;
+    willChangeTrack( MasterTrack, "glue" );
+    glueAmt = a;
     bump();
 }
 
@@ -1697,6 +1753,9 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     {
         auto& k = *tracks[(size_t)t];
         renderTrack( k, t, n, inputs, numInputs );
+        // channel strip: after the effects, before the fader
+        k.strip.process( k.buffer.getWritePointer( 0 ), k.buffer.getWritePointer( 1 ), n, k.eq, k.comp );
+        k.compDb = k.strip.comp.reductionDb();
 
         const bool silent = k.muted || ( anySolo && !k.soloed );
         const float g = silent ? 0.f : dbToGain( k.volumeDb );
@@ -1748,6 +1807,8 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     static juce::MidiBuffer noMidi;
     for( auto& h : masterFx )
         if( h != nullptr ) { noMidi.clear(); runHosted( *h, mix, noMidi, n ); }
+    glueComp.process( mix.getWritePointer( 0 ), mix.getWritePointer( 1 ), n, glueAmt.load() );
+    glueDb = glueComp.reductionDb();
     masterGain.setTargetValue( dbToGain( masterDb ) );
     masterGain.applyGain( mix, n );
     if( limiterOn.load() ) limit( mix, n );

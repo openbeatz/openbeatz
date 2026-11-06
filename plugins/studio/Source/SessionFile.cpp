@@ -24,6 +24,10 @@ juce::File newSessionFolder( const juce::String& name )
 
 namespace
 {
+    // the channel strip's knobs, by obzstudio::Strip
+    constexpr int NumStripKeys = 6;
+    const char* const stripKeys[NumStripKeys] = { "lowCut", "eqLow", "eqMid", "eqMidFreq", "eqHigh", "comp" };
+
     juce::String eventsToText( const std::vector<MidiEvent>& ev )
     {
         juce::String s;
@@ -92,6 +96,7 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
         tx->setAttribute( "pan", engine.pan( t ) );
         tx->setAttribute( "sendA", engine.send( t, 0 ) );
         tx->setAttribute( "sendB", engine.send( t, 1 ) );
+        for( int k = 0; k < NumStripKeys; ++k ) tx->setAttribute( stripKeys[k], engine.strip( t, (Strip)k ) );
         tx->setAttribute( "mute", engine.mute( t ) );
         tx->setAttribute( "solo", engine.solo( t ) );
         tx->setAttribute( "arm", engine.arm( t ) );
@@ -145,6 +150,7 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
     }
     auto* mx = root.createNewChildElement( "Master" );
     mx->setAttribute( "volume", engine.volume( MasterTrack ) );
+    mx->setAttribute( "glue", engine.glue() );
     for( int s = 0; s < MaxInserts; ++s ) addPlugin( *mx, host, engine.processor( MasterTrack, s ), s, engine.bypass( MasterTrack, s ) );
     for( int b = 0; b < NumReturns; ++b )
     {
@@ -173,6 +179,7 @@ bool hasSends( const juce::File& folder )
 void clear( StudioEngine& engine, PluginHost& host )
 {
     engine.stop();
+    engine.setGlue( 0.f );
     while( engine.numTracks() > 0 )
         for( auto& p : engine.removeTrack( engine.numTracks() - 1 ) ) { host.forget( p.get() ); p.reset(); }
     for( int bus : { MasterTrack, ReturnA, ReturnB } )
@@ -211,6 +218,7 @@ void load( StudioEngine& engine, PluginHost& host, const juce::File& folder, std
         engine.setPan( t, (float)tx->getDoubleAttribute( "pan", 0.0 ) );
         engine.setSend( t, 0, (float)tx->getDoubleAttribute( "sendA", 0.0 ) );
         engine.setSend( t, 1, (float)tx->getDoubleAttribute( "sendB", 0.0 ) );
+        for( int k = 0; k < NumStripKeys; ++k ) engine.setStrip( t, (Strip)k, (float)tx->getDoubleAttribute( stripKeys[k], k == (int)Strip::MidFreq ? 1000.0 : 0.0 ) );
         engine.setMute( t, tx->getBoolAttribute( "mute" ) );
         engine.setSolo( t, tx->getBoolAttribute( "solo" ) );
         engine.setArm( t, tx->getBoolAttribute( "arm" ) );
@@ -237,6 +245,7 @@ void load( StudioEngine& engine, PluginHost& host, const juce::File& folder, std
     if( auto* mx = xml->getChildByName( "Master" ) )
     {
         engine.setVolume( MasterTrack, (float)mx->getDoubleAttribute( "volume", 0.0 ) );
+        engine.setGlue( (float)mx->getDoubleAttribute( "glue", 0.0 ) );
         for( auto* px : mx->getChildWithTagNameIterator( "Plugin" ) )
             jobs->push_back( { MasterTrack, px->getIntAttribute( "slot" ), px->getBoolAttribute( "bypass" ), std::make_unique<juce::XmlElement>( *px ) } );
     }

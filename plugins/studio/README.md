@@ -39,6 +39,14 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 - **Send effects A and B.** Every track has an A and a B knob (beside Pan): how much of it goes to
   send effect A (a plate reverb to start with) and B (a ping-pong delay). Tap A or B under Master FX
   to change their effects (any effect, yours too) and how loud they come back.
+- **EQ and compressor on every track.** Pick a track: at the right of the bottom bar are Cut (low
+  cut, takes away rumble and mud), Low, Mid (with its Freq knob) and High, a little EQ curve, and
+  Comp (one knob: a little evens things out, a lot squashes; the level stays about the same). The
+  thin amber bar beside Comp shows how much it is turning down. They work after the track's
+  effects, before the fader. Double-click any knob to reset it. Saved with the session; Undo works.
+- **Glue on the master.** Tap Master FX: the Glue knob is a gentle bus compressor for the whole
+  mix (2:1 up to 4:1, ignores the deep lows so the kick doesn't pump everything). 30-50% is a good
+  start. It works before the master fader and the limiter.
 - **Master limiter** (on by default): nothing goes over -0.3 dB, live or in a take. The Limiter
   button gets an amber edge while it works.
 - **Change the tempo any time**, with audio clips too: they are time-stretched to the new tempo
@@ -129,6 +137,7 @@ OB Stage (local builds only, never commit a bank).
 | | |
 |---|---|
 | `engine/StudioEngine.*` | tracks, clips, transport, recording, mixer, take recorder (no screen; tested) |
+| `../common/OBZChannel.h` | the channel strip: EQ, compressor and Glue (plain C++, shared with other apps) |
 | `engine/Exporter.*` | export to WAV / AIFF / FLAC / MP3, sample-rate conversion, loading audio files |
 | `Source/PluginHost.*` | makes OpenBeatz apps and scanned plugins; saving their identity + settings |
 | `Source/ObFx.h` | Stage's effects chain as a track effect |

@@ -8,6 +8,8 @@
 //   - Each track runs an instrument (MIDI tracks) and up to 4 effects: OpenBeatz instruments or any
 //     AUv3 / AU / VST3 plugin. The master has 4 effect slots too.
 //   - Volume, pan, mute, solo, arm, input monitoring, meters, metronome and count-in.
+//   - A channel strip on every track (Low Cut, Low / Mid / High EQ, a one-knob compressor; after the
+//     effects, before the fader) and a one-knob Glue compressor on the master (before the limiter).
 //   - The take recorder writes everything you hear (and, if you like, each track on its own) to
 //     32-bit float WAV files while you play; the exporter then makes WAV / AIFF / FLAC / MP3 files at
 //     the sample rate and bit depth you choose.
@@ -22,6 +24,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_devices/juce_audio_devices.h>
+#include "../../common/OBZChannel.h"
 #include <array>
 #include <bitset>
 #include <limits>
@@ -46,6 +49,9 @@ enum class Pending { None, Record, Close, Play, Stop };
 enum class Monitor { Auto, In, Off };          // Auto: hear the input while the track is armed
 enum class Quantize { None, Beat, Bar, TwoBars, FourBars };
 enum class NoteGrid { Off, Eighth, Sixteenth, ThirtySecond }; // MIDI record quantize
+// The channel strip's knobs (see obz::ChannelEQ / obz::Compressor in common/OBZChannel.h)
+enum class Strip { LowCut, Low, Mid, MidFreq, High, Comp };
+// LowCut: Hz, 0 = off (else 20..500). Low/Mid/High: dB -12..12. MidFreq: Hz 200..5000. Comp: 0..1.
 
 // Audio input of a track: -1 = none; 0..63 = one input (mono, heard in the middle);
 // StereoBase + n = inputs n and n + 1 as a stereo pair.
@@ -91,6 +97,14 @@ public:
     void setLimiter( bool on ) { limiterOn = on; bump(); } // master limiter: nothing goes over -0.3 dB
     bool limiter() const { return limiterOn.load(); }
     float limiting() const { return limitDb.load(); }    // how much it is turning down now (dB, 0 = nothing)
+    // ---- channel strip (EQ + compressor on each track) and the master's Glue ----
+    void setStrip( int t, Strip knob, float value );
+    float strip( int t, Strip knob ) const;
+    obz::ChannelEQ::Settings eqSettings( int t ) const;
+    float compReduction( int t ) const;   // dB the track's compressor is turning down now (0 = nothing)
+    void setGlue( float amount );         // 0 (off) .. 1
+    float glue() const { return glueAmt.load(); }
+    float glueReduction() const { return glueDb.load(); }
     // ---- live ----
     // MIDI clock out: 24 ticks a beat (always, so drum machines show the tempo) plus Start / Stop.
     // After each process() the app sends clockMessages() to the picked MIDI output.
@@ -276,6 +290,10 @@ private:
         juce::LinearSmoothedValue<float> gainL, gainR;
         std::atomic<float> meter{ 0.f };
         std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> stem;
+        obz::ChannelEQ::Settings eq;
+        float comp = 0.f;
+        obz::ChannelStrip strip;
+        std::atomic<float> compDb{ 0.f };
     };
 
     Track* tr( int t ) const { return juce::isPositiveAndBelow( t, trackCount.load() ) ? tracks[(size_t)t].get() : nullptr; }
@@ -349,6 +367,8 @@ private:
     int limLen = 48, limPos = 0, limTargetPos = 0;
     float limRelease = 1.f, limHeld = 1.f, limSum = 0.f;
     void limit( juce::AudioBuffer<float>& b, int n );
+    obz::Glue glueComp;
+    std::atomic<float> glueAmt{ 0.f }, glueDb{ 0.f };
     // live
     std::atomic<bool> sendClock{ false };
     juce::MidiBuffer clockOut;
