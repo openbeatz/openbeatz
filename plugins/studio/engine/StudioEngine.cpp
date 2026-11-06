@@ -59,6 +59,9 @@ void StudioEngine::prepare( double sampleRate, int maxBlockSize, double poolMinu
     }
     seam.assign( 2 * SeamLen, 0.f );
     mix.setSize( 2, maxBlock );
+    cueMix.setSize( 2, maxBlock );
+    clickBuf.setSize( 2, maxBlock );
+    clockOut.ensureSize( 512 );
     inputScratch.setSize( 2, maxBlock );
     live.ensureSize( 4096 );
     keyboardMidi.ensureSize( 1024 );
@@ -249,6 +252,46 @@ float StudioEngine::peak( int t ) const
     if( const int b = returnIndex( t ); b >= 0 ) return returns[(size_t)b].meter.load();
     auto* k = tr( t );
     return k != nullptr ? k->meter.load() : 0.f;
+}
+
+void StudioEngine::setCue( int t, bool on ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->cued = on; bump(); }
+bool StudioEngine::cue( int t ) const { auto* k = tr( t ); return k != nullptr && k->cued; }
+
+// MIDI clock for this block: ticks where the beat grid says, Start when the clock passes 0, Stop
+// when it stops. While stopped it keeps ticking (drum machines show the tempo).
+void StudioEngine::makeClock( int n )
+{
+    clockOut.clear();
+    if( !sendClock.load() || beatLen <= 0 ) { clockStarted = false; return; }
+    const double tick = (double)beatLen / 24.0;
+    if( running.load() )
+    {
+        const juce::int64 from = juce::jmax<juce::int64>( pos, 0 );
+        if( pos + n <= 0 ) return; // counting in
+        if( !clockStarted )
+        {
+            const int at = (int)( from - pos );
+            clockOut.addEvent( juce::MidiMessage::songPositionPointer( 0 ), at );
+            clockOut.addEvent( juce::MidiMessage::midiStart(), at );
+            clockStarted = true;
+        }
+        for( auto k = (juce::int64)std::ceil( (double)from / tick - 1.0e-9 );; ++k )
+        {
+            const auto p = (juce::int64)std::llround( (double)k * tick );
+            if( p >= pos + n ) break;
+            if( p >= from ) clockOut.addEvent( juce::MidiMessage::midiClock(), (int)( p - pos ) );
+        }
+    }
+    else
+    {
+        if( clockStarted ) { clockOut.addEvent( juce::MidiMessage::midiStop(), 0 ); clockStarted = false; }
+        for( auto k = (juce::int64)std::ceil( (double)clock / tick - 1.0e-9 );; ++k )
+        {
+            const auto p = (juce::int64)std::llround( (double)k * tick );
+            if( p >= clock + n ) break;
+            if( p >= clock ) clockOut.addEvent( juce::MidiMessage::midiClock(), (int)( p - clock ) );
+        }
+    }
 }
 
 void StudioEngine::setSend( int t, int bus, float level )
@@ -1492,6 +1535,8 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     mix.clear( 0, 0, n );
     mix.clear( 1, 0, n );
     for( auto& r : returns ) r.buffer.clear( 0, n );
+    cueMix.clear( 0, n );
+    bool anyCued = false;
     bool anySolo = false;
     for( int t = 0; t < trackCount.load(); ++t ) anySolo |= tracks[(size_t)t]->soloed;
     for( int t = 0; t < trackCount.load(); ++t )
@@ -1511,6 +1556,7 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         k.meter = juce::jmax( pk, k.meter.load() * 0.92f );
         mix.addFrom( 0, 0, k.buffer, 0, 0, n );
         mix.addFrom( 1, 0, k.buffer, 1, 0, n );
+        if( k.cued ) { anyCued = true; cueMix.addFrom( 0, 0, k.buffer, 0, 0, n ); cueMix.addFrom( 1, 0, k.buffer, 1, 0, n ); }
         // sends (after the fader, so muting a track mutes its reverb too)
         for( int b = 0; b < NumReturns; ++b )
         {
@@ -1561,8 +1607,18 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         takeSamples += n;
     }
 
-    // the click is for you, not for the recording
-    addClick( mix.getWritePointer( 0 ), mix.getWritePointer( 1 ), n );
+    // cue: the tracks you cue, or else what the room hears
+    const int cb = cueBase.load();
+    const bool cueOn = cb >= 2 && cb + 1 < numOutputs && outputs[cb] != nullptr && outputs[cb + 1] != nullptr;
+    if( cueOn && !anyCued ) { cueMix.copyFrom( 0, 0, mix, 0, 0, n ); cueMix.copyFrom( 1, 0, mix, 1, 0, n ); }
+
+    // the click is for you, not for the recording (with a cue output it can go only to your headphones)
+    clickBuf.clear( 0, n );
+    addClick( clickBuf.getWritePointer( 0 ), clickBuf.getWritePointer( 1 ), n );
+    const auto ct = cueOn ? clickGoesTo() : ClickTo::Main;
+    if( ct != ClickTo::Cue ) { mix.addFrom( 0, 0, clickBuf, 0, 0, n ); mix.addFrom( 1, 0, clickBuf, 1, 0, n ); }
+    if( cueOn && ct != ClickTo::Main ) { cueMix.addFrom( 0, 0, clickBuf, 0, 0, n ); cueMix.addFrom( 1, 0, clickBuf, 1, 0, n ); }
+    makeClock( n );
 
     if( numOutputs >= 2 && outputs[0] != nullptr && outputs[1] != nullptr )
     {
@@ -1573,6 +1629,11 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     {
         juce::FloatVectorOperations::copyWithMultiply( outputs[0], mix.getReadPointer( 0 ), 0.5f, n );
         juce::FloatVectorOperations::addWithMultiply( outputs[0], mix.getReadPointer( 1 ), 0.5f, n );
+    }
+    if( cueOn )
+    {
+        juce::FloatVectorOperations::copy( outputs[cb], cueMix.getReadPointer( 0 ), n );
+        juce::FloatVectorOperations::copy( outputs[cb + 1], cueMix.getReadPointer( 1 ), n );
     }
 
     pos += n;

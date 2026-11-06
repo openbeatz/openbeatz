@@ -38,6 +38,8 @@ StudioApp::StudioApp()
     host = std::make_unique<PluginHost>( settings() );
     engine.prepare( 48000.0, 512, memoryMinutes() ); // ready before the audio device starts (or if there is none)
     engine.setRecordOnPlay( settings().getBoolValue( "recordOnPlay", true ) );
+    engine.setCueOutput( settings().getIntValue( "cueOut", -1 ) );
+    engine.setClickTo( (obzstudio::StudioEngine::ClickTo)settings().getIntValue( "clickTo", 0 ) );
 
     auto start = [this]( bool micAllowed ) {
         auto saved = settings().getXmlValue( "audioDevice" );
@@ -46,6 +48,8 @@ StudioApp::StudioApp()
         devices.addAudioCallback( this );
         openAllMidiInputs();
         devices.addMidiInputDeviceCallback( {}, this );
+        setClockOut( clockOutName() );
+        setClockIn( clockInName() );
     };
     if( juce::RuntimePermissions::isGranted( juce::RuntimePermissions::recordAudio ) ) start( true );
     else juce::RuntimePermissions::request( juce::RuntimePermissions::recordAudio, start );
@@ -87,6 +91,10 @@ StudioApp::~StudioApp()
     stopTimer();
     apc.lightsOff();
     apcOut.reset();
+    {
+        const juce::SpinLock::ScopedLockType sl( clockLock );
+        clockPort.reset();
+    }
     keyLab.stop();
     devices.removeMidiInputDeviceCallback( {}, this );
     devices.removeAudioCallback( this );
@@ -106,6 +114,19 @@ void StudioApp::audioDeviceIOCallbackWithContext( const float* const* in, int nu
                                                   const juce::AudioIODeviceCallbackContext& )
 {
     engine.process( in, numIn, out, numOut, n );
+    const auto& clockMsgs = engine.clockMessages();
+    if( !clockMsgs.isEmpty() )
+    {
+        const juce::SpinLock::ScopedTryLockType sl( clockLock );
+        if( sl.isLocked() && clockPort != nullptr )
+        {
+            // timed to leave when this block is heard
+            auto* dev = devices.getCurrentAudioDevice();
+            const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 48000.0;
+            const double ahead = dev != nullptr ? 1000.0 * dev->getOutputLatencyInSamples() / sr : 0.0;
+            clockPort->sendBlockOfMessages( clockMsgs, juce::Time::getMillisecondCounterHiRes() + ahead, sr );
+        }
+    }
 }
 
 void StudioApp::audioDeviceAboutToStart( juce::AudioIODevice* d )
@@ -188,6 +209,19 @@ void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::
                             + ": " + m.getDescription();
             juce::MessageManager::callAsync( [line] { midiLog( line ); } );
         }
+    }
+    if( m.isMidiClock() || m.isMidiStart() || m.isMidiStop() || m.isMidiContinue() )
+    {
+        bool follow;
+        {
+            const juce::ScopedLock sl( clockInLock );
+            follow = clockInPort.isNotEmpty() && name == clockInPort;
+        }
+        if( !follow ) return; // other ports' clocks stay out of the tracks
+        if( m.isMidiClock() ) clockTick( juce::Time::getMillisecondCounterHiRes() * 0.001 );
+        else if( m.isMidiStop() ) juce::MessageManager::callAsync( [this] { if( engine.isPlaying() ) engine.stop(); } );
+        else juce::MessageManager::callAsync( [this] { if( !engine.isPlaying() ) engine.play(); } );
+        return;
     }
     if( Apc40::isApcName( name ) )
     {
@@ -339,6 +373,65 @@ void StudioApp::defaultSends()
             putPlugin( returnTrack( b ), 0, std::move( p ), false );
         } );
     }
+}
+
+// ---- live: MIDI clock and cue ---------------------------------------------------------------------
+
+void StudioApp::setClockOut( const juce::String& portName )
+{
+    settings().setValue( "clockOut", portName );
+    std::unique_ptr<juce::MidiOutput> port;
+    for( const auto& d : juce::MidiOutput::getAvailableDevices() )
+        if( portName.isNotEmpty() && d.name == portName ) port = juce::MidiOutput::openDevice( d.identifier );
+    if( port != nullptr ) port->startBackgroundThread(); // timed sending
+    {
+        const juce::SpinLock::ScopedLockType sl( clockLock );
+        std::swap( clockPort, port );
+    }
+    engine.setSendClock( clockPort != nullptr );
+    if( portName.isNotEmpty() && clockPort == nullptr ) say( "MIDI clock: can't open " + portName );
+}
+
+void StudioApp::setClockIn( const juce::String& portName )
+{
+    settings().setValue( "clockIn", portName );
+    const juce::ScopedLock sl( clockInLock );
+    clockInPort = portName;
+    tickCount = 0;
+    followedBpm = 0;
+}
+
+void StudioApp::clockTick( double seconds )
+{
+    // tempo from the last 24 ticks (one beat)
+    double bpm = 0;
+    {
+        const juce::ScopedLock sl( clockInLock );
+        tickTimes[tickCount % 25] = seconds;
+        ++tickCount;
+        if( tickCount < 25 ) return;
+        const double beat = seconds - tickTimes[tickCount % 25];
+        if( beat <= 0.05 || beat > 3.0 ) return;
+        bpm = std::round( 600.0 / beat ) / 10.0;
+        if( std::abs( bpm - followedBpm ) < 0.25 ) return;
+        followedBpm = bpm;
+    }
+    juce::MessageManager::callAsync( [this, bpm] {
+        if( std::abs( engine.tempo() - bpm ) < 0.05 ) return;
+        if( !engine.setTempo( bpm ) ) say( "MIDI clock says " + juce::String( bpm, 1 ) + " BPM, but the tempo is locked while there are audio clips" );
+    } );
+}
+
+void StudioApp::setCueOutput( int firstChannel )
+{
+    settings().setValue( "cueOut", firstChannel );
+    engine.setCueOutput( firstChannel );
+}
+
+void StudioApp::setClickTo( int where )
+{
+    settings().setValue( "clickTo", where );
+    engine.setClickTo( (obzstudio::StudioEngine::ClickTo)where );
 }
 
 // ---- undo -----------------------------------------------------------------------------------------

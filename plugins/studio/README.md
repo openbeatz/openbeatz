@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.9)
+## What it does (version 2.0)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -38,6 +38,11 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   to change their effects (any effect, yours too) and how loud they come back.
 - **Master limiter** (on by default): nothing goes over -0.3 dB, live or in a take. The Limiter
   button gets an amber edge while it works.
+- **MIDI clock** (Settings > Live): send Studio's tempo, Start and Stop to a drum machine, synth or
+  another app; or follow the MIDI clock coming in (tempo, Start, Stop).
+- **Headphones (cue)**: pick a second pair of outputs of your interface (turn them on in the audio
+  settings first). The S buttons become **Cue**: cued tracks play in your headphones (with none cued,
+  the headphones get the whole mix), and the click can play only there ("Click plays on").
 - **Undo / Redo** (buttons in the second bar, Cmd+Z / Shift+Cmd+Z, KeyLab Undo / Redo): recordings,
   overdubs, deleted / duplicated / renamed clips, volume, pan, sends, track names and colours,
   instruments and effects, adding, deleting and moving tracks. Mute, solo, arm and launching are

@@ -91,6 +91,22 @@ public:
     void setLimiter( bool on ) { limiterOn = on; bump(); } // master limiter: nothing goes over -0.3 dB
     bool limiter() const { return limiterOn.load(); }
     float limiting() const { return limitDb.load(); }    // how much it is turning down now (dB, 0 = nothing)
+    // ---- live ----
+    // MIDI clock out: 24 ticks a beat (always, so drum machines show the tempo) plus Start / Stop.
+    // After each process() the app sends clockMessages() to the picked MIDI output.
+    void setSendClock( bool on ) { sendClock = on; }
+    bool sendsClock() const { return sendClock.load(); }
+    const juce::MidiBuffer& clockMessages() const { return clockOut; }
+    // Cue (headphones): a second pair of outputs of your interface. Tracks you cue are heard there
+    // (or the whole mix when none is cued); the click can go only there.
+    enum class ClickTo { Main, Cue, Both };
+    void setCueOutput( int firstChannel ) { cueBase = firstChannel; bump(); } // -1 = none, else 2 = outputs 3-4 ...
+    int cueOutput() const { return cueBase.load(); }
+    void setClickTo( ClickTo c ) { clickTo = (int)c; }
+    ClickTo clickGoesTo() const { return (ClickTo)clickTo.load(); }
+    void setCue( int t, bool on );
+    bool cue( int t ) const;
+
     void setPan( int t, float pan );      // -1 .. 1
     float pan( int t ) const;
     void setMute( int t, bool m );
@@ -224,7 +240,7 @@ private:
         float volumeDb = 0.f, panPos = 0.f;
         std::array<float, NumReturns> sends{};
         std::array<juce::LinearSmoothedValue<float>, NumReturns> sendGain;
-        bool muted = false, soloed = false, armed = false;
+        bool muted = false, soloed = false, armed = false, cued = false;
         int inputSel = NoInput;
         Monitor mon = Monitor::Auto;
         std::array<Clip, NumScenes> clips;
@@ -313,6 +329,13 @@ private:
     int limLen = 48, limPos = 0, limTargetPos = 0;
     float limRelease = 1.f, limHeld = 1.f, limSum = 0.f;
     void limit( juce::AudioBuffer<float>& b, int n );
+    // live
+    std::atomic<bool> sendClock{ false };
+    juce::MidiBuffer clockOut;
+    bool clockStarted = false;
+    std::atomic<int> cueBase{ -1 }, clickTo{ (int)ClickTo::Main };
+    juce::AudioBuffer<float> cueMix, clickBuf;
+    void makeClock( int n );
     float masterDb = 0.f;
     std::atomic<juce::uint32> stamps{ 0 }; // clip versions, unique across clips (saving compares them)
     juce::LinearSmoothedValue<float> masterGain;

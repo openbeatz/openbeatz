@@ -100,7 +100,12 @@ public:
         soloB.setTooltip( "Solo" );
         soloB.setColour( juce::TextButton::buttonOnColourId, juce::Colour( 0xff6fa8dc ) );
         soloB.setTriggeredOnMouseDown( true );
-        soloB.onClick = [this] { view.engine().setSolo( t, !view.engine().solo( t ) ); sync(); };
+        soloB.onClick = [this] {
+            auto& e = view.engine();
+            if( e.cueOutput() >= 2 ) e.setCue( t, !e.cue( t ) ); // with a headphone output: S becomes Cue
+            else e.setSolo( t, !e.solo( t ) );
+            sync();
+        };
 
         addAndMakeVisible( pan );
         pan.setSliderStyle( juce::Slider::RotaryHorizontalVerticalDrag );
@@ -157,7 +162,10 @@ public:
         }
         armB.setToggleState( e.arm( t ), juce::dontSendNotification );
         muteB.setToggleState( e.mute( t ), juce::dontSendNotification );
-        soloB.setToggleState( e.solo( t ), juce::dontSendNotification );
+        const bool cueMode = e.cueOutput() >= 2;
+        soloB.setButtonText( cueMode ? "Cue" : "S" );
+        soloB.setTooltip( cueMode ? "Cue: hear this track in your headphones (Settings > Headphones)" : "Solo" );
+        soloB.setToggleState( cueMode ? e.cue( t ) : e.solo( t ), juce::dontSendNotification );
         if( !pan.isMouseButtonDown() ) pan.setValue( e.pan( t ), juce::dontSendNotification );
         for( int b = 0; b < NumReturns; ++b )
             if( !sends[(size_t)b].isMouseButtonDown() ) sends[(size_t)b].setValue( e.send( t, b ), juce::dontSendNotification );

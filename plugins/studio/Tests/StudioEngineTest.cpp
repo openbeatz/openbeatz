@@ -225,6 +225,80 @@ static void sendsAndLimiter()
     std::cout << "sends and limiter: ok" << std::endl;
 }
 
+// MIDI clock out, cue output and where the click goes
+static void clockAndCue()
+{
+    Rig r;
+    auto& e = r.e;
+    e.setTempo( 120.0 );
+    e.setSendClock( true );
+    int ticks = 0, starts = 0, stops = 0;
+    auto count = [&] {
+        for( const auto meta : e.clockMessages() )
+        {
+            const auto m = meta.getMessage();
+            ticks += m.isMidiClock();
+            starts += m.isMidiStart();
+            stops += m.isMidiStop();
+        }
+    };
+    juce::AudioBuffer<float> in( 2, 256 ), out( 4, 256 );
+    in.clear();
+    auto run = [&]( int blocks, bool countIt ) {
+        for( int b = 0; b < blocks; ++b )
+        {
+            e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+            if( countIt ) count();
+        }
+    };
+    run( 375, true ); // 2 s stopped: still ticking (48 a second at 120 BPM)
+    CHECK( ticks >= 95 && ticks <= 97 && starts == 0 );
+    ticks = 0;
+    e.play();
+    run( 375, true ); // 2 s playing
+    CHECK( starts == 1 && ticks >= 95 && ticks <= 97 );
+    e.stop();
+    run( 1, true );
+    CHECK( stops == 1 );
+
+    // cue on outputs 3-4: the click only there
+    e.setCueOutput( 2 );
+    e.setClickTo( StudioEngine::ClickTo::Cue );
+    e.setMetronome( true );
+    e.play();
+    float mainPk = 0.f, cuePk = 0.f;
+    for( int b = 0; b < 200; ++b )
+    {
+        e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+        mainPk = juce::jmax( mainPk, out.getMagnitude( 0, 0, 256 ) );
+        cuePk = juce::jmax( cuePk, out.getMagnitude( 2, 0, 256 ) );
+    }
+    CHECK( mainPk < 1.0e-6f && cuePk > 0.2f );
+    e.setClickTo( StudioEngine::ClickTo::Both );
+    mainPk = 0.f;
+    for( int b = 0; b < 200; ++b )
+    {
+        e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+        mainPk = juce::jmax( mainPk, out.getMagnitude( 0, 0, 256 ) );
+    }
+    CHECK( mainPk > 0.2f );
+    e.stop();
+    e.setMetronome( false );
+
+    // a cued track is heard in the cue output; others aren't
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::In );
+    juce::AudioBuffer<float> sine( 2, 256 );
+    for( int i = 0; i < 256; ++i ) sine.setSample( 0, i, 0.5f * std::sin( (float)i * 0.1f ) ), sine.setSample( 1, i, 0.5f * std::sin( (float)i * 0.1f ) );
+    e.setVolume( t, -70.f ); // the room doesn't hear it
+    e.setCue( t, true );
+    e.setVolume( t, 0.f );
+    for( int b = 0; b < 20; ++b ) e.process( sine.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+    CHECK( out.getMagnitude( 2, 0, 256 ) > 0.3f );
+    e.setCue( t, false );
+    std::cout << "clock and cue: ok" << std::endl;
+}
+
 static void audioClip()
 {
     Rig r;
@@ -479,6 +553,7 @@ int main()
     stuckNotes();
     recordOnPlay();
     sendsAndLimiter();
+    clockAndCue();
     std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
     return failures == 0 ? 0 : 1;
 }

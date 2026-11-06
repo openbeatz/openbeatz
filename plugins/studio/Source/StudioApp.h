@@ -49,6 +49,14 @@ public:
     juce::File autosaveFolder() const;
     void markRunning( bool running ); // a "running" note: still there at the next start = Studio didn't quit properly
 
+    // ---- live: MIDI clock and cue ----
+    void setClockOut( const juce::String& portName );  // empty = off
+    void setClockIn( const juce::String& portName );   // follow tempo + start / stop from this port; empty = off
+    juce::String clockOutName() const { return settings().getValue( "clockOut" ); }
+    juce::String clockInName() const { return settings().getValue( "clockIn" ); }
+    void setCueOutput( int firstChannel );             // -1 = none
+    void setClickTo( int where );                       // 0 main, 1 cue, 2 both
+
     // ---- take recorder ----
     void toggleTake();
     bool recordStems() const { return settings().getBoolValue( "stems", false ); }
@@ -94,6 +102,15 @@ private:
     void recover();
     std::map<juce::String, juce::uint32> saveCache, autoCache; // audio files already written (skip if unchanged)
     juce::File saveCacheFolder;
+    // MIDI clock
+    std::unique_ptr<juce::MidiOutput> clockPort;
+    juce::SpinLock clockLock;
+    juce::String clockInPort;                  // read on the MIDI thread
+    juce::CriticalSection clockInLock;
+    double tickTimes[25] = {};
+    int tickCount = 0;
+    double followedBpm = 0;
+    void clockTick( double seconds );         // MIDI thread
     int autosavedAt = 0;
 
     mutable juce::ApplicationProperties props;
