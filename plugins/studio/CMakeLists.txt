@@ -150,13 +150,23 @@ endif()
 foreach(src ${OBZ_SPL_SOURCES})
     set_source_files_properties("${src}" PROPERTIES COMPILE_DEFINITIONS "createPluginFilter=obzUnused_spl_createPluginFilter;OBZ_VERSION=\"${ver_sampler}\"")
 endforeach()
-list(APPEND OBZ_HOSTED_SOURCES ${OBZ_STAGE_SOURCES} ${OBZ_SPL_SOURCES})
+# OB Amp and OB Preamp (the plugin entry point stays out: Studio makes them itself)
+file(STRINGS "${OBZ_PLUGINS}/amp/CMakeLists.txt" projLine REGEX "^project\\(.* VERSION ")
+string(REGEX REPLACE ".* VERSION ([0-9]+)\\.([0-9]+).*" "\\1.\\2" ver_amp "${projLine}")
+set(OBZ_RACK_SOURCES
+    ${OBZ_PLUGINS}/amp/engine/AmpEngine.cpp
+    ${OBZ_PLUGINS}/amp/engine/PreampEngine.cpp
+    ${OBZ_PLUGINS}/amp/Source/RackProcessor.cpp
+    ${OBZ_PLUGINS}/amp/Source/RackEditor.cpp)
+set_source_files_properties(${OBZ_RACK_SOURCES} PROPERTIES COMPILE_DEFINITIONS "OBZ_AMP_VERSION=\"${ver_amp}\"")
+list(APPEND OBZ_HOSTED_SOURCES ${OBZ_STAGE_SOURCES} ${OBZ_SPL_SOURCES} ${OBZ_RACK_SOURCES})
 set(OBZ_HOSTED_DIRS
     ${OBZ_PLUGINS}/epiano/engine
     ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine
     ${OBZ_PLUGINS}/looper/engine ${OBZ_PLUGINS}/looper/Source
     ${OBZ_PLUGINS}/stage/Source
-    ${OBZ_PLUGINS}/sampler/engine ${OBZ_PLUGINS}/sampler/Source)
+    ${OBZ_PLUGINS}/sampler/engine ${OBZ_PLUGINS}/sampler/Source
+    ${OBZ_PLUGINS}/amp/engine ${OBZ_PLUGINS}/amp/Source)
 
 # ---- Studio itself ---------------------------------------------------------------------------------
 set(OBZ_STUDIO_ENGINE engine/StudioEngine.cpp engine/Exporter.cpp)

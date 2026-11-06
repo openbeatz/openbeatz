@@ -10,6 +10,7 @@
 #include "../../organ/Source/PluginProcessor.h"
 #include "../../sampler/Source/PluginProcessor.h"
 #include "../../stage/Source/StageProcessor.h"
+#include "../../amp/Source/RackProcessor.h"
 
 struct PluginHost::Listener : juce::ChangeListener
 {
@@ -61,6 +62,8 @@ const std::vector<PluginHost::Internal>& PluginHost::internals()
         { "organ", "OB Tonewheel", "Tonewheel organ + rotary", true },
         { "spl3000", "OB SPL3000", "Pad sampler and drum sequencer", true },
         { "stage", "OB Stage", "Every OB instrument + Stage FX + the Looper", true },
+        { "amp", "OB Amp", "Guitar and bass amps, cabinets, pedals", false },
+        { "preamp", "OB Preamp", "Mic preamps for vocals and acoustic, comp, de-ess", false },
         { "obfx", "OB FX", "Drive, mod, delay, reverb, lofi (from Stage)", false },
     };
     return list;
@@ -78,6 +81,8 @@ void PluginHost::createInternal( const juce::String& id, Done done )
     else if( id == "spl3000" ) p = std::make_unique<SplProcessor>();
     else if( id == "stage" ) p = std::make_unique<StageProcessor>();
     else if( id == "obfx" ) p = std::make_unique<ObFxProcessor>();
+    else if( id == "amp" ) p = std::make_unique<ObAmpProcessor>();
+    else if( id == "preamp" ) p = std::make_unique<ObPreampProcessor>();
     if( p == nullptr ) { done( nullptr, "Unknown OpenBeatz plugin: " + id ); return; }
     ids[p.get()] = id;
     done( std::move( p ), {} );
