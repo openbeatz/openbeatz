@@ -68,6 +68,7 @@ StudioApp::StudioApp()
     apc.onSave = [this] { controller( ASave ); };
     apc.onSay = [this]( const juce::String& s ) { say( s ); };
     apc.onShowDevice = [this]( int t, int slot ) { showEditor( t, slot ); };
+    midiLog( "OB Studio " OBZ_STUDIO_VERSION " started" );
     connectApc();
 
     if( auto last = juce::File( settings().getValue( "lastSession" ) ); last.getChildFile( sessionfile::FileName ).existsAsFile() )
@@ -135,6 +136,15 @@ void StudioApp::openAllMidiInputs()
         if( !devices.isMidiInputDeviceEnabled( d.identifier ) ) devices.setMidiInputDeviceEnabled( d.identifier, true );
 }
 
+void StudioApp::midiLog( const juce::String& line )
+{
+    // ~/Library/Logs/OB Studio/MIDI.log on the Mac (~/.config/OB Studio on Linux), kept small
+    auto f = juce::FileLogger::getSystemLogFileFolder().getChildFile( "OB Studio" ).getChildFile( "MIDI.log" );
+    f.getParentDirectory().createDirectory();
+    if( f.getSize() > 200000 ) f.deleteFile();
+    f.appendText( juce::Time::getCurrentTime().toString( true, true, true, true ) + "  " + line + "\n" );
+}
+
 void StudioApp::connectApc()
 {
     const auto outs = juce::MidiOutput::getAvailableDevices();
@@ -145,6 +155,7 @@ void StudioApp::connectApc()
         if( still ) return;
         apcOut.reset();
         apc.disconnected();
+        midiLog( "APC40 output gone" );
         say( "APC40 unplugged" );
     }
     for( const auto& d : outs )
@@ -152,6 +163,7 @@ void StudioApp::connectApc()
             if( ( apcOut = juce::MidiOutput::openDevice( d.identifier ) ) != nullptr )
             {
                 apcOutId = d.identifier;
+                midiLog( "APC40 output opened: \"" + d.name + "\", sent the Ableton-mode hello" );
                 apc.connected();
                 return;
             }
@@ -160,6 +172,17 @@ void StudioApp::connectApc()
 void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::MidiMessage& m )
 {
     const auto name = source != nullptr ? source->getName() : juce::String();
+    {
+        // a line in the MIDI log the first time each port sends something (for checking controllers)
+        const juce::ScopedLock sl( midiLogLock );
+        if( !portsSeen.contains( name ) )
+        {
+            portsSeen.add( name );
+            const auto line = "MIDI in from \"" + name + "\"" + ( Apc40::isApcName( name ) ? " (APC40: drives Studio)" : " (notes go to the tracks)" )
+                            + ": " + m.getDescription();
+            juce::MessageManager::callAsync( [line] { midiLog( line ); } );
+        }
+    }
     if( Apc40::isApcName( name ) )
     {
         // the APC40 drives Studio; its pads and knobs never play the instruments

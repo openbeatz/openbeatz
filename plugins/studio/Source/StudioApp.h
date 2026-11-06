@@ -76,6 +76,7 @@ private:
     void timerCallback() override;
     void openAllMidiInputs();
     void connectApc();
+    static void midiLog( const juce::String& line );
     void controller( int action );   // message thread
     void showOnKeyLab();
     void markSaved() { savedAt = engine.changed.load(); }
@@ -87,4 +88,6 @@ private:
     int tick = 0;
     std::unique_ptr<juce::MidiOutput> apcOut;
     juce::String apcOutId;
+    juce::CriticalSection midiLogLock;
+    juce::StringArray portsSeen;
 };
