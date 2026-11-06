@@ -86,6 +86,8 @@ private:
     void showColourMenu( int instrument );
 
     StageProcessor& proc;
+    int safeTop = 0; // the iPad app: room for the status bar (time, battery, Wi-Fi)
+    juce::Rectangle<int> safeBounds() const { return getLocalBounds().withTrimmedTop( safeTop ); }
     obz::SkinLook   look{ obz::house() };
     std::array<juce::TextButton, StageProcessor::NumInstruments> buttons;
     juce::TextButton browseButton{ "Sounds" }, fxButton{ "FX" }, loopButton{ "Loop" }, prevButton{ "<" }, nextButton{ ">" };

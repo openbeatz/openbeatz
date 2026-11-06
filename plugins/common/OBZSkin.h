@@ -568,4 +568,22 @@ namespace obz
             g.drawFittedText( text, juce::Rectangle<int>( w, h ).reduced( 6, 2 ), juce::Justification::centredLeft, 3 );
         }
     };
+
+    // On the iPad, an app that fills the screen must keep clear of the status bar (time, battery,
+    // Wi-Fi) at the top: how many pixels to leave free there. 0 on the Mac and inside a host.
+    inline int topSafeInset( const juce::Component& c, bool fillsScreen = true )
+    {
+       #if JUCE_IOS
+        if( !fillsScreen ) return 0;
+        const auto& displays = juce::Desktop::getInstance().getDisplays();
+        const auto* d = c.isShowing() ? displays.getDisplayForRect( c.getScreenBounds() ) : displays.getPrimaryDisplay();
+        if( d == nullptr ) return 0;
+        // only when the component reaches the top of the screen
+        return c.isShowing() && c.getScreenY() > d->totalArea.getY() + 4 ? 0 : d->safeAreaInsets.getTop();
+       #else
+        juce::ignoreUnused( c, fillsScreen );
+        return 0;
+       #endif
+    }
+
 }
