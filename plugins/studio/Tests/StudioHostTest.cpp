@@ -5,6 +5,7 @@
 #include "StudioEngine.h"
 #include "PluginHost.h"
 #include "SessionFile.h"
+#include "ObFx.h"
 #include <iostream>
 
 using namespace obzstudio;
@@ -120,8 +121,25 @@ int main()
     for( int i = 0; i < clip.getNumSamples(); ++i ) clip.setSample( 0, i, 0.3f * std::sin( i * 0.05f ) ), clip.setSample( 1, i, 0.2f );
     CHECK( e.setClipAudio( a, 2, clip, 2.0 ) );
     e.setClipName( a, 2, "Hook" );
+    e.setSend( a, 0, 0.4f );
+    e.setSend( a, 1, 0.2f );
+    e.setLimiter( false );
+    host.createInternal( "obfx", [&]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) {
+        if( auto* fx = dynamic_cast<ObFxProcessor*>( p.get() ) ) fx->makeSend( true );
+        e.setProcessor( ReturnA, 0, std::move( p ) );
+    } );
+    e.setVolume( ReturnB, -6.f );
     const int tracksBefore = e.numTracks();
-    const auto err = sessionfile::save( e, host, dir, 24 );
+    std::map<juce::String, juce::uint32> cache;
+    auto err = sessionfile::save( e, host, dir, 24, &cache );
+    CHECK( err.isEmpty() );
+    // saving again with nothing changed doesn't write the audio again
+    const auto wav = dir.getChildFile( "Audio" ).getChildFile( "T" + juce::String( a + 1 ) + "-S3.wav" );
+    CHECK( wav.existsAsFile() );
+    wav.setLastModificationTime( juce::Time( 2001, 0, 1, 0, 0 ) );
+    err = sessionfile::save( e, host, dir, 24, &cache );
+    CHECK( wav.getLastModificationTime().getYear() == 2001 );
+    CHECK( sessionfile::hasSends( dir ) );
     CHECK( err.isEmpty() );
     std::cout << "saved " << tracksBefore << " tracks: " << err << std::endl;
     sessionfile::clear( e, host );
@@ -137,6 +155,10 @@ int main()
     const int vox = tracksBefore - 1;
     CHECK( e.trackName( vox ) == "Vox" );
     CHECK( e.clipName( vox, 2 ) == "Hook" );
+    CHECK( std::abs( e.send( vox, 0 ) - 0.4f ) < 1e-4f && std::abs( e.send( vox, 1 ) - 0.2f ) < 1e-4f );
+    CHECK( !e.limiter() );
+    CHECK( e.processor( ReturnA, 0 ) != nullptr && host.displayName( e.processor( ReturnA, 0 ) ) == "OB FX" );
+    CHECK( std::abs( e.volume( ReturnB ) + 6.f ) < 1e-4f );
     juce::AudioBuffer<float> back;
     double beats = 0;
     CHECK( e.clipAudio( vox, 2, back, beats ) && back.getNumSamples() == 48000 && beats == 2.0 );

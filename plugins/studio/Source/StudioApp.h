@@ -11,6 +11,7 @@
 #include "PluginHost.h"
 #include "KeyLab.h"
 #include "Apc40.h"
+#include "History.h"
 
 class StudioApp : private juce::AudioIODeviceCallback, private juce::MidiInputCallback, private juce::Timer
 {
@@ -34,10 +35,19 @@ public:
     juce::Array<juce::File> savedSessions() const; // newest first
 
     // ---- plugins on tracks ----
-    void putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p ); // replaces / removes (nullptr)
+    void putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p, bool undoable = true ); // replaces / removes (nullptr)
     void showEditor( int track, int slot );
     void closeEditorFor( juce::AudioProcessor* p );
-    void removeTrack( int track );
+    void removeTrack( int track, bool undoable = true );
+    void defaultSends();                // OB FX reverb on send A, OB FX delay on send B (if those buses are empty)
+    std::unique_ptr<History> history;   // Undo / Redo
+    void undo();
+    void redo();
+
+    // ---- autosave: every minute while there are changes, to Documents/OB Studio/_Autosave ----
+    void autosave();
+    juce::File autosaveFolder() const;
+    void markRunning( bool running ); // a "running" note: still there at the next start = Studio didn't quit properly
 
     // ---- take recorder ----
     void toggleTake();
@@ -80,6 +90,11 @@ private:
     void controller( int action );   // message thread
     void showOnKeyLab();
     void markSaved() { savedAt = engine.changed.load(); }
+    void startUp();             // open the last session, or offer the autosave after a crash
+    void recover();
+    std::map<juce::String, juce::uint32> saveCache, autoCache; // audio files already written (skip if unchanged)
+    juce::File saveCacheFolder;
+    int autosavedAt = 0;
 
     mutable juce::ApplicationProperties props;
     int savedAt = 0;

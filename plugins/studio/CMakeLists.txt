@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzStudio VERSION 1.8.0 LANGUAGES C CXX)
+project(OpenBeatzStudio VERSION 1.9.0 LANGUAGES C CXX)
 set(OBZ_STUDIO_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(APPLE)
     enable_language(OBJCXX)
@@ -165,7 +165,8 @@ set(OBZ_STUDIO_SOURCES
     Source/ClipGrid.cpp
     Source/Panels.cpp
     Source/SessionFile.cpp
-    Source/Apc40.cpp)
+    Source/Apc40.cpp
+    Source/History.cpp)
 if(APPLE)
     list(APPEND OBZ_STUDIO_SOURCES Source/AuList.mm) # lists AU / AUv3 apps without a scan
 endif()
@@ -186,7 +187,8 @@ if(APPLE)
     list(APPEND OBZ_HOST_DEFS JUCE_PLUGINHOST_AU=1)
 endif()
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    list(APPEND OBZ_HOST_DEFS JUCE_PLUGINHOST_VST3=1)
+    # VST3 and LV2 (many free / open-source plugins) on the Mac
+    list(APPEND OBZ_HOST_DEFS JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1)
 endif()
 target_compile_definitions(OpenBeatzStudio PRIVATE ${OBZ_HOST_DEFS})
 
@@ -230,6 +232,19 @@ if(OBZ_BUILD_TESTS)
     target_link_libraries(StudioHostTest PRIVATE juce::juce_audio_utils juce::juce_audio_processors obz_shine juce::juce_recommended_config_flags)
     if(APPLE)
         target_link_libraries(StudioHostTest PRIVATE "-framework AVFoundation" "-framework CoreMedia")
+        target_sources(StudioHostTest PRIVATE Source/AuList.mm)
     endif()
     obz_use_skin(StudioHostTest)
+
+    # Undo / Redo.
+    juce_add_console_app(HistoryTest PRODUCT_NAME "HistoryTest")
+    target_sources(HistoryTest PRIVATE Tests/HistoryTest.cpp Source/History.cpp Source/PluginHost.cpp ${OBZ_STUDIO_ENGINE} ${OBZ_HOSTED_SOURCES})
+    target_include_directories(HistoryTest PRIVATE engine Source ${OBZ_HOSTED_DIRS})
+    target_compile_definitions(HistoryTest PRIVATE ${OBZ_HOST_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(HistoryTest PRIVATE juce::juce_audio_utils juce::juce_audio_processors obz_shine juce::juce_recommended_config_flags)
+    if(APPLE)
+        target_link_libraries(HistoryTest PRIVATE "-framework AVFoundation" "-framework CoreMedia")
+        target_sources(HistoryTest PRIVATE Source/AuList.mm)
+    endif()
+    obz_use_skin(HistoryTest)
 endif()

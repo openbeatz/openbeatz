@@ -34,6 +34,11 @@ namespace obzstudio
 constexpr int MaxTracks = 16, NumScenes = 8, MaxInserts = 4;
 constexpr int InstrumentSlot = -1;   // slot index of a track's instrument (inserts are 0..MaxInserts-1)
 constexpr int MasterTrack = -1;      // track index of the master bus (effects only)
+// Send effects: two shared buses every track can send to (reverb and delay to start with). Their
+// effects live in slots 0..MaxInserts-1 of these "tracks"; volume() / setVolume() set their return level.
+constexpr int NumReturns = 2, ReturnA = -2, ReturnB = -3;
+inline int returnTrack( int bus ) { return -2 - bus; }
+inline int returnIndex( int track ) { return track <= ReturnA && track > ReturnA - NumReturns ? -2 - track : -1; }
 
 enum class TrackType { Audio, Midi };
 enum class ClipState { Empty, Recording, Playing, Stopped };
@@ -81,6 +86,11 @@ public:
     void setTrackColour( int t, juce::Colour c );
     void setVolume( int t, float dB );    // -70 (= off) .. +6; MasterTrack for the master
     float volume( int t ) const;
+    void setSend( int t, int bus, float level ); // 0 .. 1, after the fader
+    float send( int t, int bus ) const;
+    void setLimiter( bool on ) { limiterOn = on; bump(); } // master limiter: nothing goes over -0.3 dB
+    bool limiter() const { return limiterOn.load(); }
+    float limiting() const { return limitDb.load(); }    // how much it is turning down now (dB, 0 = nothing)
     void setPan( int t, float pan );      // -1 .. 1
     float pan( int t ) const;
     void setMute( int t, bool m );
@@ -122,6 +132,13 @@ public:
     bool setClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats = 0 );
     std::vector<MidiEvent> clipMidi( int t, int s, double& beats ) const;
     bool setClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats );
+    juce::uint32 clipVersion( int t, int s ) const; // changes whenever the clip's notes / audio / name change
+
+    // Undo: called on the message thread just BEFORE a clip, a track's settings (name, colour, volume,
+    // pan; MasterTrack too) change, so the app can keep what was there. Not called from the audio thread.
+    std::function<void( int t, int s, const char* what )> beforeClipChange;
+    std::function<void( int t, const char* what )> beforeTrackChange;
+
     juce::String clipName( int t, int s ) const;
     void setClipName( int t, int s, const juce::String& n );
 
@@ -190,6 +207,7 @@ private:
         std::array<std::array<float, 128>, 16> shift{}; // MIDI record quantize: how far each held note moved
         bool anySounding = false;
         juce::String name;
+        juce::uint32 version = 0;   // ++ on every change of content or name (saving skips unchanged audio)
     };
     struct Hosted
     {
@@ -204,6 +222,8 @@ private:
         juce::String name;
         juce::Colour colour;
         float volumeDb = 0.f, panPos = 0.f;
+        std::array<float, NumReturns> sends{};
+        std::array<juce::LinearSmoothedValue<float>, NumReturns> sendGain;
         bool muted = false, soloed = false, armed = false;
         int inputSel = NoInput;
         Monitor mon = Monitor::Auto;
@@ -227,6 +247,8 @@ private:
     void prepareHosted( Hosted& h );
     void prepareTrack( Track& k );
     void bump() { ++changed; }
+    void willChangeClip( int t, int s, const char* what ) { if( beforeClipChange ) beforeClipChange( t, s, what ); }
+    void willChangeTrack( int t, const char* what ) { if( beforeTrackChange ) beforeTrackChange( t, what ); }
     void say( const juce::String& s );
 
     // timing
@@ -275,7 +297,24 @@ private:
     std::array<std::unique_ptr<Track>, MaxTracks> tracks;
     std::atomic<int> trackCount{ 0 }, selected{ 0 }, selectedScene{ 0 };
     std::array<std::unique_ptr<Hosted>, MaxInserts> masterFx;
+    struct Return
+    {
+        std::array<std::unique_ptr<Hosted>, MaxInserts> fx;
+        juce::AudioBuffer<float> buffer;
+        float db = 0.f;
+        juce::LinearSmoothedValue<float> gain;
+        std::atomic<float> meter{ 0.f };
+    };
+    std::array<Return, NumReturns> returns;
+    // master limiter (1 ms look-ahead)
+    std::atomic<bool> limiterOn{ true };
+    std::atomic<float> limitDb{ 0.f };
+    std::vector<float> limDelay, limTarget, limSmooth;
+    int limLen = 48, limPos = 0, limTargetPos = 0;
+    float limRelease = 1.f, limHeld = 1.f, limSum = 0.f;
+    void limit( juce::AudioBuffer<float>& b, int n );
     float masterDb = 0.f;
+    std::atomic<juce::uint32> stamps{ 0 }; // clip versions, unique across clips (saving compares them)
     juce::LinearSmoothedValue<float> masterGain;
     std::atomic<float> masterMeter{ 0.f };
     juce::AudioBuffer<float> mix, inputScratch;

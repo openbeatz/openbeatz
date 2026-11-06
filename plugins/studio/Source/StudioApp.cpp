@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "StudioApp.h"
+#include "ObFx.h"
 #include "SessionFile.h"
 #include "Panels.h"
 
@@ -9,7 +10,7 @@ using namespace obzstudio;
 namespace
 {
     enum Action { APlay, AStop, ARec, ATap, AMetronome, APrevTrack, ANextTrack, APrevScene, ANextScene,
-                  ALaunchClip, ALaunchScene, AStopTrack, AArm, ASave, ATake };
+                  ALaunchClip, ALaunchScene, AStopTrack, AArm, ASave, ATake, AUndo, ARedo };
 
     juce::PropertiesFile::Options propsOptions()
     {
@@ -72,10 +73,12 @@ StudioApp::StudioApp()
     midiLog( "OB Studio " OBZ_STUDIO_VERSION " started" );
     connectApc();
 
-    if( auto last = juce::File( settings().getValue( "lastSession" ) ); last.getChildFile( sessionfile::FileName ).existsAsFile() )
-        juce::MessageManager::callAsync( [this, last] { open( last ); } );
-    else
-        juce::MessageManager::callAsync( [this] { newSession(); } );
+    history = std::make_unique<History>( engine, *host );
+    history->putPlugin = [this]( int t, int slot, std::unique_ptr<juce::AudioProcessor> p ) { putPlugin( t, slot, std::move( p ), false ); };
+    history->removeTrack = [this]( int t ) { removeTrack( t, false ); };
+    history->say = [this]( const juce::String& s ) { say( s ); };
+    history->rebuilt = [this] { if( onSessionChanged ) onSessionChanged(); };
+    juce::MessageManager::callAsync( [this] { startUp(); } );
     startTimerHz( 25 );
 }
 
@@ -91,8 +94,10 @@ StudioApp::~StudioApp()
     settings().saveIfNeeded();
     editors.clear();
     engine.stopTake();
+    history.reset();
     sessionfile::clear( engine, *host );
     devices.closeAudioDevice();
+    markRunning( false ); // quit properly
 }
 
 // ---- audio ----------------------------------------------------------------------------------------
@@ -217,6 +222,8 @@ void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::
                         case keylab::MetronomeButton: post( AMetronome ); break;
                         case keylab::SaveButton: post( ASave ); break;
                         case keylab::PunchButton: post( AArm ); break;
+                        case keylab::UndoButton: post( AUndo ); break;
+                        case keylab::RedoButton: post( ARedo ); break;
                         default: break;
                     }
                 return;
@@ -255,6 +262,8 @@ void StudioApp::controller( int a )
         case AArm: engine.setArm( t, !engine.arm( t ) ); break;
         case ASave: { const auto err = sessionFolder == juce::File() ? saveAs( "Session" ) : save(); say( err.isEmpty() ? "Saved " + sessionName() : err ); break; }
         case ATake: toggleTake(); break;
+        case AUndo: undo(); break;
+        case ARedo: redo(); break;
         default: break;
     }
     if( onSceneOrTrackPicked ) onSceneOrTrackPicked();
@@ -279,6 +288,7 @@ void StudioApp::showOnKeyLab()
 void StudioApp::timerCallback()
 {
     if( ++tick % 50 == 0 ) { openAllMidiInputs(); connectApc(); } // controllers plugged in later
+    if( tick % 1500 == 0 ) autosave(); // every minute
     apc.refresh();
     showOnKeyLab();
     const auto msg = engine.takeMessage();
@@ -287,8 +297,9 @@ void StudioApp::timerCallback()
 
 // ---- plugins --------------------------------------------------------------------------------------
 
-void StudioApp::putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p )
+void StudioApp::putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p, bool undoable )
 {
+    if( undoable && history != nullptr ) history->beforePlugin( track, slot );
     if( auto* current = engine.processor( track, slot ) ) closeEditorFor( current );
     auto old = engine.setProcessor( track, slot, std::move( p ) );
     if( old != nullptr ) { host->forget( old.get() ); old.reset(); }
@@ -309,12 +320,115 @@ void StudioApp::showEditor( int track, int slot )
     editors[p] = std::move( w );
 }
 
-void StudioApp::removeTrack( int track )
+void StudioApp::removeTrack( int track, bool undoable )
 {
+    if( undoable && history != nullptr ) history->beforeTrackRemoved( track );
     if( auto* p = engine.processor( track, InstrumentSlot ) ) closeEditorFor( p );
     for( int s = 0; s < MaxInserts; ++s )
         if( auto* p = engine.processor( track, s ) ) closeEditorFor( p );
     for( auto& p : engine.removeTrack( track ) ) { host->forget( p.get() ); p.reset(); }
+}
+
+void StudioApp::defaultSends()
+{
+    for( int b = 0; b < NumReturns; ++b )
+    {
+        if( engine.processor( returnTrack( b ), 0 ) != nullptr ) continue;
+        host->createInternal( "obfx", [this, b]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) {
+            if( auto* fx = dynamic_cast<ObFxProcessor*>( p.get() ) ) fx->makeSend( b == 0 );
+            putPlugin( returnTrack( b ), 0, std::move( p ), false );
+        } );
+    }
+}
+
+// ---- undo -----------------------------------------------------------------------------------------
+
+void StudioApp::undo()
+{
+    if( !history->undo() ) say( "Nothing to undo" );
+}
+
+void StudioApp::redo()
+{
+    if( !history->redo() ) say( "Nothing to redo" );
+}
+
+// ---- autosave and getting work back after a crash -------------------------------------------------
+
+juce::File StudioApp::autosaveFolder() const { return sessionfile::sessionsFolder().getChildFile( "_Autosave" ); }
+
+void StudioApp::markRunning( bool running )
+{
+    const auto flag = autosaveFolder().getChildFile( "Running.txt" );
+    if( running ) { autosaveFolder().createDirectory(); flag.replaceWithText( juce::Time::getCurrentTime().toISO8601( true ) ); }
+    else flag.deleteFile();
+}
+
+void StudioApp::autosave()
+{
+    if( engine.numTracks() == 0 || engine.changed.load() == autosavedAt || engine.changed.load() == savedAt ) return;
+    for( int t = 0; t < engine.numTracks(); ++t )
+        for( int s = 0; s < NumScenes; ++s )
+            if( engine.clip( t, s ).state == ClipState::Recording ) return; // next minute
+    const int at = engine.changed.load();
+    const auto folder = autosaveFolder();
+    if( sessionfile::save( engine, *host, folder, clipBits(), &autoCache ).isEmpty() )
+    {
+        folder.getChildFile( "From.txt" ).replaceWithText( sessionFolder.getFullPathName() );
+        autosavedAt = at;
+    }
+}
+
+void StudioApp::startUp()
+{
+    const auto folder = autosaveFolder();
+    const auto saved = folder.getChildFile( sessionfile::FileName );
+    const bool crashed = folder.getChildFile( "Running.txt" ).existsAsFile();
+    markRunning( true );
+
+    const auto last = juce::File( settings().getValue( "lastSession" ) );
+    auto openUsual = [this, last] {
+        if( last.getChildFile( sessionfile::FileName ).existsAsFile() ) open( last );
+        else newSession();
+    };
+    if( !crashed || !saved.existsAsFile() ) { openUsual(); return; }
+
+    // the autosave is only worth offering if it is newer than what was saved by hand
+    const auto from = juce::File( folder.getChildFile( "From.txt" ).loadFileAsString().trim() );
+    const auto fromFile = from.getChildFile( sessionfile::FileName );
+    if( fromFile.existsAsFile() && fromFile.getLastModificationTime() >= saved.getLastModificationTime() ) { openUsual(); return; }
+
+    const auto when = saved.getLastModificationTime().toString( false, true, false );
+    juce::AlertWindow::showAsync( juce::MessageBoxOptions()
+                                      .withTitle( "Get your work back?" )
+                                      .withMessage( "OB Studio didn't close properly last time. There is an autosave of \""
+                                                    + ( from == juce::File() ? juce::String( "New session" ) : from.getFileName() )
+                                                    + "\" from " + when + "." )
+                                      .withButton( "Get it back" )
+                                      .withButton( "No thanks" ),
+                                  [this, openUsual]( int b ) {
+                                      if( b == 1 ) recover();
+                                      else openUsual();
+                                  } );
+}
+
+void StudioApp::recover()
+{
+    const auto folder = autosaveFolder();
+    const auto from = juce::File( folder.getChildFile( "From.txt" ).loadFileAsString().trim() );
+    editors.clear();
+    say( "Getting your work back..." );
+    sessionfile::load( engine, *host, folder, [this, from]( const juce::String& problems ) {
+        sessionFolder = from.isDirectory() ? from : juce::File();
+        saveCache.clear();
+        saveCacheFolder = juce::File();
+        history->clear();
+        savedAt = -1; // not saved yet: Save puts it back in its own folder
+        say( problems.isEmpty() ? "Got it back. Press Save to keep it." : problems.upToFirstOccurrenceOf( "\n", false, false ) );
+        if( onSessionChanged ) onSessionChanged();
+    } );
+    sessionFolder = juce::File();
+    if( onSessionChanged ) onSessionChanged();
 }
 
 // ---- sessions -------------------------------------------------------------------------------------
@@ -329,8 +443,10 @@ void StudioApp::newSession()
     const int a = engine.addTrack( TrackType::Audio, "Audio 1" );
     const int m = engine.addTrack( TrackType::Midi, "Keys" );
     juce::ignoreUnused( a );
-    host->createInternal( "epiano", [this, m]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) { putPlugin( m, InstrumentSlot, std::move( p ) ); } );
+    host->createInternal( "epiano", [this, m]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) { putPlugin( m, InstrumentSlot, std::move( p ), false ); } );
     engine.selectTrack( m );
+    defaultSends();
+    history->clear();
     markSaved();
     if( onSessionChanged ) onSessionChanged();
 }
@@ -338,7 +454,8 @@ void StudioApp::newSession()
 juce::String StudioApp::save()
 {
     if( sessionFolder == juce::File() ) return "Name the session first (Save as)";
-    const auto err = sessionfile::save( engine, *host, sessionFolder, clipBits() );
+    if( saveCacheFolder != sessionFolder ) { saveCache.clear(); saveCacheFolder = sessionFolder; }
+    const auto err = sessionfile::save( engine, *host, sessionFolder, clipBits(), &saveCache );
     if( err.isEmpty() )
     {
         markSaved();
@@ -372,6 +489,8 @@ void StudioApp::open( const juce::File& folder )
     sessionfile::load( engine, *host, folder, [this, folder]( const juce::String& problems ) {
         sessionFolder = folder;
         settings().setValue( "lastSession", folder.getFullPathName() );
+        if( !sessionfile::hasSends( folder ) ) defaultSends();
+        history->clear();
         markSaved();
         say( problems.isEmpty() ? "Opened " + folder.getFileName() : problems.upToFirstOccurrenceOf( "\n", false, false ) );
         if( onSessionChanged ) onSessionChanged();
@@ -384,7 +503,7 @@ juce::Array<juce::File> StudioApp::savedSessions() const
 {
     juce::Array<juce::File> out;
     for( const auto& d : sessionfile::sessionsFolder().findChildFiles( juce::File::findDirectories, false ) )
-        if( d.getChildFile( sessionfile::FileName ).existsAsFile() ) out.add( d );
+        if( d.getChildFile( sessionfile::FileName ).existsAsFile() && !d.getFileName().startsWithChar( '_' ) ) out.add( d );
     std::sort( out.begin(), out.end(), []( const juce::File& a, const juce::File& b ) {
         return a.getChildFile( sessionfile::FileName ).getLastModificationTime() > b.getChildFile( sessionfile::FileName ).getLastModificationTime();
     } );

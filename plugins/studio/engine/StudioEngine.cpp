@@ -69,6 +69,22 @@ void StudioEngine::prepare( double sampleRate, int maxBlockSize, double poolMinu
 
     for( auto& h : masterFx )
         if( h != nullptr ) { h->proc->releaseResources(); prepareHosted( *h ); }
+    for( auto& r : returns )
+    {
+        r.buffer.setSize( 2, maxBlock );
+        r.gain.reset( sr, 0.03 );
+        r.gain.setCurrentAndTargetValue( dbToGain( r.db ) );
+        for( auto& h : r.fx )
+            if( h != nullptr ) { h->proc->releaseResources(); prepareHosted( *h ); }
+    }
+    limLen = juce::jmax( 8, (int)std::lround( sr * 0.001 ) );
+    limDelay.assign( (size_t)limLen * 2, 0.f );
+    limTarget.assign( (size_t)limLen + 1, 1.f ); // the samples in the delay and the one leaving it
+    limTargetPos = 0;
+    limSmooth.assign( (size_t)limLen, 1.f );
+    limPos = 0;
+    limHeld = limRelease = 1.f;
+    limSum = (float)limLen;
     for( int t = 0; t < trackCount.load(); ++t ) prepareTrack( *tracks[(size_t)t] );
 
     setBarLength( oldBpm );
@@ -81,6 +97,9 @@ void StudioEngine::release()
     const juce::ScopedLock sl( lock );
     for( auto& h : masterFx )
         if( h != nullptr ) h->proc->releaseResources();
+    for( auto& r : returns )
+        for( auto& h : r.fx )
+            if( h != nullptr ) h->proc->releaseResources();
     for( int t = 0; t < trackCount.load(); ++t )
     {
         auto& k = *tracks[(size_t)t];
@@ -97,6 +116,7 @@ void StudioEngine::prepareTrack( Track& k )
     k.midi.ensureSize( 4096 );
     k.gainL.reset( sr, 0.03 );
     k.gainR.reset( sr, 0.03 );
+    for( size_t b = 0; b < k.sendGain.size(); ++b ) { k.sendGain[b].reset( sr, 0.03 ); k.sendGain[b].setCurrentAndTargetValue( k.sends[b] ); }
     for( auto& c : k.clips )
     {
         c.blocks.reserve( (size_t)numBlocks );
@@ -183,20 +203,35 @@ void StudioEngine::moveTrack( int from, int to )
 
 TrackType StudioEngine::trackType( int t ) const { auto* k = tr( t ); return k != nullptr ? k->type : TrackType::Audio; }
 juce::String StudioEngine::trackName( int t ) const { auto* k = tr( t ); return k != nullptr ? k->name : juce::String( t == MasterTrack ? "Master" : "" ); }
-void StudioEngine::setTrackName( int t, const juce::String& n ) { if( auto* k = tr( t ) ) { k->name = n; bump(); } }
+void StudioEngine::setTrackName( int t, const juce::String& n ) { if( auto* k = tr( t ); k != nullptr && k->name != n ) { willChangeTrack( t, "rename track" ); k->name = n; bump(); } }
 juce::Colour StudioEngine::trackColour( int t ) const { auto* k = tr( t ); return k != nullptr ? k->colour : juce::Colour( 0xfff3f0ea ); }
-void StudioEngine::setTrackColour( int t, juce::Colour c ) { if( auto* k = tr( t ) ) { k->colour = c; bump(); } }
+void StudioEngine::setTrackColour( int t, juce::Colour c ) { if( auto* k = tr( t ); k != nullptr && k->colour != c ) { willChangeTrack( t, "track colour" ); k->colour = c; bump(); } }
 
 void StudioEngine::setVolume( int t, float dB )
 {
     dB = juce::jlimit( -70.f, 6.f, dB );
+    if( ( t == MasterTrack || returnIndex( t ) >= 0 || tr( t ) != nullptr ) && volume( t ) != dB ) willChangeTrack( t, "volume" );
     const juce::ScopedLock sl( lock );
     if( t == MasterTrack ) masterDb = dB;
+    else if( const int b = returnIndex( t ); b >= 0 ) returns[(size_t)b].db = dB;
     else if( auto* k = tr( t ) ) k->volumeDb = dB;
     bump();
 }
-float StudioEngine::volume( int t ) const { if( t == MasterTrack ) return masterDb; auto* k = tr( t ); return k != nullptr ? k->volumeDb : 0.f; }
-void StudioEngine::setPan( int t, float p ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->panPos = juce::jlimit( -1.f, 1.f, p ); bump(); }
+float StudioEngine::volume( int t ) const
+{
+    if( t == MasterTrack ) return masterDb;
+    if( const int b = returnIndex( t ); b >= 0 ) return returns[(size_t)b].db;
+    auto* k = tr( t );
+    return k != nullptr ? k->volumeDb : 0.f;
+}
+void StudioEngine::setPan( int t, float p )
+{
+    p = juce::jlimit( -1.f, 1.f, p );
+    if( auto* k = tr( t ); k != nullptr && k->panPos != p ) willChangeTrack( t, "pan" );
+    const juce::ScopedLock sl( lock );
+    if( auto* k = tr( t ) ) k->panPos = p;
+    bump();
+}
 float StudioEngine::pan( int t ) const { auto* k = tr( t ); return k != nullptr ? k->panPos : 0.f; }
 void StudioEngine::setMute( int t, bool m ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->muted = m; bump(); }
 bool StudioEngine::mute( int t ) const { auto* k = tr( t ); return k != nullptr && k->muted; }
@@ -208,7 +243,29 @@ void StudioEngine::setInput( int t, int in ) { const juce::ScopedLock sl( lock )
 int StudioEngine::input( int t ) const { auto* k = tr( t ); return k != nullptr ? k->inputSel : NoInput; }
 void StudioEngine::setMonitor( int t, Monitor m ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->mon = m; bump(); }
 Monitor StudioEngine::monitor( int t ) const { auto* k = tr( t ); return k != nullptr ? k->mon : Monitor::Off; }
-float StudioEngine::peak( int t ) const { if( t == MasterTrack ) return masterMeter.load(); auto* k = tr( t ); return k != nullptr ? k->meter.load() : 0.f; }
+float StudioEngine::peak( int t ) const
+{
+    if( t == MasterTrack ) return masterMeter.load();
+    if( const int b = returnIndex( t ); b >= 0 ) return returns[(size_t)b].meter.load();
+    auto* k = tr( t );
+    return k != nullptr ? k->meter.load() : 0.f;
+}
+
+void StudioEngine::setSend( int t, int bus, float level )
+{
+    level = juce::jlimit( 0.f, 1.f, level );
+    if( !juce::isPositiveAndBelow( bus, NumReturns ) ) return;
+    if( auto* k = tr( t ); k != nullptr && k->sends[(size_t)bus] != level ) willChangeTrack( t, bus == 0 ? "send A" : "send B" );
+    const juce::ScopedLock sl( lock );
+    if( auto* k = tr( t ) ) k->sends[(size_t)bus] = level;
+    bump();
+}
+
+float StudioEngine::send( int t, int bus ) const
+{
+    auto* k = tr( t );
+    return k != nullptr && juce::isPositiveAndBelow( bus, NumReturns ) ? k->sends[(size_t)bus] : 0.f;
+}
 void StudioEngine::selectTrack( int t ) { selected = juce::jlimit( 0, juce::jmax( 0, trackCount.load() - 1 ), t ); bump(); }
 
 // ---- plugins --------------------------------------------------------------------------------------
@@ -218,6 +275,8 @@ std::unique_ptr<StudioEngine::Hosted>* StudioEngine::slotPtr( int track, int slo
     auto* self = const_cast<StudioEngine*>( this );
     if( track == MasterTrack )
         return juce::isPositiveAndBelow( slot, MaxInserts ) ? &self->masterFx[(size_t)slot] : nullptr;
+    if( const int b = returnIndex( track ); b >= 0 )
+        return juce::isPositiveAndBelow( slot, MaxInserts ) ? &self->returns[(size_t)b].fx[(size_t)slot] : nullptr;
     auto* k = tr( track );
     if( k == nullptr ) return nullptr;
     if( slot == InstrumentSlot ) return &k->instrument;
@@ -444,6 +503,7 @@ void StudioEngine::launch( int t, int s, bool fromScene )
                 return;
             }
             c.midi = k->type == TrackType::Midi;
+            willChangeClip( t, s, "recording" );
             if( !running.load() && recordOnPlay.load() && !countIn.load() )
             {
                 // the clock waits for you: the first note (or sound on the input) starts it and the recording
@@ -549,7 +609,12 @@ void StudioEngine::sessionRecord()
         anyArmed = true;
         const int ps = playingSlot( k );
         if( ps >= 0 && k.clips[(size_t)ps].state == ClipState::Recording ) { launch( t, ps, false ); continue; }
-        if( ps >= 0 && k.clips[(size_t)ps].midi ) { k.clips[(size_t)ps].overdub = !k.clips[(size_t)ps].overdub; continue; }
+        if( ps >= 0 && k.clips[(size_t)ps].midi )
+        {
+            if( !k.clips[(size_t)ps].overdub ) willChangeClip( t, ps, "overdub" );
+            k.clips[(size_t)ps].overdub = !k.clips[(size_t)ps].overdub;
+            continue;
+        }
         bool pendingRecord = false;
         for( auto& c : k.clips ) pendingRecord |= c.pending == Pending::Record;
         if( pendingRecord ) continue;
@@ -579,14 +644,18 @@ void StudioEngine::clearClip( Clip& c )
     for( auto& ch : c.held ) ch.fill( false );
     c.midi = midi;
     c.name.clear();
+    c.version = ++stamps;
     juce::ignoreUnused( name );
 }
 
 void StudioEngine::deleteClip( int t, int s )
 {
+    if( tr( t ) == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return;
+    const auto st = clip( t, s );
+    if( st.state != ClipState::Empty || st.pending != Pending::None ) willChangeClip( t, s, "delete clip" );
     const juce::ScopedLock sl( lock );
     auto* k = tr( t );
-    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return;
+    if( k == nullptr ) return;
     auto& c = k->clips[(size_t)s];
     if( c.midi && c.anySounding ) { notesOff( c, k->midi, 0 ); }
     clearClip( c );
@@ -626,7 +695,21 @@ juce::String StudioEngine::clipName( int t, int s ) const
 void StudioEngine::setClipName( int t, int s, const juce::String& n )
 {
     if( auto* k = tr( t ) )
-        if( juce::isPositiveAndBelow( s, NumScenes ) ) { k->clips[(size_t)s].name = n; bump(); }
+        if( juce::isPositiveAndBelow( s, NumScenes ) && k->clips[(size_t)s].name != n )
+        {
+            if( k->clips[(size_t)s].state != ClipState::Empty ) willChangeClip( t, s, "rename clip" );
+            k->clips[(size_t)s].name = n;
+            k->clips[(size_t)s].version = ++stamps;
+            bump();
+        }
+}
+
+juce::uint32 StudioEngine::clipVersion( int t, int s ) const
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return 0;
+    const juce::ScopedLock sl( lock );
+    return k->clips[(size_t)s].version;
 }
 
 bool StudioEngine::clipAudio( int t, int s, juce::AudioBuffer<float>& out, double& beats ) const
@@ -659,6 +742,7 @@ bool StudioEngine::setClipAudio( int t, int s, const juce::AudioBuffer<float>& a
 {
     auto* k = tr( t );
     if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Audio || audio.getNumSamples() == 0 ) return false;
+    willChangeClip( t, s, "audio" );
     const juce::int64 len = audio.getNumSamples();
     const int need = (int)( ( len + BlockLen - 1 ) / BlockLen );
     std::vector<int> blocks;
@@ -687,6 +771,7 @@ bool StudioEngine::setClipAudio( int t, int s, const juce::AudioBuffer<float>& a
         c.length = len;
         c.beats = beats > 0 ? beats : (double)len / (double)beatLen;
         c.state = ClipState::Stopped;
+        c.version = ++stamps;
     }
     bump();
     return true;
@@ -707,6 +792,7 @@ bool StudioEngine::setClipMidi( int t, int s, const std::vector<MidiEvent>& even
 {
     auto* k = tr( t );
     if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Midi || beats <= 0 ) return false;
+    willChangeClip( t, s, "notes" );
     auto sorted = events;
     std::stable_sort( sorted.begin(), sorted.end(), []( const MidiEvent& a, const MidiEvent& b ) { return a.beat < b.beat; } );
     if( (int)sorted.size() > MaxEvents ) sorted.resize( (size_t)MaxEvents );
@@ -720,6 +806,7 @@ bool StudioEngine::setClipMidi( int t, int s, const std::vector<MidiEvent>& even
         c.beats = beats;
         c.length = (juce::int64)std::llround( beats * (double)beatLen );
         c.state = ClipState::Stopped;
+        c.version = ++stamps;
     }
     bump();
     return true;
@@ -788,6 +875,7 @@ void StudioEngine::closeRecording( Track& k, Clip& c, juce::int64 at )
         std::stable_sort( c.events.begin(), c.events.end(), []( const MidiEvent& a, const MidiEvent& b ) { return a.beat < b.beat; } );
     }
     c.state = stopAfter ? ClipState::Stopped : ClipState::Playing;
+    c.version = ++stamps;
 }
 
 void StudioEngine::startPlaying( Track& k, int s, juce::int64 at )
@@ -1008,6 +1096,7 @@ void StudioEngine::recordMidi( Clip& c, const juce::MidiMessage& m, juce::int64 
     std::memcpy( e.data, m.getRawData(), e.size );
     auto it = std::upper_bound( c.events.begin(), c.events.end(), b, []( double v, const MidiEvent& x ) { return v < x.beat; } );
     c.events.insert( it, e ); // capacity is reserved, so no allocation
+    c.version = ++stamps;
 }
 
 void StudioEngine::notesOff( Clip& c, juce::MidiBuffer& out, int samplePos )
@@ -1402,6 +1491,7 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     // tracks
     mix.clear( 0, 0, n );
     mix.clear( 1, 0, n );
+    for( auto& r : returns ) r.buffer.clear( 0, n );
     bool anySolo = false;
     for( int t = 0; t < trackCount.load(); ++t ) anySolo |= tracks[(size_t)t]->soloed;
     for( int t = 0; t < trackCount.load(); ++t )
@@ -1421,7 +1511,37 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         k.meter = juce::jmax( pk, k.meter.load() * 0.92f );
         mix.addFrom( 0, 0, k.buffer, 0, 0, n );
         mix.addFrom( 1, 0, k.buffer, 1, 0, n );
+        // sends (after the fader, so muting a track mutes its reverb too)
+        for( int b = 0; b < NumReturns; ++b )
+        {
+            auto& sg = k.sendGain[(size_t)b];
+            sg.setTargetValue( k.sends[(size_t)b] );
+            if( !sg.isSmoothing() && sg.getTargetValue() <= 0.f ) continue;
+            auto& rb = returns[(size_t)b].buffer;
+            for( int i = 0; i < n; ++i )
+            {
+                const float g = sg.getNextValue();
+                rb.getWritePointer( 0 )[i] += k.buffer.getSample( 0, i ) * g;
+                rb.getWritePointer( 1 )[i] += k.buffer.getSample( 1, i ) * g;
+            }
+        }
         if( takeOn.load() && k.stem != nullptr ) k.stem->write( k.buffer.getArrayOfReadPointers(), n );
+    }
+
+    // send effects come back into the mix
+    static juce::MidiBuffer busMidi;
+    for( auto& r : returns )
+    {
+        bool any = false;
+        for( auto& h : r.fx )
+            if( h != nullptr ) { any = true; busMidi.clear(); runHosted( *h, r.buffer, busMidi, n ); }
+        if( !any ) { r.meter = r.meter.load() * 0.92f; continue; } // nothing on the bus: dry sends go nowhere
+        r.gain.setTargetValue( dbToGain( r.db ) );
+        r.gain.applyGain( r.buffer, n );
+        const float rp = juce::jmax( r.buffer.getMagnitude( 0, 0, n ), r.buffer.getMagnitude( 1, 0, n ) );
+        r.meter = juce::jmax( rp, r.meter.load() * 0.92f );
+        mix.addFrom( 0, 0, r.buffer, 0, 0, n );
+        mix.addFrom( 1, 0, r.buffer, 1, 0, n );
     }
 
     // master
@@ -1430,6 +1550,8 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         if( h != nullptr ) { noMidi.clear(); runHosted( *h, mix, noMidi, n ); }
     masterGain.setTargetValue( dbToGain( masterDb ) );
     masterGain.applyGain( mix, n );
+    if( limiterOn.load() ) limit( mix, n );
+    else limitDb = 0.f;
     const float pk = juce::jmax( mix.getMagnitude( 0, 0, n ), mix.getMagnitude( 1, 0, n ) );
     masterMeter = juce::jmax( pk, masterMeter.load() * 0.92f );
 
@@ -1457,6 +1579,43 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     clock += n;
     memUsed = numBlocks > 0 ? 1.f - (float)freeList.size() / (float)numBlocks : 0.f;
     if( memFull.exchange( false ) ) memFullSeen = true;
+}
+
+// A look-ahead peak limiter: each sample's gain is the smallest needed anywhere in the next 1 ms,
+// smoothed over that 1 ms, so the gain is already down when a peak arrives (no clicks, no overs).
+void StudioEngine::limit( juce::AudioBuffer<float>& b, int n )
+{
+    constexpr float ceiling = 0.966f; // -0.3 dBFS
+    const float release = 1.f - std::exp( -1.f / (float)( sr * 0.08 ) ); // 80 ms back up
+    float* l = b.getWritePointer( 0 );
+    float* r = b.getWritePointer( 1 );
+    float lowest = 1.f;
+    limSum = 0.f;
+    for( float v : limSmooth ) limSum += v; // no drift
+    for( int i = 0; i < n; ++i )
+    {
+        const float pk = juce::jmax( std::abs( l[i] ), std::abs( r[i] ) );
+        const float want = pk > ceiling ? ceiling / pk : 1.f;
+        limTarget[(size_t)limTargetPos] = want;
+        if( ++limTargetPos >= (int)limTarget.size() ) limTargetPos = 0;
+        float m = 1.f;
+        for( float v : limTarget ) m = juce::jmin( m, v ); // the lowest gain wanted in the next 1 ms
+        limRelease = m < limRelease ? m : limRelease + ( m - limRelease ) * release;
+        limSum += limRelease - limSmooth[(size_t)limPos];
+        limSmooth[(size_t)limPos] = limRelease;
+        const float g = juce::jmin( 1.f, limSum / (float)limLen );
+        lowest = juce::jmin( lowest, g );
+
+        // out comes the sample from 1 ms ago, turned down
+        const size_t d = (size_t)limPos * 2;
+        const float outL = limDelay[d] * g, outR = limDelay[d + 1] * g;
+        limDelay[d] = l[i];
+        limDelay[d + 1] = r[i];
+        l[i] = juce::jlimit( -ceiling, ceiling, outL );
+        r[i] = juce::jlimit( -ceiling, ceiling, outR );
+        if( ++limPos >= limLen ) limPos = 0;
+    }
+    limitDb = lowest < 0.999f ? juce::Decibels::gainToDecibels( lowest ) : 0.f;
 }
 
 juce::Optional<juce::AudioPlayHead::PositionInfo> StudioEngine::getPosition() const

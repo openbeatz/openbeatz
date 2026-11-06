@@ -71,7 +71,15 @@ public:
     void suspended() override
     {
         // iPad: going to the background saves (iOS may close the app any time after this)
-        if( app != nullptr && app->sessionFolder != juce::File() && app->isDirty() && !app->engine.isTakeRecording() ) app->save();
+        if( app == nullptr ) return;
+        if( app->sessionFolder != juce::File() && app->isDirty() && !app->engine.isTakeRecording() ) app->save();
+        else app->autosave();
+        app->markRunning( false ); // iOS may close a background app without asking: that's not a crash
+    }
+
+    void resumed() override
+    {
+        if( app != nullptr ) app->markRunning( true );
     }
 
 private:

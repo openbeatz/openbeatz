@@ -46,6 +46,17 @@ public:
         return "Lofi";
     }
 
+    // as a send effect: everything off but the reverb (or the delay), fully wet
+    void makeSend( bool reverb )
+    {
+        using namespace stagefx;
+        auto set = [this]( int p, float v ) { if( auto* prm = params[(size_t)p] ) prm->setValueNotifyingHost( v ); };
+        for( int p = 0; p < NumParams; ++p )
+            if( isSwitch( p ) ) set( p, 0.f );
+        if( reverb ) { set( ReverbOn, 1.f ); set( ReverbType, choiceValue( ReverbType, Plate ) ); set( ReverbMix, 1.f ); }
+        else { set( DelayOn, 1.f ); set( DelayType, choiceValue( DelayType, PingPong ) ); set( DelayMix, 1.f ); }
+    }
+
     const juce::String getName() const override { return "OB FX"; }
     void prepareToPlay( double rate, int block ) override { fx.prepare( rate, block ); fx.reset(); }
     void releaseResources() override {}

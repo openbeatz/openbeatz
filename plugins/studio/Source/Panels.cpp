@@ -375,7 +375,7 @@ namespace
                #if JUCE_IOS
                 "AUv3 apps on this iPad show up in the slot menus by themselves. Options > Scan only adds details (in / out counts).",
                #else
-                "Press Options > Scan for new or updated ... plug-ins (AudioUnit and VST3). A plugin that crashes the scan is skipped next time.",
+                "Audio Units show up by themselves. For VST3 and LV2: Options > Scan for new or updated ... plug-ins. A plugin that crashes the scan is skipped next time.",
                #endif
                 juce::dontSendNotification );
             note.setFont( obz::font( skin(), obz::Face::Label, 13.f ) );

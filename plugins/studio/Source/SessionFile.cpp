@@ -63,7 +63,7 @@ namespace
     }
 }
 
-juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& folder, int clipBits )
+juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& folder, int clipBits, std::map<juce::String, juce::uint32>* cache )
 {
     if( !folder.createDirectory() ) return "Can't make the folder " + folder.getFullPathName();
     auto audioDir = folder.getChildFile( "Audio" );
@@ -78,6 +78,7 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
     root.setAttribute( "metronome", engine.metronome() );
     root.setAttribute( "countIn", engine.countInOn() );
     root.setAttribute( "sampleRate", engine.sampleRate() );
+    root.setAttribute( "limiter", engine.limiter() );
 
     juce::StringArray written;
     juce::String problems;
@@ -89,6 +90,8 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
         tx->setAttribute( "colour", engine.trackColour( t ).toString() );
         tx->setAttribute( "volume", engine.volume( t ) );
         tx->setAttribute( "pan", engine.pan( t ) );
+        tx->setAttribute( "sendA", engine.send( t, 0 ) );
+        tx->setAttribute( "sendB", engine.send( t, 1 ) );
         tx->setAttribute( "mute", engine.mute( t ) );
         tx->setAttribute( "solo", engine.solo( t ) );
         tx->setAttribute( "arm", engine.arm( t ) );
@@ -113,9 +116,17 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
             }
             else
             {
+                const auto fname = "T" + juce::String( t + 1 ) + "-S" + juce::String( s + 1 ) + ".wav";
+                const auto version = engine.clipVersion( t, s );
+                if( cache != nullptr && cache->count( fname ) > 0 && ( *cache )[fname] == version && audioDir.getChildFile( fname ).existsAsFile() )
+                {
+                    written.add( fname ); // same audio as last time
+                    cx->setAttribute( "beats", st.beats );
+                    cx->setAttribute( "file", "Audio/" + fname );
+                    continue;
+                }
                 juce::AudioBuffer<float> audio;
                 if( !engine.clipAudio( t, s, audio, beats ) ) { problems << "Clip " << ( s + 1 ) << " on " << engine.trackName( t ) << " was still recording\n"; continue; }
-                const auto fname = "T" + juce::String( t + 1 ) + "-S" + juce::String( s + 1 ) + ".wav";
                 ExportSettings es;
                 es.type = FileType::Wav;
                 es.bits = clipBits == 32 ? 32 : 24;
@@ -126,6 +137,7 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
                 if( err.isNotEmpty() ) { problems << err << "\n"; continue; }
                 tmp.moveFileTo( audioDir.getChildFile( fname ) );
                 written.add( fname );
+                if( cache != nullptr ) ( *cache )[fname] = version;
                 cx->setAttribute( "beats", beats );
                 cx->setAttribute( "file", "Audio/" + fname );
             }
@@ -134,6 +146,13 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
     auto* mx = root.createNewChildElement( "Master" );
     mx->setAttribute( "volume", engine.volume( MasterTrack ) );
     for( int s = 0; s < MaxInserts; ++s ) addPlugin( *mx, host, engine.processor( MasterTrack, s ), s, engine.bypass( MasterTrack, s ) );
+    for( int b = 0; b < NumReturns; ++b )
+    {
+        auto* rx = root.createNewChildElement( "Return" );
+        rx->setAttribute( "index", b );
+        rx->setAttribute( "volume", engine.volume( returnTrack( b ) ) );
+        for( int s = 0; s < MaxInserts; ++s ) addPlugin( *rx, host, engine.processor( returnTrack( b ), s ), s, engine.bypass( returnTrack( b ), s ) );
+    }
 
     // audio files of clips that are gone
     for( const auto& f : audioDir.findChildFiles( juce::File::findFiles, false, "*.wav" ) )
@@ -145,14 +164,23 @@ juce::String save( StudioEngine& engine, PluginHost& host, const juce::File& fol
     return problems;
 }
 
+bool hasSends( const juce::File& folder )
+{
+    auto xml = juce::XmlDocument::parse( folder.getChildFile( FileName ) );
+    return xml != nullptr && xml->getChildByName( "Return" ) != nullptr;
+}
+
 void clear( StudioEngine& engine, PluginHost& host )
 {
     engine.stop();
     while( engine.numTracks() > 0 )
         for( auto& p : engine.removeTrack( engine.numTracks() - 1 ) ) { host.forget( p.get() ); p.reset(); }
-    for( int s = 0; s < MaxInserts; ++s )
-        if( auto old = engine.setProcessor( MasterTrack, s, nullptr ) ) { host.forget( old.get() ); old.reset(); }
-    engine.setVolume( MasterTrack, 0.f );
+    for( int bus : { MasterTrack, ReturnA, ReturnB } )
+    {
+        for( int s = 0; s < MaxInserts; ++s )
+            if( auto old = engine.setProcessor( bus, s, nullptr ) ) { host.forget( old.get() ); old.reset(); }
+        engine.setVolume( bus, 0.f );
+    }
 }
 
 void load( StudioEngine& engine, PluginHost& host, const juce::File& folder, std::function<void( const juce::String& )> done )
@@ -167,6 +195,7 @@ void load( StudioEngine& engine, PluginHost& host, const juce::File& folder, std
     engine.setNoteGrid( (NoteGrid)xml->getIntAttribute( "noteGrid", 0 ) );
     engine.setMetronome( xml->getBoolAttribute( "metronome", false ) );
     engine.setCountIn( xml->getBoolAttribute( "countIn", false ) );
+    engine.setLimiter( xml->getBoolAttribute( "limiter", true ) );
 
     struct Job { int track, slot; bool bypass; std::unique_ptr<juce::XmlElement> xml; };
     auto jobs = std::make_shared<std::vector<Job>>();
@@ -180,6 +209,8 @@ void load( StudioEngine& engine, PluginHost& host, const juce::File& folder, std
         engine.setTrackColour( t, juce::Colour::fromString( tx->getStringAttribute( "colour", defaultTrackColour( t ).toString() ) ) );
         engine.setVolume( t, (float)tx->getDoubleAttribute( "volume", 0.0 ) );
         engine.setPan( t, (float)tx->getDoubleAttribute( "pan", 0.0 ) );
+        engine.setSend( t, 0, (float)tx->getDoubleAttribute( "sendA", 0.0 ) );
+        engine.setSend( t, 1, (float)tx->getDoubleAttribute( "sendB", 0.0 ) );
         engine.setMute( t, tx->getBoolAttribute( "mute" ) );
         engine.setSolo( t, tx->getBoolAttribute( "solo" ) );
         engine.setArm( t, tx->getBoolAttribute( "arm" ) );
@@ -208,6 +239,14 @@ void load( StudioEngine& engine, PluginHost& host, const juce::File& folder, std
         engine.setVolume( MasterTrack, (float)mx->getDoubleAttribute( "volume", 0.0 ) );
         for( auto* px : mx->getChildWithTagNameIterator( "Plugin" ) )
             jobs->push_back( { MasterTrack, px->getIntAttribute( "slot" ), px->getBoolAttribute( "bypass" ), std::make_unique<juce::XmlElement>( *px ) } );
+    }
+    for( auto* rx : xml->getChildWithTagNameIterator( "Return" ) )
+    {
+        const int b = rx->getIntAttribute( "index" );
+        if( !juce::isPositiveAndBelow( b, NumReturns ) ) continue;
+        engine.setVolume( returnTrack( b ), (float)rx->getDoubleAttribute( "volume", 0.0 ) );
+        for( auto* px : rx->getChildWithTagNameIterator( "Plugin" ) )
+            jobs->push_back( { returnTrack( b ), px->getIntAttribute( "slot" ), px->getBoolAttribute( "bypass" ), std::make_unique<juce::XmlElement>( *px ) } );
     }
 
     // plugins one after another (some load asynchronously)

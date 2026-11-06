@@ -183,6 +183,48 @@ static void recordOnPlay()
     std::cout << "record when you play: ok" << std::endl;
 }
 
+struct PassProc : GainProc { void processBlock( juce::AudioBuffer<float>&, juce::MidiBuffer& ) override {} };
+
+// send effects and the master limiter
+static void sendsAndLimiter()
+{
+    Rig r;
+    auto& e = r.e;
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::In ); // hear the input (a 0.5 sine)
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f ); // the limiter leaves quiet sound alone
+    CHECK( e.limiting() == 0.f );
+
+    // send A with nothing on the bus: nothing changes
+    e.setSend( t, 0, 1.f );
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f );
+
+    // a (pass-through) effect on bus A: the send comes back and doubles the level, the limiter catches it
+    e.setProcessor( ReturnA, 0, std::make_unique<PassProc>() );
+    r.run( 40 );
+    CHECK( r.lastPeak <= 0.967f && r.lastPeak > 0.9f );
+    CHECK( e.limiting() < -0.2f ); // 1.0 down to 0.966
+    CHECK( e.peak( ReturnA ) > 0.4f );
+    e.setLimiter( false );
+    r.run( 40 );
+    CHECK( r.lastPeak > 0.98f ); // without it: 1.0
+
+    // return level, and a muted track sends nothing
+    e.setLimiter( true );
+    e.setVolume( ReturnA, -70.f );
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f );
+    e.setVolume( ReturnA, 0.f );
+    e.setMute( t, true );
+    r.run( 40 );
+    CHECK( r.lastPeak < 0.001f );
+    CHECK( e.send( t, 0 ) == 1.f && e.send( t, 1 ) == 0.f );
+    e.setProcessor( ReturnA, 0, nullptr );
+    std::cout << "sends and limiter: ok" << std::endl;
+}
+
 static void audioClip()
 {
     Rig r;
@@ -436,6 +478,7 @@ int main()
     memoryFull();
     stuckNotes();
     recordOnPlay();
+    sendsAndLimiter();
     std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
     return failures == 0 ? 0 : 1;
 }
