@@ -12,7 +12,18 @@ namespace
 {
     const obz::Skin& sk() { return obz::studio(); }
     const juce::Colour recRed( 0xfffc6269 ), playGreen( 0xff6fbf73 ), amber( 0xffe8b04a );
-    constexpr juce::uint32 LongPressMs = 500;
+    constexpr int LongPressMs = 420;   // hold a clip / header this long: its menu opens (finger still down)
+    constexpr int SwipeUp = 36;        // drag a clip up this far (pixels) and let go: delete it
+
+    // menus with finger-sized rows on the iPad
+    juce::PopupMenu::Options menuAt( juce::Component* c )
+    {
+        auto o = juce::PopupMenu::Options().withTargetComponent( c );
+       #if JUCE_IOS
+        o = o.withStandardItemHeight( 40 );
+       #endif
+        return o;
+    }
 
     juce::String dbText( float db ) { return db <= -69.9f ? juce::String( "-inf" ) : juce::String( db, 1 ) + " dB"; }
 
@@ -77,15 +88,18 @@ public:
         armB.setButtonText( "Arm" );
         armB.setTooltip( "Arm: this track records when you press an empty clip slot or Rec" );
         armB.setColour( juce::TextButton::buttonOnColourId, recRed );
-        armB.onClick = [this] { view.engine().setArm( t, !view.engine().arm( t ) ); };
+        armB.setTriggeredOnMouseDown( true );
+        armB.onClick = [this] { view.engine().setArm( t, !view.engine().arm( t ) ); sync(); };
         muteB.setButtonText( "M" );
         muteB.setTooltip( "Mute" );
         muteB.setColour( juce::TextButton::buttonOnColourId, amber );
-        muteB.onClick = [this] { view.engine().setMute( t, !view.engine().mute( t ) ); };
+        muteB.setTriggeredOnMouseDown( true );
+        muteB.onClick = [this] { view.engine().setMute( t, !view.engine().mute( t ) ); sync(); };
         soloB.setButtonText( "S" );
         soloB.setTooltip( "Solo" );
         soloB.setColour( juce::TextButton::buttonOnColourId, juce::Colour( 0xff6fa8dc ) );
-        soloB.onClick = [this] { view.engine().setSolo( t, !view.engine().solo( t ) ); };
+        soloB.setTriggeredOnMouseDown( true );
+        soloB.onClick = [this] { view.engine().setSolo( t, !view.engine().solo( t ) ); sync(); };
 
         addAndMakeVisible( pan );
         pan.setSliderStyle( juce::Slider::RotaryHorizontalVerticalDrag );
@@ -112,11 +126,15 @@ public:
         auto& e = view.engine();
         if( input.isVisible() )
         {
-            input.clear( juce::dontSendNotification );
             const auto names = view.app.inputNames();
-            input.addItem( "No input", NoInput + 2 );
-            for( int i = 0; i < names.size(); ++i ) input.addItem( names[i], i + 2 );
-            for( int i = 0; i + 1 < names.size(); i += 2 ) input.addItem( names[i] + " + " + names[i + 1] + " (stereo)", StereoBase + i + 2 );
+            if( names != shownInputs || input.getNumItems() == 0 ) // rebuild the list only when the interface changed
+            {
+                shownInputs = names;
+                input.clear( juce::dontSendNotification );
+                input.addItem( "No input", NoInput + 2 );
+                for( int i = 0; i < names.size(); ++i ) input.addItem( names[i], i + 2 );
+                for( int i = 0; i + 1 < names.size(); i += 2 ) input.addItem( names[i] + " + " + names[i + 1] + " (stereo)", StereoBase + i + 2 );
+            }
             input.setSelectedId( e.input( t ) + 2, juce::dontSendNotification );
             if( input.getSelectedId() == 0 ) input.setText( inputName( e.input( t ), names ), juce::dontSendNotification );
             static const char* mon[] = { "Auto", "In", "Off" };
@@ -178,7 +196,8 @@ public:
         const auto blink = ( juce::Time::getMillisecondCounter() / 250 ) % 2 == 0;
         for( int s = 0; s < NumScenes; ++s )
         {
-            auto r = cellRect( s ).toFloat();
+            const bool lifting = swipe > 0.f && s == sceneAt( downPos ); // being swiped up (to delete)
+            auto r = cellRect( s ).toFloat().translated( 0.f, lifting ? -swipe : 0.f );
             const auto st = e.clip( t, s );
             const bool sceneRow = s == e.selectedSceneIndex();
             juce::Colour fill = sk().field;
@@ -186,6 +205,7 @@ public:
             else if( st.state == ClipState::Playing ) fill = col;
             else if( st.state == ClipState::Stopped ) fill = col.withMultipliedSaturation( 0.55f ).withMultipliedBrightness( 0.6f );
             if( st.pending != Pending::None && blink ) fill = st.pending == Pending::Record ? recRed.withAlpha( 0.6f ) : fill.brighter( 0.4f );
+            if( lifting ) fill = swipe >= (float)SwipeUp ? recRed : fill.interpolatedWith( recRed, swipe / (float)SwipeUp * 0.5f );
             g.setColour( fill );
             g.fillRoundedRectangle( r, 4.f );
             if( sceneRow && picked )
@@ -214,6 +234,7 @@ public:
             auto name = e.clipName( t, s );
             if( name.isEmpty() ) name = st.midi ? "MIDI" : "Audio";
             if( st.overdub ) name = "+ " + name;
+            if( lifting && swipe >= (float)SwipeUp ) name = "Let go: delete";
             g.drawText( name, r.reduced( 2, 0 ), juce::Justification::centredLeft, true );
             if( lit )
             {
@@ -238,26 +259,80 @@ public:
         g.drawVerticalLine( getWidth() - 1, 0.f, (float)getHeight() );
     }
 
-    void mouseDown( const juce::MouseEvent& ev ) override { downAt = juce::Time::getMillisecondCounter(); downPos = ev.getPosition(); }
+    void mouseDown( const juce::MouseEvent& ev ) override
+    {
+        downPos = ev.getPosition();
+        menuShown = false;
+        swipe = 0.f;
+        const int press = ++pressId;
+        if( ev.mods.isPopupMenu() ) return;
+        // hold still: the menu opens without lifting the finger
+        juce::Component::SafePointer<TrackStrip> me( this );
+        juce::Timer::callAfterDelay( LongPressMs, [me, press] {
+            if( me == nullptr || me->pressId != press || !me->isMouseButtonDown() || me->menuShown || me->moved ) return;
+            me->menuShown = true;
+            me->openMenuAt( me->downPos );
+        } );
+        moved = false;
+    }
+
+    void mouseDrag( const juce::MouseEvent& ev ) override
+    {
+        if( ev.getDistanceFromDragStart() > 12 ) moved = true;
+        // a clip follows the finger up a little: let go past the line and it's deleted
+        const int s = sceneAt( downPos );
+        const float up = (float)-ev.getDistanceFromDragStartY();
+        const float was = swipe;
+        swipe = s >= 0 && view.engine().clip( t, s ).state != ClipState::Empty && std::abs( ev.getDistanceFromDragStartX() ) < 30 ? juce::jlimit( 0.f, 60.f, up ) : 0.f;
+        if( swipe != was && s >= 0 ) repaint( cellRect( s ).expanded( 2, 64 ) );
+    }
 
     void mouseUp( const juce::MouseEvent& ev ) override
     {
+        const int s0 = sceneAt( downPos );
+        const float swiped = swipe;
+        if( swipe > 0.f ) { swipe = 0.f; if( s0 >= 0 ) repaint( cellRect( s0 ).expanded( 2, 64 ) ); }
+        if( menuShown ) return;
+        if( s0 >= 0 && swiped >= (float)SwipeUp )
+        {
+            auto& en = view.engine();
+            const auto name = en.clipName( t, s0 );
+            en.deleteClip( t, s0 );
+            view.app.say( ( name.isNotEmpty() ? name : "Clip" ) + " deleted (swipe up)" );
+            return;
+        }
         if( ev.getDistanceFromDragStart() > 12 ) return;
-        const bool menu = ev.mods.isPopupMenu() || juce::Time::getMillisecondCounter() - downAt > LongPressMs;
+        if( ev.mods.isPopupMenu() ) { openMenuAt( downPos ); return; }
         auto& e = view.engine();
         const auto p = downPos;
-        if( headerRect().contains( p ) ) { view.pickTrack( t ); if( menu ) view.trackMenu( t ); return; }
+        if( headerRect().contains( p ) ) { view.pickTrack( t ); return; }
         if( stopRect().contains( p ) ) { e.stopTrack( t ); return; }
         for( int s = 0; s < NumScenes; ++s )
             if( cellRect( s ).contains( p ) )
             {
                 view.pickTrack( t );
                 e.selectScene( s );
-                if( menu ) view.clipMenu( t, s );
-                else e.launchClip( t, s );
+                e.launchClip( t, s );
                 return;
             }
         if( p.y < ClipGrid::gridH() + 4 ) view.pickTrack( t );
+    }
+
+    void openMenuAt( juce::Point<int> p )
+    {
+        if( headerRect().contains( p ) ) { view.pickTrack( t ); view.trackMenu( t ); return; }
+        const int s = sceneAt( p );
+        if( s < 0 ) return;
+        view.pickTrack( t );
+        view.engine().selectScene( s );
+        view.clipMenu( t, s );
+    }
+
+    // only what moves (clips, meter): the knobs and menus below don't need redrawing 30 times a second
+    void repaintLive()
+    {
+        repaint( 0, ClipGrid::HeaderH, getWidth(), NumScenes * ClipGrid::CellH + ClipGrid::StopH );
+        repaint( meterArea.expanded( 2 ) );
     }
 
     int sceneAt( juce::Point<int> p ) const
@@ -276,8 +351,11 @@ private:
     juce::TextButton monitorB, armB, muteB, soloB;
     juce::Slider pan, vol;
     juce::Rectangle<int> meterArea;
-    juce::uint32 downAt = 0;
     juce::Point<int> downPos;
+    juce::StringArray shownInputs;
+    int pressId = 0;
+    bool menuShown = false, moved = false;
+    float swipe = 0.f; // how far the touched clip is being pushed up
 };
 
 // ================================================================================================
@@ -305,6 +383,11 @@ public:
         sync();
     }
     void sync() { if( !vol.isMouseButtonDown() ) vol.setValue( view.engine().volume( MasterTrack ), juce::dontSendNotification ); repaint(); }
+    void repaintLive() // the scenes and the meter only
+    {
+        repaint( 0, ClipGrid::HeaderH, getWidth(), NumScenes * ClipGrid::CellH + ClipGrid::StopH );
+        repaint( meterArea.expanded( 2 ) );
+    }
 
     juce::Rectangle<int> sceneRect( int s ) const { return { 4, ClipGrid::HeaderH + s * ClipGrid::CellH, getWidth() - 8, ClipGrid::CellH - 4 }; }
     juce::Rectangle<int> stopAllRect() const { return { 4, ClipGrid::HeaderH + NumScenes * ClipGrid::CellH, getWidth() - 8, ClipGrid::StopH - 4 }; }
@@ -451,8 +534,8 @@ ClipGrid::ClipGrid( StudioApp& a )
     recB.setColour( juce::TextButton::buttonOnColourId, recRed );
     button( takeB, "Take", "Record everything you hear to a take (32-bit WAV), then Export it as WAV / MP3" ).onClick = [this] { app.toggleTake(); };
     takeB.setColour( juce::TextButton::buttonOnColourId, recRed );
-    button( clickB, "Click", "Metronome" ).onClick = [this] { engine().setMetronome( !engine().metronome() ); };
-    button( countB, "Count-in", "One bar of click before recording starts (when the clock is stopped)" ).onClick = [this] { engine().setCountIn( !engine().countInOn() ); };
+    button( clickB, "Click", "Metronome" ).onClick = [this] { engine().setMetronome( !engine().metronome() ); syncTop(); };
+    button( countB, "Count-in", "One bar of click before recording starts (when the clock is stopped)" ).onClick = [this] { engine().setCountIn( !engine().countInOn() ); syncTop(); };
     button( tapB, "Tap", "Tap tempo (only while there are no audio clips)" ).onClick = [this] { engine().tapTempo(); };
     button( sessionB, "Session", "New, open, save as" ).onClick = [this] { sessionMenu(); };
     button( saveB, "Save", "Save this session (clips, recordings, instruments, mixer)" ).onClick = [this] { saveSession(); };
@@ -465,6 +548,15 @@ ClipGrid::ClipGrid( StudioApp& a )
     button( addAudioB, "+ Audio", "Add an audio track (records your interface: guitar, keys, vocals)" ).onClick = [this] { addTrack( TrackType::Audio ); };
     button( addMidiB, "+ MIDI", "Add a MIDI track (plays an instrument)" ).onClick = [this] { addTrack( TrackType::Midi ); };
     button( keysB, "Keys", "Show / hide the on-screen keyboard" ).onClick = [this] { showKeys = !showKeys; keysB.setToggleState( showKeys, juce::dontSendNotification ); resized(); };
+    // transport icons, so Play / Stop / Rec stand out at a glance
+    auto icon = []( juce::Button& b, const char* id, juce::Colour tint ) { b.getProperties().set( "obzIcon", id ); b.getProperties().set( "obzIconColour", (juce::int64)tint.getARGB() ); };
+    icon( playB, "play", juce::Colour( 0xff5fd38d ) );
+    icon( stopB, "stop", sk().ink );
+    icon( recB, "rec", recRed );
+    icon( takeB, "take", recRed );
+    icon( tapB, "tap", sk().ink );
+    icon( clickB, "metronome", sk().ink );
+    icon( countB, "countin", sk().ink );
 
     addAndMakeVisible( tempo );
     tempo.setSliderStyle( juce::Slider::IncDecButtons );
@@ -533,6 +625,9 @@ ClipGrid::~ClipGrid()
 
 juce::TextButton& ClipGrid::button( juce::TextButton& b, const juce::String& text, const juce::String& tip )
 {
+    // transport and on/off buttons act the moment they're touched; the rest on release, like any app
+    for( auto* fast : { &playB, &stopB, &recB, &takeB, &clickB, &countB, &tapB, &keysB } )
+        if( &b == fast ) b.setTriggeredOnMouseDown( true );
     b.setButtonText( text );
     b.setTooltip( tip );
     addAndMakeVisible( b );
@@ -558,6 +653,7 @@ void ClipGrid::syncTop()
     auto& e = engine();
     playB.setToggleState( e.isPlaying(), juce::dontSendNotification );
     playB.setButtonText( e.isPlaying() ? "Pause" : "Play" );
+    playB.getProperties().set( "obzIcon", e.isPlaying() ? "pause" : "play" );
     takeB.setToggleState( e.isTakeRecording(), juce::dontSendNotification );
     clickB.setToggleState( e.metronome(), juce::dontSendNotification );
     countB.setToggleState( e.countInOn(), juce::dontSendNotification );
@@ -592,8 +688,8 @@ void ClipGrid::timerCallback()
         status.setText( app.status, juce::dontSendNotification );
     }
     else if( status.getText().isNotEmpty() && juce::Time::getMillisecondCounter() - app.statusTime > 8000 ) status.setText( {}, juce::dontSendNotification );
-    for( auto* s : strips ) s->repaint();
-    scenes->repaint();
+    for( auto* s : strips ) s->repaintLive();
+    scenes->repaintLive();
     if( const int apcBox = app.apc.isConnected() ? app.apc.trackOffset() * 16 + app.apc.sceneOffset() : -1; apcBox != seenApc )
     {
         seenApc = apcBox;
@@ -642,17 +738,17 @@ void ClipGrid::resized()
     auto t = topArea.reduced( 8, 9 );
     t.removeFromLeft( obz::brandWidth( sk(), "Studio " OBZ_STUDIO_VERSION, 18.f, topArea.getHeight() ) + 14 ); // logo + name
     auto place = [&t]( juce::Component& c, int w ) { c.setBounds( t.removeFromLeft( w ) ); t.removeFromLeft( 6 ); };
-    place( playB, 64 );
-    place( stopB, 56 );
-    place( recB, 52 );
-    place( takeB, 56 );
+    place( playB, 84 );
+    place( stopB, 76 );
+    place( recB, 70 );
+    place( takeB, 76 );
     t.removeFromLeft( 6 );
     posArea = t.removeFromLeft( 120 );
     t.removeFromLeft( 10 );
     place( tempo, 150 );
-    place( tapB, 46 );
-    place( clickB, 54 );
-    place( countB, 76 );
+    place( tapB, 66 );
+    place( clickB, 74 );
+    place( countB, 98 );
     t.removeFromLeft( 4 );
     status.setBounds( t ); // the rest of the top bar: what just happened
 
@@ -718,19 +814,23 @@ void ClipGrid::askName( const juce::String& title, const juce::String& start, st
 
 void ClipGrid::trackMenu( int t )
 {
-    juce::PopupMenu m, colours;
+    juce::PopupMenu m;
     m.addSectionHeader( engine().trackName( t ) );
     m.addItem( 1, "Rename..." );
-    for( int i = 0; i < 12; ++i ) colours.addColouredItem( 100 + i, "Colour " + juce::String( i + 1 ), defaultTrackColour( i ) );
-    m.addSubMenu( "Colour", colours );
+    m.addItem( 5, "Colour..." ); // its own menu: a submenu opens late on a touch screen
     m.addItem( 2, "Move left", t > 0 );
     m.addItem( 3, "Move right", t < engine().numTracks() - 1 );
     m.addSeparator();
     m.addItem( 4, "Delete track" );
-    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( strips[t] ), [this, t]( int r ) {
+    m.showMenuAsync( menuAt( strips[t] ), [this, t]( int r ) {
         auto& e = engine();
         if( r == 1 ) askName( "Track name", e.trackName( t ), [this, t]( juce::String n ) { if( n.isNotEmpty() ) engine().setTrackName( t, n ); } );
-        else if( r >= 100 ) e.setTrackColour( t, defaultTrackColour( r - 100 ) );
+        else if( r == 5 )
+        {
+            juce::PopupMenu colours;
+            for( int i = 0; i < 12; ++i ) colours.addColouredItem( 100 + i, "Colour " + juce::String( i + 1 ), defaultTrackColour( i ) );
+            colours.showMenuAsync( menuAt( strips[t] ), [this, t]( int c ) { if( c >= 100 ) engine().setTrackColour( t, defaultTrackColour( c - 100 ) ); } );
+        }
         else if( r == 2 ) { e.moveTrack( t, t - 1 ); e.selectTrack( t - 1 ); rebuild(); }
         else if( r == 3 ) { e.moveTrack( t, t + 1 ); e.selectTrack( t + 1 ); rebuild(); }
         else if( r == 4 ) { app.removeTrack( t ); rebuild(); }
@@ -759,7 +859,7 @@ void ClipGrid::clipMenu( int t, int s )
     }
     if( audioTrack && st.state != ClipState::Recording ) m.addItem( 4, "Import audio file..." );
     if( m.getNumItems() <= 1 ) m.addItem( -1, "Empty slot (arm the track and tap to record)", false );
-    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( strips[t] ), [this, t, s]( int r ) {
+    m.showMenuAsync( menuAt( strips[t] ), [this, t, s]( int r ) {
         auto& en = engine();
         if( r == 1 ) askName( "Clip name", en.clipName( t, s ), [this, t, s]( juce::String n ) { engine().setClipName( t, s, n ); } );
         else if( r == 2 ) en.duplicateClip( t, s );
@@ -841,19 +941,21 @@ void ClipGrid::slotMenu( int track, int slot, juce::Component* near )
     };
     if( p == nullptr )
     {
-        app.host->menu( instrument, false ).showMenuAsync( juce::PopupMenu::Options().withTargetComponent( near ), pick );
+        app.host->menu( instrument, false ).showMenuAsync( menuAt( near ), pick );
         return;
     }
     juce::PopupMenu m;
     m.addSectionHeader( app.host->displayName( p ) );
     m.addItem( 9100, "Open its screen" );
     m.addItem( 9101, e.bypass( track, slot ) ? "Turn on" : "Turn off (bypass)" );
-    m.addSubMenu( "Replace with", app.host->menu( instrument, false ) );
+    m.addItem( 9102, "Replace with..." ); // opens the list right away (a submenu waits on a touch screen)
     m.addSeparator();
     m.addItem( PluginHost::RemoveItem, "Remove" );
-    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( near ), [this, track, slot, pick]( int r ) {
+    juce::Component::SafePointer<juce::Component> where( near );
+    m.showMenuAsync( menuAt( near ), [this, track, slot, pick, instrument, where]( int r ) {
         if( r == 9100 ) app.showEditor( track, slot );
         else if( r == 9101 ) { engine().setBypass( track, slot, !engine().bypass( track, slot ) ); deviceBar->sync(); }
+        else if( r == 9102 ) app.host->menu( instrument, false ).showMenuAsync( menuAt( where.getComponent() ), pick );
         else pick( r );
     } );
 }
@@ -870,7 +972,7 @@ void ClipGrid::sessionMenu()
     m.addItem( 3, "Save as..." );
     m.addSeparator();
     m.addItem( 4, "Show sessions folder", !obzIsIOS );
-    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &sessionB ), [this, list]( int r ) {
+    m.showMenuAsync( menuAt( &sessionB ), [this, list]( int r ) {
         auto confirmThen = [this]( std::function<void()> f ) {
             if( !app.isDirty() ) { f(); return; }
             juce::AlertWindow::showAsync( juce::MessageBoxOptions().withTitle( "Unsaved changes" ).withMessage( "Forget the changes to " + app.sessionName() + "?" )
@@ -907,7 +1009,7 @@ void ClipGrid::openMenu()
     m.addSectionHeader( list.isEmpty() ? "No saved sessions yet (press Save)" : "Open a session" );
     for( int i = 0; i < juce::jmin( 30, list.size() ); ++i )
         m.addItem( 100 + i, list[i].getFileName() + "   " + list[i].getChildFile( sessionfile::FileName ).getLastModificationTime().toString( true, true, false ) );
-    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &openB ), [this, list]( int r ) {
+    m.showMenuAsync( menuAt( &openB ), [this, list]( int r ) {
         if( r < 100 ) return;
         const auto f = list[r - 100];
         if( !app.isDirty() ) { app.open( f ); return; }

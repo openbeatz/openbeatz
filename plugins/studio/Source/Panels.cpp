@@ -98,6 +98,20 @@ namespace
             stems.onClick = [this] { app.settings().setValue( "stems", stems.getToggleState() ); };
             addAndMakeVisible( stems );
 
+            addAndMakeVisible( startLabel );
+            startLabel.setText( "Recording a clip starts", juce::dontSendNotification );
+            addAndMakeVisible( startBox );
+            startBox.addItem( "When I start playing (first note or sound)", 1 );
+            startBox.addItem( "Right away, or after a count-in (Count-in button)", 2 );
+            startBox.setSelectedId( app.engine.recordOnPlayOn() ? 1 : 2, juce::dontSendNotification );
+            startBox.setTooltip( "With the clock stopped: a clip you record waits until you play, then the clock and the "
+                                 "recording start on your first note. Turn on Count-in for a bar of click first instead." );
+            startBox.onChange = [this] {
+                const bool onPlay = startBox.getSelectedId() == 1;
+                app.engine.setRecordOnPlay( onPlay );
+                app.settings().setValue( "recordOnPlay", onPlay );
+            };
+
             info.setText( "Takes are always recorded as 32-bit float WAV at your interface's sample rate, so nothing is lost; "
                           "pick the file type, sample rate and bit depth when you export.\n"
                           "Controllers: KeyLab mk3 in DAW mode (Stop / Play / Rec / Loop = scene / << >> = track / Metronome / "
@@ -107,7 +121,7 @@ namespace
             info.setColour( juce::Label::textColourId, skin().muted );
             info.setJustificationType( juce::Justification::topLeft );
             addAndMakeVisible( info );
-            setSize( 640, 720 );
+            setSize( 640, 760 );
         }
 
         void add( const juce::String& name, juce::Component& c )
@@ -130,6 +144,12 @@ namespace
                 controls[i]->setBounds( row.reduced( 0, 3 ) );
             }
             stems.setBounds( r.removeFromTop( 32 ) );
+            r.removeFromTop( 6 );
+            {
+                auto row = r.removeFromTop( 30 );
+                startLabel.setBounds( row.removeFromLeft( 170 ) );
+                startBox.setBounds( row );
+            }
             info.setBounds( r );
         }
 
@@ -139,6 +159,8 @@ namespace
         juce::Label heading, info;
         juce::ComboBox clipBits, memory;
         juce::ToggleButton stems;
+        juce::Label startLabel;
+        juce::ComboBox startBox;
         juce::OwnedArray<juce::Label> labels;
         juce::Array<juce::Component*> controls;
     };

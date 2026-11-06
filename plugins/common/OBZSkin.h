@@ -511,16 +511,36 @@ namespace obz
                 return;
             }
             g.setFont( getTextButtonFont( b, b.getHeight() ) );
-            g.setColour( b.findColour( b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId )
-                             .withMultipliedAlpha( b.isEnabled() ? 1.f : 0.4f ) );
+            const auto textCol = b.findColour( b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId )
+                                     .withMultipliedAlpha( b.isEnabled() ? 1.f : 0.4f );
+            g.setColour( textCol );
+            // "obzIcon": an OBZ icon drawn left of the text, the two centred together;
+            // "obzIconColour" (optional) tints it while the button is off
+            if( b.getProperties().contains( "obzIcon" ) )
+            {
+                auto area = b.getLocalBounds().toFloat().reduced( 6.f, 2.f );
+                const float side = juce::jmin( 18.f, (float)b.getHeight() * 0.5f );
+                const auto font = getTextButtonFont( b, b.getHeight() );
+                const float textW = juce::jmin( area.getWidth() - side - 5.f,
+                                                juce::GlyphArrangement::getStringWidth( font, b.getButtonText() ) );
+                auto group = area.withSizeKeepingCentre( side + 5.f + juce::jmax( 0.f, textW ), area.getHeight() );
+                auto iconCol = textCol;
+                if( !b.getToggleState() && b.getProperties().contains( "obzIconColour" ) )
+                    iconCol = colourProperty( b, textCol, "obzIconColour" ).withMultipliedAlpha( b.isEnabled() ? 1.f : 0.4f );
+                drawIcon( g, b.getProperties()["obzIcon"].toString(), group.removeFromLeft( side ), iconCol, 2.f );
+                group.removeFromLeft( 5.f );
+                g.setColour( textCol );
+                g.drawFittedText( b.getButtonText(), group.toNearestInt(), juce::Justification::centredLeft, 1, 0.7f );
+                return;
+            }
             // "obzTextIndent": room on the left for an icon drawn on top of the button
             const int indent = (int)b.getProperties().getWithDefault( "obzTextIndent", 0 );
             g.drawFittedText( b.getButtonText(), b.getLocalBounds().withTrimmedLeft( indent ).reduced( 6, 2 ), juce::Justification::centred, 1, 0.7f );
         }
 
-        static juce::Colour colourProperty( juce::Component& c, juce::Colour fallback )
+        static juce::Colour colourProperty( juce::Component& c, juce::Colour fallback, const char* key = "colour" )
         {
-            return c.getProperties().contains( "colour" ) ? juce::Colour( (juce::uint32)(juce::int64)c.getProperties()["colour"] ) : fallback;
+            return c.getProperties().contains( key ) ? juce::Colour( (juce::uint32)(juce::int64)c.getProperties()[key] ) : fallback;
         }
 
         void drawRotarySlider( juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s ) override

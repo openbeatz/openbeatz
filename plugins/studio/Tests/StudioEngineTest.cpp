@@ -21,7 +21,7 @@ struct Rig
     float inputLevel = 0.5f;
     float lastPeak = 0.f;
 
-    Rig() { e.prepare( sr, block, 2.0 ); }
+    Rig() { e.prepare( sr, block, 2.0 ); e.setRecordOnPlay( false ); } // the older tests: recording starts at once
     void run( int blocks )
     {
         for( int b = 0; b < blocks; ++b )
@@ -119,6 +119,68 @@ static void stuckNotes()
     r.run( 2 );
     CHECK( pa->held == 0 );
     std::cout << "stuck notes: ok" << std::endl;
+}
+
+// clock stopped: recording waits for the first note / sound, which lands right at the clip's start
+static void recordOnPlay()
+{
+    {
+        Rig r;
+        auto& e = r.e;
+        e.setRecordOnPlay( true );
+        const int t = e.addTrack( TrackType::Midi );
+        e.setArm( t, true );
+        e.setRecordBars( 1 );
+        e.launchClip( t, 0 );
+        r.run( 20 );
+        CHECK( !e.isPlaying() );
+        CHECK( e.clip( t, 0 ).pending == Pending::Record );
+        e.addLiveMidi( juce::MidiMessage::noteOn( 1, 60, 0.8f ) );
+        r.run( 1 );
+        CHECK( e.isPlaying() );
+        CHECK( e.clip( t, 0 ).state == ClipState::Recording );
+        e.addLiveMidi( juce::MidiMessage::noteOff( 1, 60 ) );
+        r.run( r.blocksFor( 2.4 ) );
+        double beats = 0;
+        auto ev = e.clipMidi( t, 0, beats );
+        CHECK( !ev.empty() && ev[0].beat < 0.05 ); // the first note is right at the start
+        e.stop();
+    }
+    {
+        Rig r;
+        auto& e = r.e;
+        e.setRecordOnPlay( true );
+        const int t = e.addTrack( TrackType::Audio ); // input 1
+        e.setArm( t, true );
+        e.setRecordBars( 1 );
+        r.inputLevel = 0.f;
+        e.launchClip( t, 0 );
+        r.run( 20 );
+        CHECK( !e.isPlaying() && e.clip( t, 0 ).pending == Pending::Record );
+        r.inputLevel = 0.5f; // you start playing
+        r.run( 1 );
+        CHECK( e.isPlaying() && e.clip( t, 0 ).state == ClipState::Recording );
+        r.run( r.blocksFor( 2.4 ) );
+        juce::AudioBuffer<float> a;
+        double beats = 0;
+        CHECK( e.clipAudio( t, 0, a, beats ) );
+        // the attack is in the first few milliseconds of the clip
+        CHECK( a.getNumSamples() > 1000 && a.getMagnitude( 0, 0, 480 ) > 0.1f );
+        e.stop();
+    }
+    {
+        // Count-in on: the old way (clock starts at once)
+        Rig r;
+        auto& e = r.e;
+        const int t = e.addTrack( TrackType::Midi );
+        e.setRecordOnPlay( true );
+        e.setArm( t, true );
+        e.setCountIn( true );
+        e.launchClip( t, 0 );
+        CHECK( e.isPlaying() );
+        e.stop();
+    }
+    std::cout << "record when you play: ok" << std::endl;
 }
 
 static void audioClip()
@@ -373,6 +435,7 @@ int main()
     takeAndExport();
     memoryFull();
     stuckNotes();
+    recordOnPlay();
     std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
     return failures == 0 ? 0 : 1;
 }

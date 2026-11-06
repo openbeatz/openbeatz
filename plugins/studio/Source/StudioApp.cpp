@@ -36,6 +36,7 @@ StudioApp::StudioApp()
     props.setStorageParameters( propsOptions() );
     host = std::make_unique<PluginHost>( settings() );
     engine.prepare( 48000.0, 512, memoryMinutes() ); // ready before the audio device starts (or if there is none)
+    engine.setRecordOnPlay( settings().getBoolValue( "recordOnPlay", true ) );
 
     auto start = [this]( bool micAllowed ) {
         auto saved = settings().getXmlValue( "audioDevice" );

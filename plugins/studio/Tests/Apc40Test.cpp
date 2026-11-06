@@ -46,6 +46,7 @@ struct Rig
     Rig()
     {
         e.prepare( 48000.0, 256, 1.0 );
+        e.setRecordOnPlay( false ); // pads record at once here
         apc.send = [this]( const juce::MidiMessage& m ) { sent.push_back( m ); };
         apc.onTake = [this] { ++takes; };
     }

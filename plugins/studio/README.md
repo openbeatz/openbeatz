@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.5)
+## What it does (version 1.7)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -16,8 +16,15 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   Scenes on the right launch a whole row. Rec (top bar) records every armed track into the picked
   scene, or overdubs a MIDI clip that's playing. Launch quantize: now / beat / bar / 2 / 4 bars.
   Fixed record lengths (1-16 bars), count-in, click, tap tempo, MIDI record quantize (1/8, 1/16, 1/32).
-  Long-press (or right-click) a clip: rename, duplicate, delete, import an audio file, export it as WAV,
+  **Recording starts when you play**: with the clock stopped (and Count-in off), tap an empty slot and
+  it waits; your first note (MIDI track) or first sound (audio track) starts the clock and the
+  recording, so you never miss the start. Settings > "Recording a clip starts" switches this to
+  "right away, or after a count-in".
+  **Swipe a clip up to delete it** (it turns red; let go to delete). Hold a clip (or right-click) for
+  its menu: rename, duplicate, delete, import an audio file, export it as WAV,
   or **send it to OB SPL3000** (next empty pad). On the Mac you can drop audio files on clip slots.
+  Transport buttons (Play, Stop, Rec, Take, Tap, Click, Count-in) have icons and react the moment
+  you touch them.
 - **Instruments and effects on every track.** Tap the slots in the bottom bar:
   - every OpenBeatz app, built in: OB EPiano, Mono, Poly, Penta, FM, Tonewheel, **OB SPL3000**,
     **OB Stage** (all instruments + Stage FX + its Looper) and **OB FX** (Stage's drive, mod, delay,

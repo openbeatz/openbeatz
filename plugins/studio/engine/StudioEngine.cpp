@@ -301,6 +301,9 @@ void StudioEngine::startClock( bool withCountIn )
 {
     running = true;
     pos = withCountIn ? -barLen : 0;
+    for( int t = 0; t < trackCount.load(); ++t )
+        for( auto& c : tracks[(size_t)t]->clips )
+            if( c.pending == Pending::Record && c.pendingAt == WaitForPlay ) c.pendingAt = 0;
     countingIn = withCountIn;
     clickEnv = 0.f;
 }
@@ -440,8 +443,16 @@ void StudioEngine::launch( int t, int s, bool fromScene )
                 }
                 return;
             }
-            if( !running.load() ) startClock( countIn.load() );
             c.midi = k->type == TrackType::Midi;
+            if( !running.load() && recordOnPlay.load() && !countIn.load() )
+            {
+                // the clock waits for you: the first note (or sound on the input) starts it and the recording
+                c.pending = Pending::Record;
+                c.pendingAt = WaitForPlay;
+                say( "Play to start recording" );
+                return;
+            }
+            if( !running.load() ) startClock( countIn.load() );
             c.pending = Pending::Record;
             c.pendingAt = juce::jmax<juce::int64>( 0, boundary() );
             if( countingIn.load() ) c.pendingAt = 0;
@@ -962,7 +973,7 @@ void StudioEngine::recordMidi( Clip& c, const juce::MidiMessage& m, juce::int64 
     if( c.state == ClipState::Recording )
     {
         b = (double)( at - c.recStart ) / (double)beatLen;
-        if( b < 0 ) { if( b > -0.125 && m.isNoteOn() ) b = 0; else return; } // a hair early for the first beat
+        if( b < 0 ) { if( b > -0.25 && m.isNoteOn() ) b = 0; else return; } // a hair early for the first beat
     }
     else b = (double)wrap( at - c.anchor, c.length ) / (double)beatLen;
 
@@ -1169,6 +1180,56 @@ void StudioEngine::runHosted( Hosted& h, juce::AudioBuffer<float>& io, juce::Mid
     else if( outs == 1 ) { io.copyFrom( 0, 0, view, 0, 0, n ); io.copyFrom( 1, 0, view, 0, 0, n ); }
 }
 
+// Clips waiting for you to play (clock stopped): the first note on an armed MIDI track, or the first
+// sound on an armed audio track's input, starts the clock and every waiting recording right there.
+void StudioEngine::startOnPlay( const float* const* inputs, int numInputs, int n )
+{
+    int trigger = -1;
+    bool fromAudio = false;
+    bool waiting = false;
+    for( int t = 0; t < trackCount.load(); ++t )
+    {
+        auto& k = *tracks[(size_t)t];
+        for( auto& c : k.clips )
+        {
+            if( c.pending != Pending::Record || c.pendingAt != WaitForPlay ) continue;
+            waiting = true;
+            int at = -1;
+            if( k.type == TrackType::Midi )
+            {
+                for( const auto meta : live )
+                    if( meta.getMessage().isNoteOn() ) { at = meta.samplePosition; break; }
+            }
+            else if( k.inputSel != NoInput && inputs != nullptr )
+            {
+                const int a = k.inputSel >= StereoBase ? k.inputSel - StereoBase : k.inputSel;
+                for( int ch = a; ch <= ( k.inputSel >= StereoBase ? a + 1 : a ) && at < 0; ++ch )
+                    if( ch < numInputs && inputs[ch] != nullptr )
+                        for( int i = 0; i < n; ++i )
+                            if( std::abs( inputs[ch][i] ) > SoundThreshold ) { at = i; break; }
+            }
+            if( at >= 0 && ( trigger < 0 || at < trigger ) ) { trigger = at; fromAudio = k.type == TrackType::Audio; }
+        }
+    }
+    if( !waiting || trigger < 0 ) return;
+    // bar 1 starts on that note; for sound, a hair before it (and the interface's delay) so no attack is lost
+    running = true;
+    countingIn = false;
+    clickEnv = 0.f;
+    pos = fromAudio ? (juce::int64)latency.load() + (juce::int64)( sr * 0.004 ) - trigger : -(juce::int64)trigger;
+    for( int t = 0; t < trackCount.load(); ++t )
+    {
+        auto& k = *tracks[(size_t)t];
+        for( auto& c : k.clips )
+            if( c.pending == Pending::Record && c.pendingAt == WaitForPlay )
+            {
+                c.pending = Pending::None;
+                startRecording( k, c, 0 );
+            }
+    }
+    bump();
+}
+
 void StudioEngine::renderTrack( Track& k, int ti, int n, const float* const* inputs, int numInputs )
 {
     k.buffer.clear( 0, 0, n );
@@ -1327,6 +1388,7 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     collector.removeNextBlockOfMessages( live, n );
     keyboardState.processNextMidiBuffer( live, 0, n, true );
 
+    if( !running.load() ) startOnPlay( inputs, numInputs, n );
     blockPos = pos;
     if( running.load() )
     {

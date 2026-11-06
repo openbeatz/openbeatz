@@ -24,6 +24,7 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <array>
 #include <bitset>
+#include <limits>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -95,7 +96,7 @@ public:
     float peak( int t ) const;            // meter, 0..1+ (decays); MasterTrack for the master
     void selectTrack( int t );            // MIDI from your keyboard goes to armed MIDI tracks, or else to this one
     int selectedTrack() const { return selected.load(); }
-    void selectScene( int s ) { selectedScene = juce::jlimit( 0, NumScenes - 1, s ); }
+    void selectScene( int s ) { selectedScene = juce::jlimit( 0, NumScenes - 1, s ); bump(); }
     int selectedSceneIndex() const { return selectedScene.load(); }
 
     // ---- instruments and effects (message thread) ----
@@ -132,15 +133,18 @@ public:
     bool setTempo( double bpm );          // false while there are audio clips (no time-stretching yet)
     double tempo() const { return bpm.load(); }
     void tapTempo();
-    void setMetronome( bool on ) { click = on; }
+    void setMetronome( bool on ) { click = on; bump(); } // bump: the screen shows it at once
     bool metronome() const { return click.load(); }
-    void setCountIn( bool on ) { countIn = on; }
+    void setCountIn( bool on ) { countIn = on; bump(); }
+    // Clock stopped, Count-in off: a clip you record waits for you to play (first note / sound starts it)
+    void setRecordOnPlay( bool on ) { recordOnPlay = on; }
+    bool recordOnPlayOn() const { return recordOnPlay.load(); }
     bool countInOn() const { return countIn.load(); }
-    void setQuantize( Quantize q ) { quant = (int)q; }
+    void setQuantize( Quantize q ) { quant = (int)q; bump(); }
     Quantize quantize() const { return (Quantize)quant.load(); }
-    void setRecordBars( int bars ) { recordBars = juce::jlimit( 0, 64, bars ); } // 0 = press again to finish
+    void setRecordBars( int bars ) { recordBars = juce::jlimit( 0, 64, bars ); bump(); } // 0 = press again to finish
     int recordLength() const { return recordBars.load(); }
-    void setNoteGrid( NoteGrid g ) { noteGrid = (int)g; }
+    void setNoteGrid( NoteGrid g ) { noteGrid = (int)g; bump(); }
     NoteGrid noteGrid_() const { return (NoteGrid)noteGrid.load(); }
     void setLatency( int samples ) { latency = juce::jmax( 0, samples ); } // input + output delay, kept out of recordings
     int bar() const { return barNow.load(); }   // 1, 2 ... (0 while stopped, negative counting in)
@@ -278,7 +282,10 @@ private:
 
     // clock
     std::atomic<double> bpm{ 110.0 }, beatPos{ 0.0 };
-    std::atomic<bool> running{ false }, countingIn{ false }, click{ false }, countIn{ false };
+    std::atomic<bool> running{ false }, countingIn{ false }, click{ false }, countIn{ false }, recordOnPlay{ true };
+    static constexpr juce::int64 WaitForPlay = std::numeric_limits<juce::int64>::max() / 4; // pendingAt of a clip waiting for you
+    static constexpr float SoundThreshold = 0.02f; // about -34 dB on the input: you started playing
+    void startOnPlay( const float* const* inputs, int numInputs, int n );
     std::atomic<int> quant{ (int)Quantize::Bar }, recordBars{ 0 }, noteGrid{ (int)NoteGrid::Off }, latency{ 0 };
     std::atomic<int> barNow{ 0 }, beatNow{ 0 };
     std::atomic<float> memUsed{ 0.f };
