@@ -207,6 +207,7 @@ private:
     std::vector<std::pair<int, juce::Component*>> learnables();
 
     int seenUi = -1, seenEngine = -1, seenSel = -1;
+    int safeTop = 0; // the iPad app: room for the status bar (time, battery, Wi-Fi)
     juce::Rectangle<int> lcdArea, leftArea, rightArea, statusArea, setupInfoArea;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( SplEditor )
