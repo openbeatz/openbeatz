@@ -328,7 +328,8 @@ int Apc40::padColour( int t, int s, double beatPos, bool blinkOn ) const
     if( t >= engine.numTracks() || s >= NumScenes ) return Off;
     const auto st = engine.clip( t, s );
     const bool firstHalf = engine.isPlaying() ? std::fmod( juce::jmax( 0.0, beatPos ), 1.0 ) < 0.5 : true;
-    if( st.pending == Pending::Record || st.pending == Pending::Close ) return blinkOn ? Red : Off;
+    if( st.pending == Pending::Record ) return blinkOn ? Red : Off; // recording starts on the bar
+    // (a recording that will finish by itself, fixed length, keeps pulsing red)
     if( st.pending == Pending::Play || st.pending == Pending::Stop ) return blinkOn ? Green : Off;
     switch( st.state )
     {
