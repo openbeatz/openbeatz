@@ -264,16 +264,29 @@ namespace obz
         }
         const auto dest = juce::Rectangle<float>( (float)r.getX(), (float)r.getCentreY() - height * 0.5f, w, height );
         g.setImageResamplingQuality( juce::Graphics::highResamplingQuality );
+        g.setOpacity( 1.f ); // never take on the alpha of an earlier colour
         g.drawImage( img, dest, juce::RectanglePlacement::stretchToFit );
         return juce::roundToInt( w );
+    }
+
+    inline float logoHeight( int headerHeight ) { return juce::jlimit( 12.f, 22.f, (float)headerHeight * 0.5f ); }
+
+    // How wide obz::brand draws (logo, gap, title), so a layout can leave room for it.
+    inline int brandWidth( const Skin& s, const juce::String& title, float titleSize, int headerHeight, bool upper = false )
+    {
+        const auto& src = logo();
+        const float lh  = logoHeight( headerHeight );
+        const int   lw  = src.isNull() ? juce::roundToInt( juce::GlyphArrangement::getStringWidth( font( s, Face::Brand, 21.f ), "OpenBeatz" ) ) + 2
+                                       : juce::roundToInt( lh * (float)src.getWidth() / (float)src.getHeight() );
+        const auto t = upper ? title.toUpperCase() : title;
+        return lw + 12 + juce::roundToInt( juce::GlyphArrangement::getStringWidth( font( s, Face::Title, titleSize ), t ) ) + 4;
     }
 
     // The OpenBeatz logo plus the instrument's own name in the title face. Returns where the title ends.
     inline int brand( juce::Graphics& g, juce::Rectangle<int> r, const Skin& s, const juce::String& title, juce::Colour titleColour,
                       float titleSize, bool upper = false )
     {
-        const float lh = juce::jlimit( 12.f, 22.f, (float)r.getHeight() * 0.5f );
-        const int   lw = drawLogo( g, r, lh );
+        const int lw = drawLogo( g, r, logoHeight( r.getHeight() ) );
         if( lw == 0 )
         {
             // no logo in this build: the name in the brand face

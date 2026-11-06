@@ -608,7 +608,7 @@ void ClipGrid::paint( juce::Graphics& g )
 {
     obz::background( g, getLocalBounds(), sk() );
     auto top = topArea;
-    obz::brand( g, top.reduced( 14, 0 ), sk(), "Studio " OBZ_STUDIO_VERSION, sk().accent, 19.f );
+    obz::brand( g, top.reduced( 14, 0 ), sk(), "Studio " OBZ_STUDIO_VERSION, sk().accent, 18.f );
 
     auto& e = engine();
     auto r = posArea.toFloat();
@@ -640,7 +640,7 @@ void ClipGrid::resized()
     auto r = getLocalBounds().withTrimmedTop( obz::topSafeInset( *this ) ); // iPad: below the status bar
     topArea = r.removeFromTop( 52 );
     auto t = topArea.reduced( 8, 9 );
-    t.removeFromLeft( 236 ); // brand
+    t.removeFromLeft( obz::brandWidth( sk(), "Studio " OBZ_STUDIO_VERSION, 18.f, topArea.getHeight() ) + 14 ); // logo + name
     auto place = [&t]( juce::Component& c, int w ) { c.setBounds( t.removeFromLeft( w ) ); t.removeFromLeft( 6 ); };
     place( playB, 64 );
     place( stopB, 56 );

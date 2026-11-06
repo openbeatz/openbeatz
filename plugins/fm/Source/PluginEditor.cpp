@@ -437,7 +437,7 @@ void FMEditor::resized()
 {
     auto area = getLocalBounds();
     auto top  = area.removeFromTop( 48 ).reduced( 16, 10 );
-    top.removeFromLeft( 150 );
+    top.removeFromLeft( juce::jmax( 150, obz::brandWidth( colours::skin, "FM", 17.f, 48 ) + 16 ) );
     saveButton.setBounds( top.removeFromRight( 90 ) );
     top.removeFromRight( 6 );
     loadButton.setBounds( top.removeFromRight( 90 ) );

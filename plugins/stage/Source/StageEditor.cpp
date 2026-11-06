@@ -17,7 +17,7 @@ namespace
     {
         b.setColour( juce::TextButton::buttonOnColourId, on );
         b.setColour( juce::TextButton::textColourOffId, cream );
-        b.setColour( juce::TextButton::textColourOnId, juce::Colours::black );
+        b.setColour( juce::TextButton::textColourOnId, obz::onAccent( on ) );
     }
 }
 
@@ -325,14 +325,14 @@ StageEditor::StageEditor( StageProcessor& p ) : AudioProcessorEditor( p ), proc(
     }
     addChildComponent( browser );
 
-    styleButton( browseButton, cream );
+    styleButton( browseButton, obz::brandc::stage ); // app navigation in Stage violet
     browseButton.setTooltip( "Every sound of every instrument; tap one to play it" );
     browseButton.onClick = [this] { setBrowser( !browserOn ); };
-    styleButton( fxButton, cream );
+    styleButton( fxButton, obz::brandc::stage );
     fxButton.setTooltip( "Effects of the playing instrument: drive, phaser / flanger / chorus, delay, reverb, tape / vinyl / sampler" );
     fxButton.onClick = [this] { setFx( !fxOn ); };
     addChildComponent( fxPage );
-    styleButton( loopButton, juce::Colour( 0xffe8473a ) );
+    styleButton( loopButton, obz::brandc::stage );
     loopButton.setTooltip( "Looper: record and launch audio / MIDI loops; the KeyLab pads play the clips (KeyLab: Loop button)" );
     loopButton.onClick = [this] { proc.setLoopMode( !proc.isLoopMode() ); setLoop( proc.isLoopMode() ); };
     addAndMakeVisible( loopButton );

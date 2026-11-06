@@ -909,7 +909,7 @@ void SplEditor::resized()
     // transport on the right of the top bar
     const int bw = juce::jlimit( 52, 74, getWidth() / 18 );
     for( auto* b : { &countInButton, &clickButton, &recButton, &stopButton, &playButton } ) { b->setBounds( top.removeFromRight( bw ) ); top.removeFromRight( 6 ); }
-    top.removeFromLeft( 230 );
+    top.removeFromLeft( juce::jmax( 230, obz::brandWidth( skin(), "SPL3000", 22.f, 52 ) + 46 ) ); // logo, name, version
     lcdArea = top.reduced( 10, 0 );
 
     statusArea = r.removeFromBottom( 26 ).reduced( 16, 2 );

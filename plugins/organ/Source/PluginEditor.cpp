@@ -560,7 +560,7 @@ void OrganEditor::resized()
     sections.clear();
     auto area = getLocalBounds();
     auto top  = area.removeFromTop( 46 ).reduced( 14, 9 );
-    top.removeFromLeft( 240 );
+    top.removeFromLeft( juce::jmax( 240, obz::brandWidth( skin(), "Tonewheel", 24.f, 46 ) + 16 ) );
     learnButton.setBounds( top.removeFromRight( 100 ) );
     top.removeFromRight( 10 );
     voiceTab.setBounds( top.removeFromRight( 64 ) );
