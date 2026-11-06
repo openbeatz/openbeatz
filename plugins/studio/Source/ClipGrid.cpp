@@ -537,13 +537,161 @@ private:
 };
 
 // ================================================================================================
+// The picked track's channel strip (Low Cut + EQ + Comp), or the master's Glue
+// ================================================================================================
+class MixKnobs : public juce::Component
+{
+public:
+    explicit MixKnobs( ClipGrid& v ) : view( v )
+    {
+        auto hz = []( double x ) { return x >= 1000.0 ? juce::String( x / 1000.0, 1 ) + " kHz" : juce::String( juce::roundToInt( x ) ) + " Hz"; };
+        auto db = []( double x ) { return std::abs( x ) < 0.05 ? juce::String( "0 dB" ) : ( x > 0 ? "+" : "" ) + juce::String( x, 1 ) + " dB"; };
+        auto pct = []( double x ) { return x <= 0.0 ? juce::String( "Off" ) : juce::String( juce::roundToInt( x * 100.0 ) ) + "%"; };
+        setup( Strip::LowCut, "Cut", 0.0, 500.0, 0.0, 120.0, [hz]( double x ) { return x < 20.0 ? juce::String( "Off" ) : hz( x ); },
+               "Low cut: takes away rumble and mud below this (off at the left). Double-click: off" );
+        setup( Strip::Low, "Low", -12.0, 12.0, 0.0, 0.0, db, "Low: more or less bass (100 Hz and below). Double-click: flat" );
+        setup( Strip::Mid, "Mid", -12.0, 12.0, 0.0, 0.0, db, "Mid: more or less of the middle, at the Freq knob. Double-click: flat" );
+        setup( Strip::MidFreq, "Freq", 200.0, 5000.0, 1000.0, 1000.0, hz, "Freq: where the Mid knob works (200 Hz boxy .. 5 kHz bite). Double-click: 1 kHz" );
+        setup( Strip::High, "High", -12.0, 12.0, 0.0, 0.0, db, "High: more or less brightness and air (8 kHz and up). Double-click: flat" );
+        setup( Strip::Comp, "Comp", 0.0, 1.0, 0.0, 0.3, pct, "Compressor: evens out the level (a little = smooth, a lot = squashed). Its level stays the same. Double-click: off" );
+        glueK = make( "Glue", 0.0, 1.0, 0.0, 0.3, pct, "Glue: a gentle compressor on the whole mix that makes it sit together. Around 30-50% is a good start. Double-click: off" );
+        glueK->onValueChange = [this] { view.engine().setGlue( (float)glueK->getValue() ); };
+    }
+
+    void sync()
+    {
+        auto& e = view.engine();
+        const int t = view.bottomTrack();
+        master = view.masterPicked && t == MasterTrack;
+        track = !view.masterPicked && juce::isPositiveAndBelow( t, e.numTracks() );
+        for( int i = 0; i < (int)knobs.size(); ++i )
+        {
+            knobs[(size_t)i]->setVisible( track );
+            if( track && !knobs[(size_t)i]->isMouseButtonDown() ) knobs[(size_t)i]->setValue( e.strip( t, (Strip)i ), juce::dontSendNotification );
+        }
+        glueK->setVisible( master );
+        if( master && !glueK->isMouseButtonDown() ) glueK->setValue( e.glue(), juce::dontSendNotification );
+        if( track ) eq = e.eqSettings( t );
+        resized();
+        repaint();
+    }
+    int wanted() const { return track ? 6 * KnobW + CurveW + 22 : master ? KnobW + 64 : 0; }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        labels = r.removeFromBottom( 12 );
+        if( track )
+        {
+            auto row = r;
+            for( int i = 0; i < 5; ++i ) knobs[(size_t)i]->setBounds( row.removeFromLeft( KnobW ).withSizeKeepingCentre( 34, 34 ) );
+            row.removeFromLeft( 4 );
+            curve = row.removeFromLeft( CurveW ).reduced( 0, 2 );
+            row.removeFromLeft( 18 );
+            knobs[(size_t)Strip::Comp]->setBounds( row.removeFromLeft( KnobW ).withSizeKeepingCentre( 34, 34 ) );
+        }
+        if( master ) glueK->setBounds( r.removeFromLeft( KnobW ).withSizeKeepingCentre( 34, 34 ) );
+    }
+
+    void paint( juce::Graphics& g ) override
+    {
+        if( !track && !master ) return;
+        g.setFont( obz::font( sk(), obz::Face::Label, 9.5f ) );
+        g.setColour( sk().muted );
+        for( auto* k : allKnobs() )
+            if( k->isVisible() )
+                g.drawText( k->getName(), juce::Rectangle<int>( k->getBounds().getCentreX() - KnobW / 2, labels.getY(), KnobW, labels.getHeight() ), juce::Justification::centred );
+        auto& e = view.engine();
+        if( track )
+        {
+            // the EQ curve, 20 Hz .. 20 kHz, +-12 dB
+            auto c = curve.toFloat();
+            g.setColour( sk().field.darker( 0.2f ) );
+            g.fillRoundedRectangle( c, 3.f );
+            g.setColour( sk().line );
+            g.drawHorizontalLine( juce::roundToInt( c.getCentreY() ), c.getX() + 2, c.getRight() - 2 );
+            juce::Path p;
+            for( int x = 0; x <= (int)c.getWidth(); x += 2 )
+            {
+                const float f = 20.f * std::pow( 1000.f, (float)x / c.getWidth() );
+                const float d = juce::jlimit( -14.f, 14.f, obz::ChannelEQ::responseDb( eq, f, e.sampleRate() ) );
+                const float y = c.getCentreY() - d / 14.f * ( c.getHeight() * 0.5f - 2.f );
+                if( x == 0 ) p.startNewSubPath( c.getX() + (float)x, y ); else p.lineTo( c.getX() + (float)x, y );
+            }
+            g.setColour( eq.flat() ? sk().muted : e.trackColour( view.bottomTrack() ) );
+            g.strokePath( p, juce::PathStrokeType( 1.5f ) );
+            g.setColour( sk().muted );
+            g.drawText( "EQ", juce::Rectangle<int>( curve.getX(), labels.getY(), curve.getWidth(), labels.getHeight() ), juce::Justification::centred );
+            drawReduction( g, knobs[(size_t)Strip::Comp]->getBounds(), e.compReduction( view.bottomTrack() ) );
+        }
+        if( master ) drawReduction( g, glueK->getBounds(), e.glueReduction() );
+    }
+    void repaintLive() // the compressors' meters
+    {
+        if( track ) repaint( knobs[(size_t)Strip::Comp]->getBounds().withWidth( KnobW + 12 ) );
+        if( master ) repaint( glueK->getBounds().withWidth( KnobW + 12 ) );
+    }
+
+private:
+    static constexpr int KnobW = 44, CurveW = 76;
+    ClipGrid& view;
+    std::array<std::unique_ptr<juce::Slider>, 6> knobs;
+    std::unique_ptr<juce::Slider> glueK;
+    obz::ChannelEQ::Settings eq;
+    juce::Rectangle<int> labels, curve;
+    bool track = false, master = false;
+
+    std::vector<juce::Slider*> allKnobs() { std::vector<juce::Slider*> v; for( auto& k : knobs ) v.push_back( k.get() ); v.push_back( glueK.get() ); return v; }
+
+    // a thin bar beside the knob: how much the compressor is turning down (0 .. 12 dB)
+    void drawReduction( juce::Graphics& g, juce::Rectangle<int> knob, float db )
+    {
+        auto bar = juce::Rectangle<float>( (float)knob.getRight() + 3.f, (float)knob.getY() + 2.f, 4.f, (float)knob.getHeight() - 4.f );
+        g.setColour( sk().field.darker( 0.3f ) );
+        g.fillRoundedRectangle( bar, 1.5f );
+        const float frac = juce::jlimit( 0.f, 1.f, db / 12.f );
+        g.setColour( amber );
+        g.fillRoundedRectangle( bar.withHeight( bar.getHeight() * frac ), 1.5f ); // grows down, like a console's GR meter
+    }
+
+    std::unique_ptr<juce::Slider> make( const juce::String& name, double lo, double hi, double dflt, double mid,
+                                        std::function<juce::String( double )> text, const juce::String& tip )
+    {
+        auto k = std::make_unique<juce::Slider>( name );
+        addChildComponent( *k );
+        k->setSliderStyle( juce::Slider::RotaryHorizontalVerticalDrag );
+        k->setTextBoxStyle( juce::Slider::NoTextBox, false, 0, 0 );
+        k->setRange( lo, hi, 0.0 );
+        if( mid > lo && mid < hi && name != "Low" && name != "Mid" && name != "High" ) k->setSkewFactorFromMidPoint( mid );
+        k->setDoubleClickReturnValue( true, dflt );
+        k->textFromValueFunction = std::move( text );
+        k->setPopupDisplayEnabled( true, true, &view );
+        k->setTooltip( tip );
+        return k;
+    }
+    void setup( Strip which, const juce::String& name, double lo, double hi, double dflt, double mid,
+                std::function<juce::String( double )> text, const juce::String& tip )
+    {
+        auto& k = knobs[(size_t)which];
+        k = make( name, lo, hi, dflt, mid, std::move( text ), tip );
+        auto* raw = k.get();
+        k->onValueChange = [this, which, raw] {
+            view.engine().setStrip( view.bottomTrack(), which, (float)raw->getValue() );
+            eq = view.engine().eqSettings( view.bottomTrack() );
+            repaint( curve );
+        };
+    }
+};
+
+// ================================================================================================
 // Instrument + effect slots of the picked track
 // ================================================================================================
 class DeviceBar : public juce::Component
 {
 public:
-    explicit DeviceBar( ClipGrid& v ) : view( v )
+    explicit DeviceBar( ClipGrid& v ) : view( v ), mixKnobs( v )
     {
+        addAndMakeVisible( mixKnobs );
         addChildComponent( level );
         level.setSliderStyle( juce::Slider::LinearBar );
         level.textFromValueFunction = []( double x ) { return dbText( (float)x ); };
@@ -587,6 +735,7 @@ public:
         }
         title = bus >= 0 ? juce::String( "Send " ) + ( bus == 0 ? "A" : "B" ) : view.masterPicked ? juce::String( "Master" ) : e.trackName( t );
         subtitle = bus >= 0 ? "send effect, level:" : view.masterPicked ? "effects on everything" : midi ? "instrument + effects" : "effects";
+        mixKnobs.sync();
         resized();
         repaint();
     }
@@ -596,6 +745,8 @@ public:
         auto r = getLocalBounds().reduced( 10, 8 );
         level.setBounds( r.getX() + 104, r.getCentreY() - 2, 112, 22 );
         r.removeFromLeft( 220 );
+        mixKnobs.setBounds( r.removeFromRight( mixKnobs.wanted() ).withTrimmedTop( -4 ).withTrimmedBottom( -4 ) );
+        r.removeFromRight( 8 );
         for( auto* b : slots )
         {
             if( !b->isVisible() ) continue;
@@ -623,6 +774,9 @@ private:
     juce::Slider level; // a send bus's return level
     juce::OwnedArray<juce::TextButton> slots;
     juce::String title, subtitle;
+    MixKnobs mixKnobs;
+public:
+    void repaintLive() { mixKnobs.repaintLive(); }
 };
 
 // ================================================================================================
@@ -810,6 +964,7 @@ void ClipGrid::timerCallback()
     else if( status.getText().isNotEmpty() && juce::Time::getMillisecondCounter() - app.statusTime > 8000 ) status.setText( {}, juce::dontSendNotification );
     for( auto* s : strips ) s->repaintLive();
     scenes->repaintLive();
+    deviceBar->repaintLive();
     if( const int apcBox = app.apc.isConnected() ? app.apc.trackOffset() * 16 + app.apc.sceneOffset() : -1; apcBox != seenApc )
     {
         seenApc = apcBox;

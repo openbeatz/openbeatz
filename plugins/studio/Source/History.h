@@ -53,7 +53,8 @@ private:
         double beats = 0;
         juce::String name;
     };
-    struct Props { juce::String name; juce::Colour colour; float volume = 0.f, pan = 0.f; std::array<float, obzstudio::NumReturns> sends{}; };
+    struct Props { juce::String name; juce::Colour colour; float volume = 0.f, pan = 0.f, glue = 0.f; std::array<float, obzstudio::NumReturns> sends{};
+                   std::array<float, 6> strip{ 0, 0, 0, 1000, 0, 0 }; }; // strip: by obzstudio::Strip
     struct PluginSnap { std::unique_ptr<juce::XmlElement> xml; bool bypass = false; };
     struct TrackSnap
     {
