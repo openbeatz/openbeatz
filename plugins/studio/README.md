@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.1)
+## What it does (version 1.2)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -38,7 +38,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 - **Akai APC40 MK2.** Plug it in (USB) and it lights up: Studio switches it to its clip-launch mode with
   the introduction message from Akai's published APC40 MK2 protocol. A red box on the screen shows the 8 tracks x 5 scenes its pads play.
   - Pads: launch / stop / record a clip (track colour = has a clip, green = playing, red = recording,
-    blinking = waiting for the bar, faint red = empty slot on an armed track). Shift + pad: just pick it.
+    blinking = waiting for the bar, faint red = empty slot on an armed track). **Shift + pad: delete that clip** (no undo yet).
   - Arrows move the box by one (Shift or Bank: a whole page). Scene buttons launch a row
     (Shift + scene: just pick it). Clip Stop, Stop All Clips (Shift + Stop All stops the clock).
   - Track Select, Activator (mute), Solo, Record Arm; Master picks the master (its effects).

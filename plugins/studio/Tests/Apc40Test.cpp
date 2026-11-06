@@ -142,11 +142,15 @@ static void padsAndScenes()
     r.run( 2.6 );
     CHECK( e.clip( b, 2 ).state == ClipState::Stopped );
 
-    // Shift + pad only picks
+    // Shift + pad deletes the clip (an empty slot is only picked)
     r.hold( Apc40::Shift );
+    r.press( Rig::pad( 1, 2 ) );
     r.press( Rig::pad( 0, 4 ) );
     r.letGo( Apc40::Shift );
+    CHECK( e.clip( b, 2 ).state == ClipState::Empty );
     CHECK( e.selectedTrack() == a && e.selectedSceneIndex() == 4 && e.clip( a, 4 ).state == ClipState::Empty );
+    r.apc.refresh();
+    CHECK( r.light( Rig::pad( 1, 2 ) ) == 7 ); // empty again (track 2 is still armed)
     // pads past the last track do nothing
     r.press( Rig::pad( 5, 0 ) );
     CHECK( e.selectedTrack() == a );

@@ -130,7 +130,13 @@ void Apc40::press( int ch, int note )
     {
         const int t = trackOff + note % 8, s = sceneOff + ( 4 - note / 8 );
         if( t >= n || s >= NumScenes ) return;
-        if( shift ) { pickTrack( t ); e.selectScene( s ); return; } // Shift + pad: just pick it
+        if( shift ) // Shift + pad: delete that clip (and pick it)
+        {
+            pickTrack( t );
+            e.selectScene( s );
+            if( e.clip( t, s ).state != ClipState::Empty ) { e.deleteClip( t, s ); say( e.trackName( t ) + ": clip " + juce::String( s + 1 ) + " deleted" ); }
+            return;
+        }
         e.selectScene( s );
         if( t != e.selectedTrack() ) pickTrack( t );
         e.launchClip( t, s );

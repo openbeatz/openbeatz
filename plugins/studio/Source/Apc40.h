@@ -5,6 +5,7 @@
 // and button lights up the way Studio tells it to:
 //   - the 8 x 5 pad grid is a red box on the screen: tap a pad to launch / stop / record that clip;
 //     the arrows (or Shift + arrows, or Bank + arrows for a whole page) move the box
+//   - Shift + pad deletes that clip
 //   - scene buttons launch a row, Clip Stop stops a track, Stop All Clips stops them all
 //   - Track Select, Activator (mute), Solo and Record Arm per track, Master selects the master
 //   - faders = volume, master fader = master volume, the 8 top knobs = pan (Pan mode), or MIDI CCs
