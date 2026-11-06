@@ -372,14 +372,16 @@ juce::File SplProcessor::browseRoot() const
     return f.isDirectory() ? f : userFolder();
 }
 
-void SplProcessor::pickSamplesFolder()
+void SplProcessor::pickSamplesFolder( std::function<void()> done )
 {
     auto aliveFlag = alive;
-    media::pickSampleFolder( [this, aliveFlag]( juce::File f ) {
-        if( !*aliveFlag || !f.isDirectory() ) return;
+    media::pickSampleFolder( [this, aliveFlag, done]( juce::File f ) {
+        if( !*aliveFlag ) return;
+        if( done ) done();
+        if( !f.isDirectory() ) return;
         browseDir = f;
         browseMemory.clear();
-        setStatus( "Samples folder: " + f.getFileName() + ". Browse it from the KeyLab (Browse button)." );
+        setStatus( "Samples folder: " + f.getFileName() + ". Browse it on the Browse tab or from the KeyLab." );
         if( browseOpen ) scanBrowseDir();
         popup( "Samples folder", f.getFileName() );
         ++uiChanged;
@@ -513,6 +515,58 @@ void SplProcessor::browseEvent( keylab::Event e )
         case keylab::Context4: closeBrowser(); break;
         default: break;
     }
+}
+
+// ---- the browser on the screen ------------------------------------------------------------------
+
+void SplProcessor::screenBrowseOpen()
+{
+    if( !browseOpen ) openBrowser();
+    else scanBrowseDir();
+    previewCountdown = -1; // nothing plays until you tap a sound
+    ++uiChanged;
+}
+
+void SplProcessor::browseSelect( int i )
+{
+    if( !juce::isPositiveAndBelow( i, (int)browseEntries.size() ) ) return;
+    browseIndex = i;
+    browseMemory[browseDir.getFullPathName()] = i;
+    stopPreview();
+    previewCountdown = -1;
+    if( !browseEntries[(size_t)i].isDir ) previewFile( browseEntries[(size_t)i].file );
+    ++uiChanged;
+}
+
+void SplProcessor::browseOpenEntry( int i )
+{
+    if( !juce::isPositiveAndBelow( i, (int)browseEntries.size() ) ) return;
+    browseIndex = i;
+    browseMemory[browseDir.getFullPathName()] = i;
+    if( browseEntries[(size_t)i].isDir )
+    {
+        browseDir = browseEntries[(size_t)i].file;
+        scanBrowseDir();
+        stopPreview();
+        previewCountdown = -1;
+    }
+    else
+        loadBrowsed( selectedPad.load() );
+    ++uiChanged;
+}
+
+void SplProcessor::browseUp()
+{
+    if( browseDir == browseRoot() ) return; // the top: the screen keeps the list open
+    browseEvent( { keylab::Context1, 0 } );
+    previewCountdown = -1;
+    ++uiChanged;
+}
+
+void SplProcessor::browseLoadToEmpty()
+{
+    browseEvent( { keylab::Context3, 0 } );
+    ++uiChanged;
 }
 
 void SplProcessor::previewFile( const juce::File& f )

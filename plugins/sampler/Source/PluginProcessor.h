@@ -117,9 +117,19 @@ public:
     void openBrowser();
     void closeBrowser();
     juce::File browseRoot() const; // your samples folder (picked once, e.g. iCloud Drive > Samples) or Documents/OB SPL3000
-    void pickSamplesFolder();      // the system's folder picker (on the iPad screen)
+    void pickSamplesFolder( std::function<void()> done = {} ); // the system's folder picker (on the iPad screen)
     void previewFile( const juce::File& f ); // decode in the background, then play it once
     void stopPreview();
+    // the same browser on the screen (Browse tab): tap = hear it, double-tap = open the folder / load it
+    struct BrowseEntry { juce::File file; bool isDir = false; juce::String label; };
+    const std::vector<BrowseEntry>& browseList() const { return browseEntries; }
+    int browseSelected() const { return browseIndex; }
+    juce::File browseFolder() const { return browseDir; }
+    void screenBrowseOpen();             // opens the browser without playing anything yet
+    void browseSelect( int index );      // and hear it
+    void browseOpenEntry( int index );   // a folder: go in; a sound: load it onto the picked pad
+    void browseUp();                     // one folder up (stays open at the top)
+    void browseLoadToEmpty();            // the picked sound onto the next empty pad
     std::pair<juce::String, juce::String> keyLabLines();
     // Where "Save beat" puts WAVs and where "Load sample" looks (Documents/OB SPL3000; the Files app on iPad).
     static juce::File userFolder();
@@ -165,7 +175,6 @@ private:
     juce::Array<juce::File> menuFiles;
 
     // browser
-    struct BrowseEntry { juce::File file; bool isDir = false; juce::String label; };
     void scanBrowseDir();
     void browseEvent( keylab::Event e );
     void loadBrowsed( int pad );
