@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 2.1)
+## What it does (version 2.2)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -41,6 +41,10 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 - **Change the tempo any time**, with audio clips too: they are time-stretched to the new tempo
   (same pitch, Signalsmith Stretch). The stretched copy is made in the background in a second or two;
   until then the clip plays slowed down / sped up like a record, so it never falls out of time.
+- **Edit a clip** (long-press it, Edit notes... / Edit audio...): a piano roll for MIDI clips (tap to add a
+  note, tap a note to remove it, drag to move, drag its right edge to resize, quantize, octave, length) and
+  trim, fades, gain, reverse and normalise for audio clips. Changes land when you let go, while the clip
+  keeps playing, and each one can be undone
 - **MIDI clock** (Settings > Live): send Studio's tempo, Start and Stop to a drum machine, synth or
   another app; or follow the MIDI clock coming in (tempo, Start, Stop).
 - **Headphones (cue)**: pick a second pair of outputs of your interface (turn them on in the audio
