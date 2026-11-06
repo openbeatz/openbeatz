@@ -50,7 +50,7 @@ sessions. Nothing has had a public release yet.
 
 | App | Folder | Version | What it is |
 |---|---|---|---|
-| OB Studio | `plugins/studio` | 2.5 | Clip-launching recorder: audio and MIDI tracks, hosts every OpenBeatz app plus AUv3/AU/VST3, mixer with EQ and compressors, WAV/MP3 export |
+| OB Studio | `plugins/studio` | 2.6 | Clip-launching recorder: audio and MIDI tracks, hosts every OpenBeatz app plus AUv3/AU/VST3, mixer with EQ and compressors, WAV/MP3 export |
 | OB Stage | `plugins/stage` | 2.14 | Live keyboard rig driven from an Arturia KeyLab: every instrument, effects, lofi slot and a looper (`plugins/looper`) |
 | OpenBeatz EPiano | `plugins/epiano` | 3.0 | Modelled electric pianos: tine, reed and electric grand |
 | OB SPL3000 | `plugins/sampler` | 1.9 | Pad sampler and drum sequencer with four built-in kits |

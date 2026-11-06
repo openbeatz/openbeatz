@@ -1,13 +1,13 @@
 # Changelog
 
 What changed in each OpenBeatz app, newest first. Every version listed here is tagged on GitHub
-as `<app>-v<version>` (for example `studio-v2.5.0`), so you can always get back to it.
+as `<app>-v<version>` (for example `studio-v2.6.0`), so you can always get back to it.
 
 Current versions at a glance:
 
 | App | Version | Tag |
 |---|---|---|
-| OB Studio | 2.5 | `studio-v2.5.0` |
+| OB Studio | 2.6 | `studio-v2.6.0` |
 | OB Stage (with Loop mode) | 2.14 | `stage-v2.14.0` |
 | OpenBeatz EPiano | 3.0 | `epiano-v3.0.0` |
 | OB SPL3000 | 1.9 | `spl3000-v1.9.0` |
@@ -25,6 +25,7 @@ Current versions at a glance:
 
 The recording app: clip launching, audio and MIDI tracks, hosts every OpenBeatz app plus AUv3/AU/VST3.
 
+- **2.6** (2026-11-06) OB Amp and OB Preamp 1.1 inside Studio.
 - **2.5** (2026-11-06) EQ, compressor and Glue together with the SPL3000 1.9 drum kits.
 - **2.4** (2026-11-06) SPL3000 built-in drum kits inside Studio.
 - **2.3** (2026-11-06) EQ and compressor on every track, Glue compressor on the master. Switches to
