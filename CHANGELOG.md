@@ -7,12 +7,13 @@ Current versions at a glance:
 
 | App | Version | Tag |
 |---|---|---|
-| OB Studio | 2.6 | `studio-v2.6.0` |
-| OB Stage (with Loop mode) | 2.14 | `stage-v2.14.0` |
+| OB Studio | 2.7 | `studio-v2.7.0` |
+| OB Stage (with Loop mode) | 2.15 | `stage-v2.15.0` |
 | OpenBeatz EPiano | 3.0 | `epiano-v3.0.0` |
 | OB SPL3000 | 1.9 | `spl3000-v1.9.0` |
 | OB Amp and OB Preamp | 1.1 | `amp-v1.1.0` |
 | OpenBeatz Tonewheel | 1.2 | `tonewheel-v1.2.0` |
+| OpenBeatz Piano | 1.0 | `piano-v1.0.0` |
 | OpenBeatz Synths | 1.4 | `synths-v1.4.0` |
 | OpenBeatz Penta | 1.0 | `penta-v1.0.0` |
 | OpenBeatz Mono | 1.0 | `mono-v1.0.0` |
@@ -25,6 +26,7 @@ Current versions at a glance:
 
 The recording app: clip launching, audio and MIDI tracks, hosts every OpenBeatz app plus AUv3/AU/VST3.
 
+- **2.7** (2026-11-06) OB Piano 1.0 inside Studio.
 - **2.6** (2026-11-06) OB Amp and OB Preamp 1.1 inside Studio.
 - **2.5** (2026-11-06) EQ, compressor and Glue together with the SPL3000 1.9 drum kits.
 - **2.4** (2026-11-06) SPL3000 built-in drum kits inside Studio.
@@ -50,6 +52,7 @@ The recording app: clip launching, audio and MIDI tracks, hosts every OpenBeatz 
 The live keyboard rig: every instrument in one app, driven from an Arturia KeyLab, with effects,
 a lofi slot and a looper.
 
+- **2.15** (2026-11-06) Piano (OpenBeatz Piano 1.0) as the 7th instrument.
 - **2.14** (2026-11-06) EPiano 3.0 inside; the OpenBeatz tube amp in the Drive effect.
 - **2.13** (2026-11-06) OpenBeatz brand.
 - **2.12** (2026-11-06) Room for the iPad status bar.
@@ -100,6 +103,13 @@ Guitar and bass amps, and mic preamps, for audio inputs.
 
 - **1.1** (2026-11-06) Each amp follows its own circuit; Set level; lower lag in the app.
 - **1.0** (2026-11-06) First version: 7 amps, cabinets, mic preamps, built into Studio.
+
+## OpenBeatz Piano
+
+Acoustic grand: the Salamander Grand recordings with a modelled ring-out, felt, lofi and room.
+
+- **1.0** (2026-11-06) First version: 8 sounds, six knobs, sustain and soft pedals, MIDI Learn. Also in
+  OB Stage and OB Studio.
 
 ## OpenBeatz Tonewheel
 

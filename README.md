@@ -50,12 +50,13 @@ sessions. Nothing has had a public release yet.
 
 | App | Folder | Version | What it is |
 |---|---|---|---|
-| OB Studio | `plugins/studio` | 2.6 | Clip-launching recorder: audio and MIDI tracks, hosts every OpenBeatz app plus AUv3/AU/VST3, mixer with EQ and compressors, WAV/MP3 export |
-| OB Stage | `plugins/stage` | 2.14 | Live keyboard rig driven from an Arturia KeyLab: every instrument, effects, lofi slot and a looper (`plugins/looper`) |
+| OB Studio | `plugins/studio` | 2.7 | Clip-launching recorder: audio and MIDI tracks, hosts every OpenBeatz app plus AUv3/AU/VST3, mixer with EQ and compressors, WAV/MP3 export |
+| OB Stage | `plugins/stage` | 2.15 | Live keyboard rig driven from an Arturia KeyLab: every instrument, effects, lofi slot and a looper (`plugins/looper`) |
 | OpenBeatz EPiano | `plugins/epiano` | 3.0 | Modelled electric pianos: tine, reed and electric grand |
 | OB SPL3000 | `plugins/sampler` | 1.9 | Pad sampler and drum sequencer with four built-in kits |
 | OB Amp / OB Preamp | `plugins/amp` | 1.1 | Guitar and bass amps and mic preamps for audio inputs |
 | OpenBeatz Tonewheel | `plugins/organ` | 1.2 | Modelled tonewheel organ with rotary speaker |
+| OpenBeatz Piano | `plugins/piano` | 1.0 | Acoustic grand: real recordings with a modelled ring-out, felt and lofi |
 | OpenBeatz Synths | `plugins/synths` | 1.4 | Mono, Poly, Penta and FM in one plugin |
 | OpenBeatz Penta | `plugins/penta` | 1.0 | Two-oscillator analog-style poly synth |
 | OpenBeatz Mono | `plugins/mono` | 1.0 | Fat analog-style mono synth for bass and leads |

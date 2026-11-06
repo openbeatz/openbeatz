@@ -12,6 +12,7 @@
 #include "../../penta/Source/PluginProcessor.h"
 #include "../../fm/Source/PluginProcessor.h"
 #include "../../organ/Source/PluginProcessor.h"
+#include "../../piano/Source/PluginProcessor.h"
 
 static constexpr int Block = 256;
 
@@ -24,7 +25,8 @@ static std::unique_ptr<juce::AudioProcessor> makeSingle( int i )
         case 2: return std::make_unique<PolyProcessor>();
         case 3: return std::make_unique<PentaProcessor>();
         case 4: return std::make_unique<FMProcessor>();
-        default: return std::make_unique<OrganProcessor>();
+        case 5: return std::make_unique<OrganProcessor>();
+        default: return std::make_unique<PianoProcessor>();
     }
 }
 
@@ -110,6 +112,12 @@ int main( int argc, char** argv )
 
     for( int s = 0; s < StageProcessor::NumInstruments; ++s )
     {
+        // the piano needs its recordings (OBZ_PIANO_BANK or a bundled bank); without them it is silent
+        if( auto* pn = dynamic_cast<PianoProcessor*>( &proc.instrument( s ) ); pn && !pn->hasBank() )
+        {
+            std::printf( "%-6s skipped (no piano bank in this build)\n", StageProcessor::info( s ).name );
+            continue;
+        }
         proc.selectInstrument( s );
         { juce::AudioBuffer<float> b( 2, Block ); juce::MidiBuffer m; for( int i = 0; i < 48000 / Block; ++i ) proc.processBlock( b, m ); }
         int bad = 0;

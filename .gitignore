@@ -12,3 +12,6 @@ __pycache__/
 *.flac
 *.sfz
 *.dspreset
+
+# The piano bank is shareable but big: published as a GitHub release asset, not kept in git.
+*.obzpiano
