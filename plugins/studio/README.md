@@ -11,6 +11,9 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
   always (In) or never (Off). MIDI tracks record notes from any keyboard and play them on the track's
   instrument.
+- **Plug in an interface and it is used** (Mac): Studio switches to it the moment it appears (inputs and
+  outputs), says "Using ..." and remembers it. Unplug it and Studio falls back to the Mac's own sound;
+  plug it back in and it returns. On iPad / iPhone the system does this by itself.
 - **Clips and scenes.** Each track has 8 clip slots. Arm a track, tap an empty slot: it records
   from the next bar; tap again: it finishes on the bar and loops. Tap a clip to stop / play it on the bar.
   Scenes on the right launch a whole row. Rec (top bar) records every armed track into the picked
