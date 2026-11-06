@@ -32,6 +32,7 @@ namespace
         obzrack::addAll( l, {
             { "model", "Amp", 'c', 0, ampNames() }, { "cab", "Cabinet", 'c', 0, cabNames() },
             { "gain", "Gain", 'k', 0.35f }, { "tone", "Tone", 'k', 0.5f }, { "body", "Body", 'k', 0.5f }, { "level", "Level", 'k', 0.5f },
+            { "trim", "Input level", 'k', 1.f / 3.f }, // 0..1 = -12 .. +24 dB (0 dB at 1/3): set by "Set level"
             { "gateOn", "Gate on", 's', 0 }, { "gate", "Gate", 'k', 0.4f },
             { "compOn", "Comp on", 's', 0 }, { "comp", "Comp", 'k', 0.5f },
             { "wahOn", "Auto-wah on", 's', 0 }, { "wah", "Auto-wah", 'k', 0.5f },
@@ -161,6 +162,26 @@ void ObAmpProcessor::processMain( juce::AudioBuffer<float>& b, int numIn )
     s.compOn = R.on( "compOn" ), s.comp = R.get( "comp" );
     s.wahOn = R.on( "wahOn" ), s.wah = R.get( "wah" );
     s.driveOn = R.on( "driveOn" ), s.drive = R.get( "drive" );
+    s.trimDb = trimDb( R.get( "trim" ) );
+    // "Set level": listen for a few seconds, then raise the input so your hardest playing reaches
+    // the level a guitar's pickups hit a real amp with
+    if( const int left = levelLearn.load(); left > 0 )
+    {
+        float pk = 0;
+        for( int i = 0; i < n; ++i ) pk = std::max( pk, std::fabs( l[i] ) );
+        learnPeak = std::max( learnPeak, pk );
+        if( left <= n )
+        {
+            if( learnPeak > 1e-4f )
+            {
+                const float db = std::clamp( juce::Decibels::gainToDecibels( kPickupPeak / learnPeak ), -12.f, 24.f );
+                if( auto* t = params.getParameter( "trim" ) ) t->setValueNotifyingHost( ( db + 12.f ) / 36.f );
+            }
+            learnPeak = 0;
+            levelLearn = 0;
+        }
+        else levelLearn = left - n;
+    }
     engine.process( l, n, s );
     for( int c = 1; c < b.getNumChannels(); ++c ) b.copyFrom( c, 0, l, n );
 }
@@ -186,8 +207,10 @@ const std::vector<Preset>& ObAmpProcessor::presets() const
             amp( "Chime Arpeggios", Chime, 0.45f, 0.55f, 0.45f, { { "delayOn", 1 }, { "delayType", stagefx::Tape }, { "delay", 0.3f }, { "reverbOn", 1 }, { "reverbType", stagefx::Room }, { "reverb", 0.2f } } ),
             amp( "Pushed Clean", Clean, 0.75f, 0.5f, 0.5f ),
             amp( "Clean + Drive Pedal", Clean, 0.5f, 0.5f, 0.5f, { { "driveOn", 1 }, { "drive", 0.5f } } ),
-            amp( "Dusty Blues", Crunch, 0.5f, 0.45f, 0.55f, { { "reverbOn", 1 }, { "reverbType", stagefx::Room }, { "reverb", 0.2f } } ),
-            amp( "Classic Crunch", Crunch, 0.75f, 0.55f, 0.5f ),
+            amp( "Tweed Breakup", Warm, 0.45f, 0.55f, 0.5f, { { "reverbOn", 1 }, { "reverbType", stagefx::Spring }, { "reverb", 0.2f } } ),
+            amp( "Cranked Tweed", Warm, 0.8f, 0.5f, 0.45f ),
+            amp( "Dusty Blues", Drive, 0.45f, 0.45f, 0.55f, { { "reverbOn", 1 }, { "reverbType", stagefx::Room }, { "reverb", 0.2f } } ),
+            amp( "Classic Crunch", Drive, 0.7f, 0.55f, 0.5f ),
             amp( "Singing Lead", Lead, 0.65f, 0.5f, 0.5f, { { "gateOn", 1 }, { "gate", 0.3f }, { "delayOn", 1 }, { "delayType", stagefx::Tape }, { "delay", 0.3f }, { "reverbOn", 1 }, { "reverbType", stagefx::Hall }, { "reverb", 0.25f } } ),
             amp( "Heavy Rhythm", Lead, 0.85f, 0.55f, 0.4f, { { "gateOn", 1 }, { "gate", 0.5f } } ),
             amp( "Ambient Swells", Clean, 0.3f, 0.5f, 0.45f, { { "compOn", 1 }, { "comp", 0.3f }, { "delayOn", 1 }, { "delayType", stagefx::PingPong }, { "delay", 0.5f }, { "reverbOn", 1 }, { "reverbType", stagefx::Hall }, { "reverb", 0.6f } } ),
