@@ -30,7 +30,9 @@ public:
 
     StudioApp& app;
     obzstudio::StudioEngine& engine() { return app.engine; }
-    bool masterPicked = false; // the bottom bar shows the master's effects
+    bool masterPicked = false; // the bottom bar shows the effects of a bus (pickedBus) instead of a track
+    int pickedBus = obzstudio::MasterTrack; // MasterTrack, ReturnA or ReturnB
+    int bottomTrack() { return masterPicked ? pickedBus : engine().selectedTrack(); }
 
     // shared actions (strips, menus)
     void pickTrack( int t );
@@ -54,13 +56,15 @@ public:
 private:
     void timerCallback() override;
     void syncTop();
+    void syncUndo();
+    int seenSteps = -1;
     void addTrack( obzstudio::TrackType type );
     juce::TextButton& button( juce::TextButton& b, const juce::String& text, const juce::String& tip );
 
     obz::SkinLook look{ obz::studio() };
     juce::TooltipWindow tips{ this, 600 };
 
-    juce::TextButton playB, stopB, recB, takeB, clickB, countB, tapB, sessionB, saveB, openB, exportB, settingsB, pluginsB, addAudioB, addMidiB, keysB;
+    juce::TextButton playB, stopB, recB, takeB, clickB, countB, tapB, sessionB, saveB, openB, exportB, settingsB, pluginsB, addAudioB, addMidiB, keysB, undoB, redoB;
     juce::Slider tempo;
     juce::ComboBox quantize, recLen, noteGrid;
     juce::Label status;

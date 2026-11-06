@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "StudioEngine.h"
+#include "Stretch.h"
 #include "Exporter.h"
 #include <iostream>
 
@@ -183,6 +184,176 @@ static void recordOnPlay()
     std::cout << "record when you play: ok" << std::endl;
 }
 
+struct PassProc : GainProc { void processBlock( juce::AudioBuffer<float>&, juce::MidiBuffer& ) override {} };
+
+// send effects and the master limiter
+static void sendsAndLimiter()
+{
+    Rig r;
+    auto& e = r.e;
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::In ); // hear the input (a 0.5 sine)
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f ); // the limiter leaves quiet sound alone
+    CHECK( e.limiting() == 0.f );
+
+    // send A with nothing on the bus: nothing changes
+    e.setSend( t, 0, 1.f );
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f );
+
+    // a (pass-through) effect on bus A: the send comes back and doubles the level, the limiter catches it
+    e.setProcessor( ReturnA, 0, std::make_unique<PassProc>() );
+    r.run( 40 );
+    CHECK( r.lastPeak <= 0.967f && r.lastPeak > 0.9f );
+    CHECK( e.limiting() < -0.2f ); // 1.0 down to 0.966
+    CHECK( e.peak( ReturnA ) > 0.4f );
+    e.setLimiter( false );
+    r.run( 40 );
+    CHECK( r.lastPeak > 0.98f ); // without it: 1.0
+
+    // return level, and a muted track sends nothing
+    e.setLimiter( true );
+    e.setVolume( ReturnA, -70.f );
+    r.run( 40 );
+    CHECK( std::abs( r.lastPeak - 0.5f ) < 0.02f );
+    e.setVolume( ReturnA, 0.f );
+    e.setMute( t, true );
+    r.run( 40 );
+    CHECK( r.lastPeak < 0.001f );
+    CHECK( e.send( t, 0 ) == 1.f && e.send( t, 1 ) == 0.f );
+    e.setProcessor( ReturnA, 0, nullptr );
+    std::cout << "sends and limiter: ok" << std::endl;
+}
+
+// MIDI clock out, cue output and where the click goes
+static void clockAndCue()
+{
+    Rig r;
+    auto& e = r.e;
+    e.setTempo( 120.0 );
+    e.setSendClock( true );
+    int ticks = 0, starts = 0, stops = 0;
+    auto count = [&] {
+        for( const auto meta : e.clockMessages() )
+        {
+            const auto m = meta.getMessage();
+            ticks += m.isMidiClock();
+            starts += m.isMidiStart();
+            stops += m.isMidiStop();
+        }
+    };
+    juce::AudioBuffer<float> in( 2, 256 ), out( 4, 256 );
+    in.clear();
+    auto run = [&]( int blocks, bool countIt ) {
+        for( int b = 0; b < blocks; ++b )
+        {
+            e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+            if( countIt ) count();
+        }
+    };
+    run( 375, true ); // 2 s stopped: still ticking (48 a second at 120 BPM)
+    CHECK( ticks >= 95 && ticks <= 97 && starts == 0 );
+    ticks = 0;
+    e.play();
+    run( 375, true ); // 2 s playing
+    CHECK( starts == 1 && ticks >= 95 && ticks <= 97 );
+    e.stop();
+    run( 1, true );
+    CHECK( stops == 1 );
+
+    // cue on outputs 3-4: the click only there
+    e.setCueOutput( 2 );
+    e.setClickTo( StudioEngine::ClickTo::Cue );
+    e.setMetronome( true );
+    e.play();
+    float mainPk = 0.f, cuePk = 0.f;
+    for( int b = 0; b < 200; ++b )
+    {
+        e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+        mainPk = juce::jmax( mainPk, out.getMagnitude( 0, 0, 256 ) );
+        cuePk = juce::jmax( cuePk, out.getMagnitude( 2, 0, 256 ) );
+    }
+    CHECK( mainPk < 1.0e-6f && cuePk > 0.2f );
+    e.setClickTo( StudioEngine::ClickTo::Both );
+    mainPk = 0.f;
+    for( int b = 0; b < 200; ++b )
+    {
+        e.process( in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+        mainPk = juce::jmax( mainPk, out.getMagnitude( 0, 0, 256 ) );
+    }
+    CHECK( mainPk > 0.2f );
+    e.stop();
+    e.setMetronome( false );
+
+    // a cued track is heard in the cue output; others aren't
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::In );
+    juce::AudioBuffer<float> sine( 2, 256 );
+    for( int i = 0; i < 256; ++i ) sine.setSample( 0, i, 0.5f * std::sin( (float)i * 0.1f ) ), sine.setSample( 1, i, 0.5f * std::sin( (float)i * 0.1f ) );
+    e.setVolume( t, -70.f ); // the room doesn't hear it
+    e.setCue( t, true );
+    e.setVolume( t, 0.f );
+    for( int b = 0; b < 20; ++b ) e.process( sine.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 4, 256 );
+    CHECK( out.getMagnitude( 2, 0, 256 ) > 0.3f );
+    e.setCue( t, false );
+    std::cout << "clock and cue: ok" << std::endl;
+}
+
+// changing the tempo with audio clips: the stretched copy keeps the pitch and fits the new tempo
+static void timeStretch()
+{
+    Rig r;
+    auto& e = r.e;
+    e.setTempo( 120.0 );
+    const int t = e.addTrack( TrackType::Audio );
+    e.setMonitor( t, Monitor::Off );
+    juce::AudioBuffer<float> sine( 2, 96000 ); // 4 beats at 120
+    for( int i = 0; i < 96000; ++i ) sine.setSample( 0, i, 0.5f * std::sin( 2.f * juce::MathConstants<float>::pi * 440.f * (float)i / 48000.f ) ), sine.setSample( 1, i, sine.getSample( 0, i ) );
+    CHECK( e.setClipAudio( t, 0, sine, 4.0 ) );
+    CHECK( e.isStretched( t, 0 ) ); // made at this tempo
+    CHECK( e.setTempo( 100.0 ) );   // allowed now
+    CHECK( !e.isStretched( t, 0 ) );
+
+    auto pitch = [&] {
+        // zero crossings in 0.5 s of playback -> Hz
+        r.inputLevel = 0.f;
+        int crossings = 0;
+        float last = 0.f;
+        for( int b = 0; b < r.blocksFor( 0.5 ); ++b )
+        {
+            r.run( 1 );
+            for( int i = 0; i < r.block; ++i )
+            {
+                const float v = r.out.getSample( 0, i );
+                if( ( last < 0.f && v >= 0.f ) ) ++crossings;
+                last = v;
+            }
+        }
+        return (double)crossings / 0.5;
+    };
+    e.launchClip( t, 0 );
+    r.run( r.blocksFor( 0.3 ) );
+    const double before = pitch();
+    CHECK( std::abs( before - 440.0 * 100.0 / 120.0 ) < 15.0 ); // slowed down like a record until the copy is ready
+
+    obzstudio::StudioEngine::StretchJob job;
+    CHECK( e.nextStretchJob( job ) );
+    CHECK( job.outLength == 115200 );   // 4 beats at 100 BPM
+    juce::AudioBuffer<float> out;
+    stretchLoop( job.source, out, (int)job.outLength, 48000.0 );
+    e.stretchDone( job, std::move( out ) );
+    CHECK( e.isStretched( t, 0 ) );
+    CHECK( !e.nextStretchJob( job ) );
+    const double after = pitch();
+    CHECK( std::abs( after - 440.0 ) < 10.0 ); // same pitch as recorded
+    std::cout << "time-stretch: " << before << " Hz while waiting, " << after << " Hz stretched" << std::endl;
+
+    // back to the tempo it was made in: no copy needed
+    CHECK( e.setTempo( 120.0 ) );
+    CHECK( e.isStretched( t, 0 ) );
+}
+
 static void audioClip()
 {
     Rig r;
@@ -204,7 +375,7 @@ static void audioClip()
     CHECK( st.state == ClipState::Playing );
     CHECK( std::abs( st.beats - 8.0 ) < 1.0e-6 );
     CHECK( e.hasAudioClips() );
-    CHECK( !e.setTempo( 90.0 ) ); // locked while there are audio clips
+    CHECK( e.isStretched( t, 0 ) ); // made at this tempo: nothing to stretch
 
     // the loop plays what was recorded (input now silent, monitor off)
     r.inputLevel = 0.f;
@@ -436,6 +607,9 @@ int main()
     memoryFull();
     stuckNotes();
     recordOnPlay();
+    sendsAndLimiter();
+    clockAndCue();
+    timeStretch();
     std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
     return failures == 0 ? 0 : 1;
 }

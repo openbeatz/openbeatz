@@ -217,7 +217,7 @@ void Apc40::press( int ch, int note )
         case Tap: e.tapTempo(); break;
         case NudgeDown:
         case NudgeUp:
-            if( !e.setTempo( e.tempo() + ( note == NudgeUp ? 1.0 : -1.0 ) ) ) say( "The tempo is locked while there are audio clips" );
+            e.setTempo( e.tempo() + ( note == NudgeUp ? 1.0 : -1.0 ) );
             break;
         default: break;
     }
@@ -249,8 +249,7 @@ void Apc40::knob( int ch, int cc, int v )
     if( cc == TempoKnob )
     {
         const int d = v < 64 ? v : v - 128;
-        if( d != 0 && !e.setTempo( juce::jlimit( 40.0, 240.0, e.tempo() + d * ( shift ? 0.1 : 1.0 ) ) ) )
-            say( "The tempo is locked while there are audio clips" );
+        if( d != 0 ) e.setTempo( juce::jlimit( 40.0, 240.0, e.tempo() + d * ( shift ? 0.1 : 1.0 ) ) );
         return;
     }
     if( cc == FootPedal )

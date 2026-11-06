@@ -12,6 +12,7 @@ namespace
 {
     const obz::Skin& sk() { return obz::studio(); }
     const juce::Colour recRed( 0xfffc6269 ), playGreen( 0xff6fbf73 ), amber( 0xffe8b04a );
+    juce::Colour sendColour( int bus ) { return bus == 0 ? juce::Colour( 0xff5ec8c0 ) : juce::Colour( 0xffc59bf0 ); } // A teal, B lilac
     constexpr int LongPressMs = 420;   // hold a clip / header this long: its menu opens (finger still down)
     constexpr int SwipeUp = 36;        // drag a clip up this far (pixels) and let go: delete it
 
@@ -103,7 +104,12 @@ public:
         soloB.setTooltip( "Solo" );
         soloB.setColour( juce::TextButton::buttonOnColourId, juce::Colour( 0xff6fa8dc ) );
         soloB.setTriggeredOnMouseDown( true );
-        soloB.onClick = [this] { view.engine().setSolo( t, !view.engine().solo( t ) ); sync(); };
+        soloB.onClick = [this] {
+            auto& e = view.engine();
+            if( e.cueOutput() >= 2 ) e.setCue( t, !e.cue( t ) ); // with a headphone output: S becomes Cue
+            else e.setSolo( t, !e.solo( t ) );
+            sync();
+        };
 
         addAndMakeVisible( pan );
         pan.setSliderStyle( juce::Slider::RotaryHorizontalVerticalDrag );
@@ -112,6 +118,19 @@ public:
         pan.setDoubleClickReturnValue( true, 0.0 );
         pan.setTooltip( "Pan (double-click: centre)" );
         pan.onValueChange = [this] { view.engine().setPan( t, (float)pan.getValue() ); };
+
+        for( int b = 0; b < NumReturns; ++b )
+        {
+            auto& k = sends[(size_t)b];
+            addAndMakeVisible( k );
+            k.setSliderStyle( juce::Slider::RotaryHorizontalVerticalDrag );
+            k.setTextBoxStyle( juce::Slider::NoTextBox, false, 0, 0 );
+            k.setRange( 0.0, 1.0, 0.01 );
+            k.setDoubleClickReturnValue( true, 0.0 );
+            k.setColour( juce::Slider::rotarySliderFillColourId, sendColour( b ) );
+            k.setTooltip( juce::String( "Send " ) + ( b == 0 ? "A (reverb)" : "B (delay)" ) + ": how much of this track goes to that effect. Double-click: none" );
+            k.onValueChange = [this, b] { view.engine().setSend( t, b, (float)sends[(size_t)b].getValue() ); };
+        }
 
         addAndMakeVisible( vol );
         vol.textFromValueFunction = []( double v ) { return dbText( (float)v ); };
@@ -147,8 +166,13 @@ public:
         }
         armB.setToggleState( e.arm( t ), juce::dontSendNotification );
         muteB.setToggleState( e.mute( t ), juce::dontSendNotification );
-        soloB.setToggleState( e.solo( t ), juce::dontSendNotification );
+        const bool cueMode = e.cueOutput() >= 2;
+        soloB.setButtonText( cueMode ? "Cue" : "S" );
+        soloB.setTooltip( cueMode ? "Cue: hear this track in your headphones (Settings > Headphones)" : "Solo" );
+        soloB.setToggleState( cueMode ? e.cue( t ) : e.solo( t ), juce::dontSendNotification );
         if( !pan.isMouseButtonDown() ) pan.setValue( e.pan( t ), juce::dontSendNotification );
+        for( int b = 0; b < NumReturns; ++b )
+            if( !sends[(size_t)b].isMouseButtonDown() ) sends[(size_t)b].setValue( e.send( t, b ), juce::dontSendNotification );
         if( !vol.isMouseButtonDown() ) vol.setValue( e.volume( t ), juce::dontSendNotification );
         repaint();
     }
@@ -173,7 +197,12 @@ public:
         muteB.setBounds( row.removeFromLeft( w ).reduced( 1, 0 ) );
         soloB.setBounds( row.reduced( 1, 0 ) );
         r.removeFromTop( 2 );
-        pan.setBounds( r.removeFromTop( 38 ).withSizeKeepingCentre( 38, 38 ) );
+        auto knobs = r.removeFromTop( 36 );
+        knobLabels = r.removeFromTop( 11 );
+        const int kw = knobs.getWidth() / 3;
+        sends[0].setBounds( knobs.removeFromLeft( kw ).withSizeKeepingCentre( 34, 34 ) );
+        sends[1].setBounds( knobs.removeFromRight( kw ).withSizeKeepingCentre( 34, 34 ) );
+        pan.setBounds( knobs.withSizeKeepingCentre( 34, 34 ) );
         auto volArea = r.reduced( 0, 2 );
         meterArea = volArea.removeFromRight( 10 ).withTrimmedBottom( 20 );
         vol.setBounds( volArea );
@@ -258,6 +287,14 @@ public:
 
         // meter
         drawMeter( g, meterArea.toFloat(), e.peak( t ) );
+        g.setFont( obz::font( sk(), obz::Face::Label, 9.5f ) );
+        const int kw = knobLabels.getWidth() / 3;
+        g.setColour( sendColour( 0 ) );
+        g.drawText( "A", knobLabels.withWidth( kw ), juce::Justification::centred );
+        g.setColour( sk().muted );
+        g.drawText( "Pan", knobLabels.withTrimmedLeft( kw ).withWidth( kw ), juce::Justification::centred );
+        g.setColour( sendColour( 1 ) );
+        g.drawText( "B", knobLabels.withTrimmedLeft( kw * 2 ), juce::Justification::centred );
         // divider
         g.setColour( sk().line );
         g.drawVerticalLine( getWidth() - 1, 0.f, (float)getHeight() );
@@ -354,7 +391,8 @@ private:
     juce::Label midiIn;
     juce::TextButton monitorB, armB, muteB, soloB;
     juce::Slider pan, vol;
-    juce::Rectangle<int> meterArea;
+    std::array<juce::Slider, NumReturns> sends;
+    juce::Rectangle<int> meterArea, knobLabels;
     juce::Point<int> downPos;
     juce::StringArray shownInputs;
     int pressId = 0;
@@ -383,14 +421,49 @@ public:
         fxB.setButtonText( "Master FX" );
         fxB.setColour( juce::TextButton::buttonColourId, sk().field.brighter( 0.08f ) );
         fxB.setTooltip( "Effects on everything (a limiter, tape, reverb ...)" );
-        fxB.onClick = [this] { view.masterPicked = true; view.app.apc.masterPicked = true; view.rebuild(); };
+        fxB.onClick = [this] { pickBus( MasterTrack ); };
+        for( int b = 0; b < NumReturns; ++b )
+        {
+            auto& sb = sendB[(size_t)b];
+            addAndMakeVisible( sb );
+            sb.setButtonText( b == 0 ? "A" : "B" );
+            sb.setColour( juce::TextButton::buttonColourId, sendColour( b ).withAlpha( 0.25f ) );
+            sb.setColour( juce::TextButton::buttonOnColourId, sendColour( b ) );
+            sb.setColour( juce::TextButton::textColourOffId, sendColour( b ) );
+            sb.setColour( juce::TextButton::textColourOnId, sk().bg );
+            sb.setTooltip( juce::String( "Send effect " ) + ( b == 0 ? "A (a reverb to start with)" : "B (a delay to start with)" )
+                           + ": its effects and level. Each track has an A and a B knob." );
+            sb.onClick = [this, b] { pickBus( returnTrack( b ) ); };
+        }
+        addAndMakeVisible( limB );
+        limB.setButtonText( "Limiter" );
+        limB.setColour( juce::TextButton::buttonOnColourId, sk().line.brighter( 0.3f ) );
+        limB.setTooltip( "Master limiter: nothing goes over -0.3 dB, so it never clips. Lights up while it works." );
+        limB.setTriggeredOnMouseDown( true );
+        limB.onClick = [this] { auto& e = view.engine(); e.setLimiter( !e.limiter() ); view.app.say( e.limiter() ? "Limiter on" : "Limiter off" ); sync(); };
         sync();
     }
-    void sync() { if( !vol.isMouseButtonDown() ) vol.setValue( view.engine().volume( MasterTrack ), juce::dontSendNotification ); repaint(); }
+    void pickBus( int bus )
+    {
+        view.masterPicked = true;
+        view.pickedBus = bus;
+        view.app.apc.masterPicked = bus == MasterTrack;
+        view.rebuild();
+    }
+    void sync()
+    {
+        auto& e = view.engine();
+        if( !vol.isMouseButtonDown() ) vol.setValue( e.volume( MasterTrack ), juce::dontSendNotification );
+        for( int b = 0; b < NumReturns; ++b ) sendB[(size_t)b].setToggleState( view.masterPicked && view.pickedBus == returnTrack( b ), juce::dontSendNotification );
+        fxB.setToggleState( view.masterPicked && view.pickedBus == MasterTrack, juce::dontSendNotification );
+        limB.setToggleState( e.limiter(), juce::dontSendNotification );
+        repaint();
+    }
     void repaintLive() // the scenes and the meter only
     {
         repaint( 0, ClipGrid::HeaderH, getWidth(), NumScenes * ClipGrid::CellH + ClipGrid::StopH );
         repaint( meterArea.expanded( 2 ) );
+        repaint( limB.getBounds().expanded( 2 ) );
     }
 
     juce::Rectangle<int> sceneRect( int s ) const { return { 4, ClipGrid::HeaderH + s * ClipGrid::CellH, getWidth() - 8, ClipGrid::CellH - 4 }; }
@@ -400,6 +473,12 @@ public:
     {
         auto r = getLocalBounds().withTop( ClipGrid::gridH() + 6 ).reduced( 8, 0 );
         fxB.setBounds( r.removeFromTop( 28 ) );
+        r.removeFromTop( 4 );
+        auto row = r.removeFromTop( 28 );
+        sendB[0].setBounds( row.removeFromLeft( row.getWidth() / 2 - 2 ) );
+        sendB[1].setBounds( row.withTrimmedLeft( 2 ) );
+        r.removeFromTop( 4 );
+        limB.setBounds( r.removeFromTop( 26 ) );
         r.removeFromTop( 6 );
         meterArea = r.removeFromRight( 12 ).withTrimmedBottom( 20 );
         vol.setBounds( r );
@@ -432,6 +511,11 @@ public:
         g.setFont( obz::font( sk(), obz::Face::Label, 11.f ) );
         g.drawText( "Stop all", sr, juce::Justification::centred );
         drawMeter( g, meterArea.toFloat(), e.peak( MasterTrack ) );
+        if( e.limiter() && e.limiting() < -0.5f ) // working: an amber edge on the button
+        {
+            g.setColour( amber.withAlpha( juce::jlimit( 0.3f, 1.f, -e.limiting() / 6.f ) ) );
+            g.drawRoundedRectangle( limB.getBounds().toFloat().reduced( 0.5f ), 6.f, 2.f );
+        }
     }
 
     void mouseUp( const juce::MouseEvent& ev ) override
@@ -446,7 +530,8 @@ public:
 private:
     ClipGrid& view;
     juce::Slider vol;
-    juce::TextButton fxB;
+    juce::TextButton fxB, limB;
+    std::array<juce::TextButton, NumReturns> sendB;
     juce::Rectangle<int> meterArea;
 };
 
@@ -458,12 +543,21 @@ class DeviceBar : public juce::Component
 public:
     explicit DeviceBar( ClipGrid& v ) : view( v )
     {
+        addChildComponent( level );
+        level.setSliderStyle( juce::Slider::LinearBar );
+        level.textFromValueFunction = []( double x ) { return dbText( (float)x ); };
+        level.valueFromTextFunction = []( const juce::String& t ) { return t.trim().startsWith( "-inf" ) ? -70.0 : t.getDoubleValue(); };
+        level.setRange( -70.0, 6.0, 0.1 );
+        level.setSkewFactorFromMidPoint( -12.0 );
+        level.setDoubleClickReturnValue( true, 0.0 );
+        level.setTooltip( "How loud this send effect comes back (double-click: 0 dB)" );
+        level.onValueChange = [this] { view.engine().setVolume( view.bottomTrack(), (float)level.getValue() ); };
         for( int i = 0; i < 1 + MaxInserts; ++i )
         {
             auto* b = slots.add( new juce::TextButton() );
             addAndMakeVisible( b );
             const int slot = i - 1;
-            b->onClick = [this, slot, b] { view.slotMenu( view.masterPicked ? MasterTrack : view.engine().selectedTrack(), slot, b ); };
+            b->onClick = [this, slot, b] { view.slotMenu( view.bottomTrack(), slot, b ); };
         }
         sync();
     }
@@ -471,8 +565,11 @@ public:
     void sync()
     {
         auto& e = view.engine();
-        const int t = view.masterPicked ? MasterTrack : e.selectedTrack();
+        const int t = view.bottomTrack();
         const bool midi = !view.masterPicked && e.trackType( t ) == TrackType::Midi;
+        const int bus = returnIndex( t );
+        level.setVisible( bus >= 0 );
+        if( bus >= 0 && !level.isMouseButtonDown() ) level.setValue( e.volume( t ), juce::dontSendNotification );
         for( int i = 0; i < slots.size(); ++i )
         {
             const int slot = i - 1;
@@ -487,8 +584,8 @@ public:
             b->setColour( juce::TextButton::textColourOnId, slot < 0 ? sk().bg : sk().ink );
             b->setTooltip( p != nullptr ? "Tap: open its screen, bypass, replace or remove" : "Tap: pick an OpenBeatz or plugin " + juce::String( slot < 0 ? "instrument" : "effect" ) );
         }
-        title = view.masterPicked ? juce::String( "Master" ) : e.trackName( t );
-        subtitle = view.masterPicked ? "effects on everything" : midi ? "instrument + effects" : "effects";
+        title = bus >= 0 ? juce::String( "Send " ) + ( bus == 0 ? "A" : "B" ) : view.masterPicked ? juce::String( "Master" ) : e.trackName( t );
+        subtitle = bus >= 0 ? "send effect, level:" : view.masterPicked ? "effects on everything" : midi ? "instrument + effects" : "effects";
         resized();
         repaint();
     }
@@ -496,6 +593,7 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced( 10, 8 );
+        level.setBounds( r.getX() + 104, r.getCentreY() - 2, 112, 22 );
         r.removeFromLeft( 220 );
         for( auto* b : slots )
         {
@@ -521,6 +619,7 @@ public:
 
 private:
     ClipGrid& view;
+    juce::Slider level; // a send bus's return level
     juce::OwnedArray<juce::TextButton> slots;
     juce::String title, subtitle;
 };
@@ -540,7 +639,7 @@ ClipGrid::ClipGrid( StudioApp& a )
     takeB.setColour( juce::TextButton::buttonOnColourId, recRed );
     button( clickB, "Click", "Metronome" ).onClick = [this] { engine().setMetronome( !engine().metronome() ); syncTop(); };
     button( countB, "Count-in", "One bar of click before recording starts (when the clock is stopped)" ).onClick = [this] { engine().setCountIn( !engine().countInOn() ); syncTop(); };
-    button( tapB, "Tap", "Tap tempo (only while there are no audio clips)" ).onClick = [this] { engine().tapTempo(); };
+    button( tapB, "Tap", "Tap tempo (audio clips stretch to it)" ).onClick = [this] { engine().tapTempo(); };
     button( sessionB, "Session", "New, open, save as" ).onClick = [this] { sessionMenu(); };
     button( saveB, "Save", "Save this session (clips, recordings, instruments, mixer)" ).onClick = [this] { saveSession(); };
     saveB.setColour( juce::TextButton::buttonColourId, sk().accent.withAlpha( 0.35f ) );
@@ -551,6 +650,8 @@ ClipGrid::ClipGrid( StudioApp& a )
     button( pluginsB, "Plugins", "Find your AUv3 / AU / VST3 plugins" ).onClick = [this] { showPanel( makePluginManager( app ), "Plugins", this ); };
     button( addAudioB, "+ Audio", "Add an audio track (records your interface: guitar, keys, vocals)" ).onClick = [this] { addTrack( TrackType::Audio ); };
     button( addMidiB, "+ MIDI", "Add a MIDI track (plays an instrument)" ).onClick = [this] { addTrack( TrackType::Midi ); };
+    button( undoB, "Undo", "Undo the last edit (clips, tracks, mixer, plugins).  Cmd+Z" ).onClick = [this] { app.undo(); syncUndo(); };
+    button( redoB, "Redo", "Redo what you undid.  Shift+Cmd+Z" ).onClick = [this] { app.redo(); syncUndo(); };
     button( keysB, "Keys", "Show / hide the on-screen keyboard" ).onClick = [this] { showKeys = !showKeys; keysB.setToggleState( showKeys, juce::dontSendNotification ); resized(); };
     // transport icons, so Play / Stop / Rec stand out at a glance
     auto icon = []( juce::Button& b, const char* id, juce::Colour tint ) { b.getProperties().set( "obzIcon", id ); b.getProperties().set( "obzIconColour", (juce::int64)tint.getARGB() ); };
@@ -561,6 +662,8 @@ ClipGrid::ClipGrid( StudioApp& a )
     icon( tapB, "tap", sk().ink );
     icon( clickB, "metronome", sk().ink );
     icon( countB, "countin", sk().ink );
+    icon( undoB, "undo", sk().ink );
+    icon( redoB, "redo", sk().ink );
 
     addAndMakeVisible( tempo );
     tempo.setSliderStyle( juce::Slider::IncDecButtons );
@@ -603,7 +706,7 @@ ClipGrid::ClipGrid( StudioApp& a )
 
     app.onSessionChanged = [this] { rebuild(); };
     app.onSceneOrTrackPicked = [this] { masterPicked = false; app.apc.masterPicked = false; deviceBar->sync(); };
-    app.apc.onPicked = [this]( bool master ) { masterPicked = master; deviceBar->sync(); };
+    app.apc.onPicked = [this]( bool master ) { masterPicked = master; pickedBus = MasterTrack; deviceBar->sync(); scenes->sync(); };
     // the APC40's red box: the 8 tracks x 5 scenes its pads play
     content.over = [this]( juce::Graphics& g ) {
         if( !app.apc.isConnected() || engine().numTracks() == 0 ) return;
@@ -652,6 +755,16 @@ void ClipGrid::rebuild()
     repaint();
 }
 
+void ClipGrid::syncUndo()
+{
+    seenSteps = app.history->steps();
+    const bool u = app.history->canUndo(), r = app.history->canRedo();
+    undoB.setEnabled( u );
+    redoB.setEnabled( r );
+    undoB.setTooltip( u ? "Undo " + app.history->undoName() + "  (Cmd+Z)" : juce::String( "Nothing to undo" ) );
+    redoB.setTooltip( r ? "Redo " + app.history->redoName() + "  (Shift+Cmd+Z)" : juce::String( "Nothing to redo" ) );
+}
+
 void ClipGrid::syncTop()
 {
     auto& e = engine();
@@ -666,8 +779,8 @@ void ClipGrid::syncTop()
         for( int s = 0; s < NumScenes; ++s ) recording |= e.clip( t, s ).state == ClipState::Recording || e.clip( t, s ).pending == Pending::Record;
     recB.setToggleState( recording, juce::dontSendNotification );
     if( !tempo.isMouseButtonDown() && !tempo.isMouseOverOrDragging() ) tempo.setValue( e.tempo(), juce::dontSendNotification );
-    tempo.setEnabled( !e.hasAudioClips() );
-    tapB.setEnabled( !e.hasAudioClips() );
+    tempo.setEnabled( true ); // audio clips stretch to the tempo
+    tapB.setEnabled( true );
     quantize.setSelectedId( (int)e.quantize() + 1, juce::dontSendNotification );
     recLen.setSelectedId( e.recordLength() + 1, juce::dontSendNotification );
     noteGrid.setSelectedId( (int)e.noteGrid_() + 1, juce::dontSendNotification );
@@ -685,7 +798,9 @@ void ClipGrid::timerCallback()
         scenes->sync();
         deviceBar->sync();
         syncTop();
+        syncUndo();
     }
+    else if( app.history->steps() != seenSteps ) syncUndo();
     if( app.statusSeq != seenStatus )
     {
         seenStatus = app.statusSeq;
@@ -765,6 +880,9 @@ void ClipGrid::resized()
     placeR( sessionB, 72 );
     placeR( openB, 60 );
     placeR( saveB, 64 );
+    bar2.removeFromRight( 6 );
+    placeR( redoB, 76 );
+    placeR( undoB, 76 );
     auto place2 = [&bar2]( juce::Component& c, int w ) { c.setBounds( bar2.removeFromLeft( w ) ); bar2.removeFromLeft( 6 ); };
     place2( addAudioB, 76 );
     place2( addMidiB, 70 );
@@ -798,8 +916,9 @@ void ClipGrid::addTrack( TrackType type )
 {
     const int t = engine().addTrack( type );
     if( t < 0 ) { app.say( "16 tracks is the limit for now" ); return; }
+    app.history->trackAdded( t );
     if( type == TrackType::Midi )
-        app.host->createInternal( "epiano", [this, t]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) { app.putPlugin( t, InstrumentSlot, std::move( p ) ); deviceBar->sync(); } );
+        app.host->createInternal( "epiano", [this, t]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) { app.putPlugin( t, InstrumentSlot, std::move( p ), false ); deviceBar->sync(); } );
     pickTrack( t );
     rebuild();
     viewport.setViewPosition( juce::jmax( 0, content.getWidth() - viewport.getWidth() ), 0 );
@@ -864,8 +983,8 @@ void ClipGrid::trackMenu( int t )
             for( int i = 0; i < 12; ++i ) colours.addColouredItem( 100 + i, "Colour " + juce::String( i + 1 ), defaultTrackColour( i ) );
             colours.showMenuAsync( menuAt( strips[t] ), [this, t]( int c ) { if( c >= 100 ) engine().setTrackColour( t, defaultTrackColour( c - 100 ) ); } );
         }
-        else if( r == 2 ) { e.moveTrack( t, t - 1 ); e.selectTrack( t - 1 ); rebuild(); }
-        else if( r == 3 ) { e.moveTrack( t, t + 1 ); e.selectTrack( t + 1 ); rebuild(); }
+        else if( r == 2 && t > 0 ) { e.moveTrack( t, t - 1 ); app.history->trackMoved( t, t - 1 ); e.selectTrack( t - 1 ); rebuild(); }
+        else if( r == 3 && t + 1 < e.numTracks() ) { e.moveTrack( t, t + 1 ); app.history->trackMoved( t, t + 1 ); e.selectTrack( t + 1 ); rebuild(); }
         else if( r == 4 ) { app.removeTrack( t ); rebuild(); }
     } );
 }
@@ -1061,6 +1180,8 @@ void ClipGrid::openMenu()
 bool ClipGrid::keyPressed( const juce::KeyPress& k )
 {
     if( k == juce::KeyPress( 's', juce::ModifierKeys::commandModifier, 0 ) ) { saveSession(); return true; }
+    if( k == juce::KeyPress( 'z', juce::ModifierKeys::commandModifier, 0 ) ) { app.undo(); syncUndo(); return true; }
+    if( k == juce::KeyPress( 'z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0 ) ) { app.redo(); syncUndo(); return true; }
     return false;
 }
 

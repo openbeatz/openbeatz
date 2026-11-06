@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.8)
+## What it does (version 2.1)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -31,8 +31,27 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
     reverb and lofi as an effect for any track);
   - your plugins: **AUv3** on iPad; **AU, AUv3 and VST3** on the Mac (instruments = VSTi).
     Audio Units (every AUv3 app on the iPad) show up in the slot menus by themselves, by maker.
-    VST3 on the Mac: press Plugins and scan once.
+    VST3 and LV2 on the Mac: press Plugins and scan once.
   - 4 effect slots per track and 4 on the master (Master FX).
+- **Send effects A and B.** Every track has an A and a B knob (beside Pan): how much of it goes to
+  send effect A (a plate reverb to start with) and B (a ping-pong delay). Tap A or B under Master FX
+  to change their effects (any effect, yours too) and how loud they come back.
+- **Master limiter** (on by default): nothing goes over -0.3 dB, live or in a take. The Limiter
+  button gets an amber edge while it works.
+- **Change the tempo any time**, with audio clips too: they are time-stretched to the new tempo
+  (same pitch, Signalsmith Stretch). The stretched copy is made in the background in a second or two;
+  until then the clip plays slowed down / sped up like a record, so it never falls out of time.
+- **MIDI clock** (Settings > Live): send Studio's tempo, Start and Stop to a drum machine, synth or
+  another app; or follow the MIDI clock coming in (tempo, Start, Stop).
+- **Headphones (cue)**: pick a second pair of outputs of your interface (turn them on in the audio
+  settings first). The S buttons become **Cue**: cued tracks play in your headphones (with none cued,
+  the headphones get the whole mix), and the click can play only there ("Click plays on").
+- **Undo / Redo** (buttons in the second bar, Cmd+Z / Shift+Cmd+Z, KeyLab Undo / Redo): recordings,
+  overdubs, deleted / duplicated / renamed clips, volume, pan, sends, track names and colours,
+  instruments and effects, adding, deleting and moving tracks. Mute, solo, arm and launching are
+  playing, not editing, so they aren't undone.
+- **Autosave**: every minute while there are changes, into Documents/OB Studio/_Autosave. If Studio
+  didn't close properly, it asks "Get your work back?" the next time it opens.
 - **Stuck notes**: a note you start on a track always ends on that track, even if you pick or arm
   another track before letting go (the sustain pedal too). Press **Stop twice** to silence every
   instrument if anything still hangs.
@@ -73,12 +92,11 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ## Not yet (next steps)
 
-- Arrangement view (timeline), clip editing (piano roll, audio trim / warp), undo.
-- Time-stretching: the tempo is locked while there are audio clips; imported files play at their own speed.
-- Sends / return tracks, automation, plugin latency compensation.
+- Arrangement view (timeline), clip editing (piano roll, audio trim / fades), automation.
+- Plugin latency compensation.
 - MP3 uses the small shine encoder, which needs headroom: MP3s come out about 3 dB quieter than the WAV.
   (A LAME-based encoder would fix that.)
-- Hosting VST2 (needs Steinberg's old SDK) and LV2.
+- Hosting VST2 (Steinberg no longer licenses its SDK).
 
 ## Build
 
