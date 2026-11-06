@@ -3,9 +3,8 @@
 The same synthesized electric piano as KICK's Plugin program, packaged for iPad music apps
 (AUM, Loopy Pro, Cubasis, GarageBand, Logic for iPad and others) and Mac (Logic, GarageBand, MainStage).
 
-The sound is not copied: the plugin builds straight from
-`Kick/modules/engine/audio_program/synth/epiano/EPianoEngine.h`, so any sound change made for KICK
-shows up here on the next build, and the other way round.
+The sound is not copied: the plugin, OB Stage and OB Studio all build straight from
+`plugins/epiano/engine/EPianoEngine.h`, so a sound change shows up in every app on the next build.
 
 ## What's in it
 

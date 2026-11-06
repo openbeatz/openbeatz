@@ -1,7 +1,7 @@
 # OpenBeatz electric piano as a plugin: AUv3 for iPad/iPhone, AU + standalone app on Mac
-# (VST3 + standalone elsewhere, only for testing). The sound comes from the same engine file KICK uses:
-#   Kick/modules/engine/audio_program/synth/epiano/EPianoEngine.h
-# so a sound change made for KICK lands here on the next build, and the other way round.
+# (VST3 + standalone elsewhere, only for testing). The sound comes from the shared engine in
+#   plugins/epiano/engine/EPianoEngine.h
+# which OB Stage and OB Studio build from too.
 #
 # Mac:  cmake -S plugins/epiano -B build/epiano -G Xcode && cmake --build build/epiano --config Release
 # iOS:  see plugins/epiano/README.md (Xcode project, then run on your iPad from Xcode).
@@ -111,7 +111,7 @@ foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.
     endif()
 endforeach()
 
-set(OBZ_ENGINE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../Kick/modules/engine/audio_program/synth/epiano")
+set(OBZ_ENGINE_DIR "${CMAKE_CURRENT_LIST_DIR}/engine")
 
 target_sources(OpenBeatzEPiano PRIVATE
     Source/PluginProcessor.cpp

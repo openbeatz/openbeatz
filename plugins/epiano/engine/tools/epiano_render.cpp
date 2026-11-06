@@ -1,7 +1,7 @@
 // Renders demo WAV files from the electric piano engine and runs basic checks,
 // without building KICK. Build and run:
 //
-//   cd Kick/modules/engine/audio_program/synth/epiano
+//   cd plugins/epiano/engine
 //   c++ -std=c++17 -O2 -I . tools/epiano_render.cpp -o epiano_render
 //   ./epiano_render out_dir
 //

@@ -6,7 +6,6 @@ on:
   push:
     paths:
       - 'plugins/epiano/**'
-      - 'Kick/modules/engine/audio_program/synth/epiano/**'
       - '.github/workflows/epiano-plugin.yml'
   workflow_dispatch:
 

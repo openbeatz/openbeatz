@@ -127,7 +127,7 @@ foreach(s epiano mono poly penta fm organ)
     endforeach()
 endforeach()
 set_source_files_properties(Source/StageEditor.cpp PROPERTIES COMPILE_DEFINITIONS "OBZ_VERSION=\"${OBZ_VERSION}\"")
-set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine)
+set(OBZ_ENGINE_DIRS ${OBZ_PLUGINS}/epiano/engine ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine)
 
 # The looper (plugins/looper): its engine and its screen.
 set(OBZ_LOOPER_SOURCES ${OBZ_PLUGINS}/looper/engine/LoopEngine.cpp ${OBZ_PLUGINS}/looper/Source/LoopPage.cpp)

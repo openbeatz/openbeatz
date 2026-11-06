@@ -1,17 +1,12 @@
 # Electric piano (synthesized)
 
-A built-in electric piano for KICK's **Plugin** program type. No samples: each note is computed
+The sound engine behind OpenBeatz EPiano, OB Stage and OB Studio. No samples: each note is computed
 from a small model of a struck tine (or reed), its pickup, and the instrument's tremolo.
 
-- `EPianoEngine.h`: the sound engine. Plain C++17, no JUCE, so it can be tested on its own.
-- `../epianoProgram.*`: wraps the engine as a KICK audio object (mixer routing, sends, inserts, meter).
-- `../../source/mt_audio_plugin_program.*`: the Plugin program. Saves the sound settings in the project.
+- `EPianoEngine.h`: the sound engine. Plain C++17, no JUCE, so it can be tested on its own and
+  dropped into other hosts (a Behringer KICK version lives in the openbeatz/kick fork).
+- `TineModel.h`, `ReedModel.h`, `GrandModel.h` and their `*Data.inc` tables: the fully modelled keys.
 - `tools/epiano_render.cpp`: renders a demo WAV per preset and runs basic checks.
-
-## Using it in KICK
-
-Create a new program, pick **Plugin**, put it on a track, and play pads or a MIDI keyboard.
-It starts on the "Neo Soul" preset. Press Edit on the program to open its sound page.
 
 ## Sound settings (all 0..1)
 
@@ -36,10 +31,10 @@ It starts on the "Neo Soul" preset. Press Edit on the program to open its sound 
 
 CC 64 is the sustain pedal and program change picks a factory preset (0 to 10). New programs start on "Neo Soul".
 
-## Test without KICK
+## Test on its own
 
 ```bash
-cd Kick/modules/engine/audio_program/synth/epiano
+cd plugins/epiano/engine
 c++ -std=c++17 -O2 -I . tools/epiano_render.cpp -o epiano_render
 ./epiano_render /tmp     # writes one WAV per preset, exits non-zero if a check fails
 ```

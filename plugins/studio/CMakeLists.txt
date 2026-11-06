@@ -150,7 +150,7 @@ foreach(src ${OBZ_SPL_SOURCES})
 endforeach()
 list(APPEND OBZ_HOSTED_SOURCES ${OBZ_STAGE_SOURCES} ${OBZ_SPL_SOURCES})
 set(OBZ_HOSTED_DIRS
-    ${OBZ_PLUGINS}/../Kick/modules/engine/audio_program/synth/epiano
+    ${OBZ_PLUGINS}/epiano/engine
     ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine
     ${OBZ_PLUGINS}/looper/engine ${OBZ_PLUGINS}/looper/Source
     ${OBZ_PLUGINS}/stage/Source
