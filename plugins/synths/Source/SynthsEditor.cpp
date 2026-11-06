@@ -11,7 +11,7 @@ namespace
     const auto&        skin = obz::house();
     const juce::Colour barLine = skin.line, cream = skin.ink, dim = skin.muted;
     // one colour per synth: its skin's accent (Mono, Poly, Penta, FM)
-    const juce::Colour synthColour[] = { juce::Colour( 0xffa87452 ), obz::polyAccent(), obz::pentaAccent(), obz::fmAccent() };
+    const juce::Colour synthColour[] = { obz::monoAccent(), obz::polyAccent(), obz::pentaAccent(), obz::fmAccent() };
 }
 
 SynthsEditor::SynthsEditor( SynthsProcessor& p ) : AudioProcessorEditor( p ), proc( p )

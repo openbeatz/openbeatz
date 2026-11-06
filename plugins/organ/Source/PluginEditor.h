@@ -12,16 +12,13 @@ namespace obz
 {
     inline const Skin& tonewheel()
     {
-        static const Skin s{ juce::Colour( 0xff161412 ), juce::Colour( 0xff221f1c ), juce::Colour( 0xff35302b ), juce::Colour( 0xfff2ece1 ),
-                             juce::Colour( 0xff928a7e ), juce::Colour( 0xffe2a24c ),
-                             juce::Colour( 0xffe2a24c ), juce::Colour( 0xff35302b ), juce::Colour( 0xff121110 ), juce::Colour( 0xfff2ece1 ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xffe68c61 ),
+                             juce::Colour( 0xffe68c61 ), juce::Colour( 0xff363b46 ), juce::Colour( 0xff121110 ), juce::Colour( 0xfff2ece1 ),
                              juce::Colour( 0xffeee7da ), juce::Colour( 0xff171513 ),
                              // drawbar tips: brown, white, black; then the rotor marks
-                             { juce::Colour( 0xff6e4128 ), juce::Colour( 0xffece5d6 ), juce::Colour( 0xff1b1a19 ), juce::Colour( 0xffe2a24c ), {} },
+                             { juce::Colour( 0xff6e4128 ), juce::Colour( 0xffece5d6 ), juce::Colour( 0xff1b1a19 ), juce::Colour( 0xffe68c61 ), {} },
                              KnobStyle::Black, 0.06f, 3.f,
-                             { "InstrumentSansSemiBold_ttf", "FrauncesLightItalic_ttf", "InstrumentSansSemiBold_ttf", "InstrumentSansRegular_ttf",
-                               "InstrumentSansRegular_ttf", "ShareTechMonoRegular_ttf", "FrauncesLightItalic_ttf" },
-                             { 0.f, 0.f, 0.2f, 0.02f, 0.02f, 0.f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
     inline juce::Colour tonewheelAccent() { return tonewheel().accent; }

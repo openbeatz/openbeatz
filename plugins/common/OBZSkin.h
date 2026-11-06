@@ -11,8 +11,11 @@
 //   Membrane  FM       green LCD, teal / maroon / beige tiles
 //   House     Stage / Synths bar: neutral, takes the colour of what is playing
 //
-// No pictures: everything is drawn, so the apps stay light. Fonts (SIL Open Font License) are in
-// plugins/common/fonts and built in through plugins/common/OBZSkin.cmake.
+// Brand (OpenBeatz Brand & UX Guide v1.0): every skin sits on the same dark neutral palette with
+// the brand fonts (Sora titles, Manrope labels, IBM Plex Mono values) and its own accent colour.
+// The only picture is the supplied OpenBeatz logo (plugins/common/brand), drawn by obz::brand.
+// Fonts (SIL Open Font License) are in plugins/common/fonts; both are built in through
+// plugins/common/OBZSkin.cmake.
 
 #pragma once
 
@@ -41,90 +44,104 @@ namespace obz
         float        tracking[(int)Face::Count];
     };
 
+    // ---- brand tokens (OpenBeatz Brand & UX Guide v1.0) ------------------------------------------
+
+    namespace brandc
+    {
+        // core accents
+        inline const juce::Colour purple { 0xff9b30ff }, blue { 0xff2f8fff }, indigo { 0xff6255ff }, cyan { 0xff23c9e8 };
+        inline const juce::Colour purpleText { 0xffb98aff }; // purple for small text on the dark canvas
+        // neutrals
+        inline const juce::Colour canvas { 0xff0f1014 }, panel { 0xff16181e }, raised { 0xff20232c }, border { 0xff363b46 };
+        inline const juce::Colour text { 0xfff4f5fa }, textDim { 0xffa7abba }, textOff { 0xff737a8c };
+        // apps and instruments
+        inline const juce::Colour stage { 0xff9b30ff }, studio { 0xff2f8fff }, epiano { 0xffe3af79 }, organ { 0xffe68c61 },
+                                  mono { 0xffc4d85b }, poly { 0xff829fff }, penta { 0xffb58ee8 }, fm { 0xff35d1cc }, spl3000 { 0xffee7f9c };
+        // transport
+        inline const juce::Colour record { 0xfffc6269 };
+    }
+
+    // Brand fonts for every skin, by Face: Brand, Title, Heading, Label, Value, Lcd, Display.
+    #define OBZ_BRAND_FONTS { "SoraBold_ttf", "SoraSemiBold_ttf", "IBMPlexMonoMedium_ttf", "ManropeMedium_ttf", \
+                              "IBMPlexMonoRegular_ttf", "IBMPlexMonoMedium_ttf", "SoraSemiBold_ttf" }
+    #define OBZ_BRAND_TRACKING { 0.f, 0.f, 0.08f, 0.f, 0.f, 0.02f, 0.f }
+    // Neutral surfaces, as the first five colours of a Skin: bg, field, line, ink, muted.
+    #define OBZ_BRAND_NEUTRALS juce::Colour( 0xff0f1014 ), juce::Colour( 0xff16181e ), juce::Colour( 0xff363b46 ), \
+                               juce::Colour( 0xfff4f5fa ), juce::Colour( 0xffa7abba )
+
     // ---- the six skins --------------------------------------------------------------------------
 
     inline const Skin& felt()
     {
-        static const Skin s{ juce::Colour( 0xff1f1c1a ), juce::Colour( 0xff2a2623 ), juce::Colour( 0xff3a342f ), juce::Colour( 0xffefe6d6 ),
-                             juce::Colour( 0xff9b8f80 ), juce::Colour( 0xffc9573f ),
-                             juce::Colour( 0xffc9573f ), juce::Colour( 0xff3a342f ), juce::Colour( 0xffe9dfcd ), juce::Colour( 0xff2a2420 ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xffe3af79 ),
+                             juce::Colour( 0xffe3af79 ), juce::Colour( 0xff363b46 ), juce::Colour( 0xffe9dfcd ), juce::Colour( 0xff2a2420 ),
                              juce::Colour( 0xffece3d3 ), juce::Colour( 0xff1d1a18 ),
                              { juce::Colour( 0xffa8402f ), juce::Colour( 0xff7d2e22 ), juce::Colour( 0xffc9c3b8 ), juce::Colour( 0xff171514 ), {} },
                              KnobStyle::Ivory, 0.07f, 99.f,
-                             { "InstrumentSansSemiBold_ttf", "FrauncesLightItalic_ttf", "InstrumentSansSemiBold_ttf", "InstrumentSansRegular_ttf",
-                               "InstrumentSansRegular_ttf", "InstrumentSansRegular_ttf", "FrauncesLight_ttf" },
-                             { 0.f, 0.f, 0.2f, 0.02f, 0.02f, 0.f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
 
     inline const Skin& stripe()
     {
-        static const Skin s{ juce::Colour( 0xff2a292b ), juce::Colour( 0xff212023 ), juce::Colour( 0xff47454a ), juce::Colour( 0xffecebe7 ),
-                             juce::Colour( 0xff9b989e ), juce::Colour( 0xffe3913d ),
-                             juce::Colour( 0xffe3913d ), juce::Colour( 0xff444246 ), juce::Colour( 0xffe9e6df ), juce::Colour( 0xff2a292b ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xff829fff ),
+                             juce::Colour( 0xff829fff ), juce::Colour( 0xff363b46 ), juce::Colour( 0xffe9e6df ), juce::Colour( 0xff2a292b ),
                              juce::Colour( 0xffe6e3dc ), juce::Colour( 0xff222124 ),
                              { juce::Colour( 0xffd65a3c ), juce::Colour( 0xffe3913d ), juce::Colour( 0xffe2c050 ), juce::Colour( 0xff7fa7c6 ),
                                juce::Colour( 0xff9cb788 ) },
                              KnobStyle::Ivory, 0.06f, 3.f,
-                             { "InstrumentSansSemiBold_ttf", "MichromaRegular_ttf", "MichromaRegular_ttf", "InstrumentSansRegular_ttf",
-                               "InstrumentSansRegular_ttf", "InstrumentSansRegular_ttf", "MichromaRegular_ttf" },
-                             { 0.f, 0.12f, 0.12f, 0.02f, 0.02f, 0.f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
 
     inline const Skin& walnut()
     {
-        static const Skin s{ juce::Colour( 0xff161514 ), juce::Colour( 0xff22201e ), juce::Colour( 0xff2f2c29 ), juce::Colour( 0xfff1ebdf ),
-                             juce::Colour( 0xff8c857b ), juce::Colour( 0xffe6a640 ),
-                             juce::Colour( 0xfff1ebdf ), juce::Colour( 0xff2f2c29 ), juce::Colour( 0xff121110 ), juce::Colour( 0xfff1ebdf ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xffc4d85b ),
+                             juce::Colour( 0xffc4d85b ), juce::Colour( 0xff363b46 ), juce::Colour( 0xff121110 ), juce::Colour( 0xfff1ebdf ),
                              juce::Colour( 0xffeee8dc ), juce::Colour( 0xff151413 ),
                              { juce::Colour( 0xff5b3a24 ), juce::Colour( 0xff7d5235 ), {}, {}, {} },
                              KnobStyle::Black, 0.07f, 2.f,
-                             { "InstrumentSansSemiBold_ttf", "BarlowCondensedMedium_ttf", "BarlowCondensedMedium_ttf", "BarlowCondensedMedium_ttf",
-                               "BarlowCondensedMedium_ttf", "BarlowCondensedMedium_ttf", "BarlowCondensedMedium_ttf" },
-                             { 0.f, 0.3f, 0.3f, 0.12f, 0.04f, 0.f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
 
     inline const Skin& program()
     {
-        static const Skin s{ juce::Colour( 0xff121214 ), juce::Colour( 0xff1c1c1f ), juce::Colour( 0xff2b2a2c ), juce::Colour( 0xffefebe4 ),
-                             juce::Colour( 0xff8e8a85 ), juce::Colour( 0xffc7a76a ),
-                             juce::Colour( 0xffc7a76a ), juce::Colour( 0xff2b2a2c ), juce::Colour( 0xff1b1b1e ), juce::Colour( 0xffefebe4 ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xffb58ee8 ),
+                             juce::Colour( 0xffb58ee8 ), juce::Colour( 0xff363b46 ), juce::Colour( 0xff1b1b1e ), juce::Colour( 0xffefebe4 ),
                              juce::Colour( 0xffebe7df ), juce::Colour( 0xff141416 ),
                              { juce::Colour( 0xffff4b3e ), juce::Colour( 0xffcdb88f ), juce::Colour( 0xff0a0a0b ), {}, {} },
                              KnobStyle::Outline, 0.06f, 2.f,
-                             { "InstrumentSansSemiBold_ttf", "ArchivoExtraBoldItalic_ttf", "ArchivoNarrowSemiBold_ttf", "ArchivoNarrowSemiBold_ttf",
-                               "ArchivoNarrowSemiBold_ttf", "ShareTechMonoRegular_ttf", "ArchivoExtraBoldItalic_ttf" },
-                             { 0.f, -0.02f, 0.24f, 0.04f, 0.04f, 0.1f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
 
     inline const Skin& membrane()
     {
-        static const Skin s{ juce::Colour( 0xff35302d ), juce::Colour( 0xff2a2623 ), juce::Colour( 0xff4a433e ), juce::Colour( 0xffece3d3 ),
-                             juce::Colour( 0xffa2978a ), juce::Colour( 0xff4f9a8f ),
-                             juce::Colour( 0xff4f9a8f ), juce::Colour( 0xff4a433e ), juce::Colour( 0xffcbbd9f ), juce::Colour( 0xff2a2623 ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xff35d1cc ),
+                             juce::Colour( 0xff35d1cc ), juce::Colour( 0xff363b46 ), juce::Colour( 0xffcbbd9f ), juce::Colour( 0xff2a2623 ),
                              juce::Colour( 0xffe8e0d0 ), juce::Colour( 0xff2a2522 ),
                              { juce::Colour( 0xff8b3f42 ), juce::Colour( 0xffcbbd9f ), juce::Colour( 0xffb4cf9c ), juce::Colour( 0xff1f2c1f ), {} },
                              KnobStyle::Tile, 0.07f, 3.f,
-                             { "InstrumentSansSemiBold_ttf", "ChakraPetchSemiBold_ttf", "ChakraPetchSemiBold_ttf", "ChakraPetchSemiBold_ttf",
-                               "VT323Regular_ttf", "VT323Regular_ttf", "ChakraPetchSemiBold_ttf" },
-                             { 0.f, 0.2f, 0.12f, 0.08f, 0.04f, 0.06f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
 
     inline const Skin& house()
     {
-        static const Skin s{ juce::Colour( 0xff121315 ), juce::Colour( 0xff1b1c1f ), juce::Colour( 0xff2a2b2e ), juce::Colour( 0xfff3f0ea ),
-                             juce::Colour( 0xff8d8b88 ), juce::Colour( 0xfff3f0ea ),
-                             juce::Colour( 0xfff3f0ea ), juce::Colour( 0xff2a2b2e ), juce::Colour( 0xffe9e6df ), juce::Colour( 0xff1b1c1f ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xff9b30ff ),
+                             juce::Colour( 0xff9b30ff ), juce::Colour( 0xff363b46 ), juce::Colour( 0xffe9e6df ), juce::Colour( 0xff1b1c1f ),
                              juce::Colour( 0xffefeae2 ), juce::Colour( 0xff1a1918 ),
                              { juce::Colour( 0xff6fbf73 ), juce::Colour( 0xffe8b04a ), {}, {}, {} },
                              KnobStyle::Ivory, 0.05f, 99.f,
-                             { "InstrumentSansSemiBold_ttf", "InstrumentSansRegular_ttf", "InstrumentSansSemiBold_ttf", "InstrumentSansRegular_ttf",
-                               "InstrumentSansRegular_ttf", "ShareTechMonoRegular_ttf", "FrauncesLightItalic_ttf" },
-                             { 0.f, 0.2f, 0.2f, 0.02f, 0.02f, 0.f, -0.01f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
+        return s;
+    }
+
+    // OB Studio: the house skin in Electric Blue.
+    inline const Skin& studio()
+    {
+        static const Skin s = [] { auto k = house(); k.accent = k.arc = brandc::studio; return k; }();
         return s;
     }
 
@@ -132,8 +149,13 @@ namespace obz
     inline juce::Colour epianoAccent() { return felt().accent; }
     inline juce::Colour monoAccent() { return walnut().accent; }
     inline juce::Colour polyAccent() { return stripe().accent; }
-    inline juce::Colour pentaAccent() { return program().extra[0]; }
+    inline juce::Colour pentaAccent() { return program().accent; }
     inline juce::Colour fmAccent() { return membrane().accent; }
+
+    // Text or icons drawn on top of an accent fill: dark on the light accents, white on purple.
+    inline juce::Colour onAccent( juce::Colour accent ) { return accent.getPerceivedBrightness() > 0.5f ? brandc::canvas : brandc::text; }
+    // An accent used as small text on the dark canvas (purple needs its lighter tint to be readable).
+    inline juce::Colour accentText( juce::Colour accent ) { return accent == brandc::purple ? brandc::purpleText : accent; }
 
     // ---- fonts ----------------------------------------------------------------------------------
 
@@ -143,6 +165,8 @@ namespace obz
     {
         std::map<juce::String, juce::Typeface::Ptr> fonts;
         juce::Image                                 grain;
+        juce::Image                                 logo;       // the supplied PNG, transparent margin cropped
+        std::map<int, juce::Image>                  logoSizes;  // ready-scaled, by height in device pixels
         ~SkinCache() override { clearSingletonInstance(); }
         JUCE_DECLARE_SINGLETON_INLINE( SkinCache, false )
     };
@@ -196,20 +220,76 @@ namespace obz
         grain( g, r, s.grain );
     }
 
-    // "OpenBeatz" plus the instrument's own name in the skin's title face. Returns where the title ends.
+    // ---- logo -----------------------------------------------------------------------------------
+
+    // The approved OpenBeatz logo, exactly as supplied (plugins/common/brand); only its empty
+    // transparent margin is cropped off, once.
+    inline const juce::Image& logo()
+    {
+        auto& img = SkinCache::getInstance()->logo;
+        if( img.isNull() )
+        {
+            int size = 0;
+            if( const char* data = OBZFonts::getNamedResource( "openbeatz_logo_white_purple_square_png", size ) )
+            {
+                auto full = juce::ImageFileFormat::loadFrom( data, (size_t)size ).convertedToFormat( juce::Image::ARGB );
+                juce::Rectangle<int> box;
+                const juce::Image::BitmapData px( full, juce::Image::BitmapData::readOnly );
+                for( int y = 0; y < full.getHeight(); ++y )
+                    for( int x = 0; x < full.getWidth(); ++x )
+                        if( px.getPixelColour( x, y ).getAlpha() > 8 ) box = box.isEmpty() ? juce::Rectangle<int>( x, y, 1, 1 ) : box.getUnion( { x, y, 1, 1 } );
+                img = box.isEmpty() ? full : full.getClippedImage( box ).createCopy();
+            }
+        }
+        return img;
+    }
+
+    // Draws the logo at the left of r, a given height tall and vertically centred. Returns its width.
+    inline int drawLogo( juce::Graphics& g, juce::Rectangle<int> r, float height )
+    {
+        const auto& src = logo();
+        if( src.isNull() ) return 0;
+        const float w     = height * (float)src.getWidth() / (float)src.getHeight();
+        const float scale = juce::jmax( 1.f, g.getInternalContext().getPhysicalPixelScaleFactor() );
+        const int   ph    = juce::roundToInt( height * scale );
+        auto&       img   = SkinCache::getInstance()->logoSizes[ph];
+        if( img.isNull() )
+        {
+            // halve step by step, then one last smooth step: stays crisp at small sizes
+            juce::Image cur = src;
+            while( cur.getHeight() > ph * 2 )
+                cur = cur.rescaled( cur.getWidth() / 2, cur.getHeight() / 2, juce::Graphics::highResamplingQuality );
+            img = cur.rescaled( juce::jmax( 1, juce::roundToInt( (float)ph * (float)src.getWidth() / (float)src.getHeight() ) ), ph,
+                                juce::Graphics::highResamplingQuality );
+        }
+        const auto dest = juce::Rectangle<float>( (float)r.getX(), (float)r.getCentreY() - height * 0.5f, w, height );
+        g.setImageResamplingQuality( juce::Graphics::highResamplingQuality );
+        g.drawImage( img, dest, juce::RectanglePlacement::stretchToFit );
+        return juce::roundToInt( w );
+    }
+
+    // The OpenBeatz logo plus the instrument's own name in the title face. Returns where the title ends.
     inline int brand( juce::Graphics& g, juce::Rectangle<int> r, const Skin& s, const juce::String& title, juce::Colour titleColour,
                       float titleSize, bool upper = false )
     {
-        const auto bf = font( s, Face::Brand, 21.f );
-        const int  bw = juce::roundToInt( juce::GlyphArrangement::getStringWidth( bf, "OpenBeatz" ) ) + 2;
-        g.setColour( s.ink );
-        g.setFont( bf );
-        g.drawText( "OpenBeatz", r.removeFromLeft( bw ), juce::Justification::centredLeft );
-        r.removeFromLeft( 10 );
+        const float lh = juce::jlimit( 12.f, 22.f, (float)r.getHeight() * 0.5f );
+        const int   lw = drawLogo( g, r, lh );
+        if( lw == 0 )
+        {
+            // no logo in this build: the name in the brand face
+            const auto bf = font( s, Face::Brand, 21.f );
+            const int  bw = juce::roundToInt( juce::GlyphArrangement::getStringWidth( bf, "OpenBeatz" ) ) + 2;
+            g.setColour( s.ink );
+            g.setFont( bf );
+            g.drawText( "OpenBeatz", r.removeFromLeft( bw ), juce::Justification::centredLeft );
+        }
+        else
+            r.removeFromLeft( lw );
+        r.removeFromLeft( 12 );
         const auto tf = font( s, Face::Title, titleSize );
         const auto t  = upper ? title.toUpperCase() : title;
         const int  tw = juce::roundToInt( juce::GlyphArrangement::getStringWidth( tf, t ) ) + 4;
-        g.setColour( titleColour );
+        g.setColour( accentText( titleColour ) );
         g.setFont( tf );
         g.drawText( t, r.removeFromLeft( tw ), juce::Justification::centredLeft );
         return r.getX();
@@ -311,13 +391,13 @@ namespace obz
             setColour( juce::ComboBox::focusedOutlineColourId, s.accent );
             setColour( juce::PopupMenu::backgroundColourId, s.field );
             setColour( juce::PopupMenu::textColourId, s.ink );
-            setColour( juce::PopupMenu::headerTextColourId, s.accent );
+            setColour( juce::PopupMenu::headerTextColourId, accentText( s.accent ) );
             setColour( juce::PopupMenu::highlightedBackgroundColourId, s.accent );
-            setColour( juce::PopupMenu::highlightedTextColourId, s.bg );
+            setColour( juce::PopupMenu::highlightedTextColourId, onAccent( s.accent ) );
             setColour( juce::TextButton::buttonColourId, s.field );
             setColour( juce::TextButton::buttonOnColourId, s.accent );
             setColour( juce::TextButton::textColourOffId, s.ink );
-            setColour( juce::TextButton::textColourOnId, s.bg );
+            setColour( juce::TextButton::textColourOnId, onAccent( s.accent ) );
             setColour( juce::Label::outlineColourId, juce::Colours::transparentBlack );
             setColour( juce::Label::textColourId, s.ink );
             setColour( juce::ListBox::backgroundColourId, s.bg );
@@ -350,7 +430,7 @@ namespace obz
             const float h = l.getFont().getHeight();
             if( l.getProperties().contains( "obzFace" ) ) return f( (Face)(int)l.getProperties()["obzFace"], h );
             if( dynamic_cast<juce::Slider*>( l.getParentComponent() ) != nullptr )
-                return f( Face::Value, juce::String( skin.fonts[(int)Face::Value] ) == "VT323Regular_ttf" ? h * 1.25f : h * 0.95f );
+                return f( Face::Value, h * 0.92f );
             return f( Face::Label, h );
         }
 

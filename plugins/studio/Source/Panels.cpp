@@ -9,7 +9,7 @@ using namespace obzstudio;
 // ---- plugin window --------------------------------------------------------------------------------
 
 PluginWindow::PluginWindow( juce::AudioProcessor& p, const juce::String& title, std::function<void()> onClose )
-    : DocumentWindow( title, obz::house().bg, DocumentWindow::closeButton ), proc( p ), closed( std::move( onClose ) )
+    : DocumentWindow( title, obz::studio().bg, DocumentWindow::closeButton ), proc( p ), closed( std::move( onClose ) )
 {
     juce::AudioProcessorEditor* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
     if( ed == nullptr ) ed = new juce::GenericAudioProcessorEditor( p );
@@ -36,7 +36,7 @@ void showPanel( juce::Component* content, const juce::String& title, juce::Compo
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned( content );
     o.dialogTitle = title;
-    o.dialogBackgroundColour = obz::house().bg;
+    o.dialogBackgroundColour = obz::studio().bg;
     o.componentToCentreAround = over;
     o.escapeKeyTriggersCloseButton = true;
     o.resizable = false;
@@ -50,7 +50,7 @@ void showPanel( juce::Component* content, const juce::String& title, juce::Compo
 
 namespace
 {
-    const auto& skin() { return obz::house(); }
+    const auto& skin() { return obz::studio(); }
 
     struct Row
     {

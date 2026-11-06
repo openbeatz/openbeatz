@@ -8,7 +8,7 @@ namespace
 {
     const auto&        skin = obz::house();
     const juce::Colour panel = skin.field, line = skin.line, cream = skin.ink, dim = skin.muted, bg = skin.bg,
-                       good = skin.extra[0], warn = skin.extra[1], red = juce::Colour( 0xffe8473a );
+                       good = skin.extra[0], warn = skin.extra[1], red = juce::Colour( 0xfffc6269 );
 
     // The looper's own icons (24 x 24 grid, drawn as strokes like the OBZ icon set).
     const char* loopIcon( const juce::String& id )

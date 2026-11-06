@@ -10,8 +10,8 @@ using namespace obzstudio;
 
 namespace
 {
-    const obz::Skin& sk() { return obz::house(); }
-    const juce::Colour recRed( 0xffd9544a ), playGreen( 0xff6fbf73 ), amber( 0xffe8b04a );
+    const obz::Skin& sk() { return obz::studio(); }
+    const juce::Colour recRed( 0xfffc6269 ), playGreen( 0xff6fbf73 ), amber( 0xffe8b04a );
     constexpr juce::uint32 LongPressMs = 500;
 
     juce::String dbText( float db ) { return db <= -69.9f ? juce::String( "-inf" ) : juce::String( db, 1 ) + " dB"; }

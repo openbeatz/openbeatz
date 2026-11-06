@@ -55,7 +55,7 @@ private:
     void addTrack( obzstudio::TrackType type );
     juce::TextButton& button( juce::TextButton& b, const juce::String& text, const juce::String& tip );
 
-    obz::SkinLook look{ obz::house() };
+    obz::SkinLook look{ obz::studio() };
     juce::TooltipWindow tips{ this, 600 };
 
     juce::TextButton playB, stopB, recB, takeB, clickB, countB, tapB, sessionB, saveB, openB, exportB, settingsB, pluginsB, addAudioB, addMidiB, keysB;

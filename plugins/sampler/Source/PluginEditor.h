@@ -13,17 +13,14 @@ namespace obz
 {
     inline const Skin& concrete()
     {
-        static const Skin s{ juce::Colour( 0xff1a1a1c ), juce::Colour( 0xff242427 ), juce::Colour( 0xff36363a ), juce::Colour( 0xffefebe3 ),
-                             juce::Colour( 0xff8f8c86 ), juce::Colour( 0xff8fb3d9 ),
-                             juce::Colour( 0xff8fb3d9 ), juce::Colour( 0xff36363a ), juce::Colour( 0xffd6d1c6 ), juce::Colour( 0xff242427 ),
+        static const Skin s{ OBZ_BRAND_NEUTRALS, juce::Colour( 0xffee7f9c ),
+                             juce::Colour( 0xffee7f9c ), juce::Colour( 0xff363b46 ), juce::Colour( 0xffd6d1c6 ), juce::Colour( 0xff242427 ),
                              juce::Colour( 0xffece7dd ), juce::Colour( 0xff1a1a1c ),
                              // pad grey, pad (with a sound), LCD glass, Rec red, Play green
-                             { juce::Colour( 0xff2c2c30 ), juce::Colour( 0xff4b4b50 ), juce::Colour( 0xffa9b58e ), juce::Colour( 0xffe5533d ),
+                             { juce::Colour( 0xff262a33 ), juce::Colour( 0xff464c59 ), juce::Colour( 0xffa9b58e ), juce::Colour( 0xfffc6269 ),
                                juce::Colour( 0xff6fbf73 ) },
                              KnobStyle::Ivory, 0.06f, 4.f,
-                             { "InstrumentSansSemiBold_ttf", "MichromaRegular_ttf", "ArchivoNarrowSemiBold_ttf", "InstrumentSansRegular_ttf",
-                               "InstrumentSansRegular_ttf", "ShareTechMonoRegular_ttf", "MichromaRegular_ttf" },
-                             { 0.f, 0.08f, 0.18f, 0.02f, 0.02f, 0.04f, 0.f } };
+                             OBZ_BRAND_FONTS, OBZ_BRAND_TRACKING };
         return s;
     }
     inline juce::Colour samplerAccent() { return concrete().accent; }

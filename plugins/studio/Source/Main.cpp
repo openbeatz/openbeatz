@@ -8,7 +8,7 @@ class StudioWindow : public juce::DocumentWindow
 {
 public:
     StudioWindow( StudioApp& app )
-        : DocumentWindow( "OB Studio " OBZ_STUDIO_VERSION, obz::house().bg, DocumentWindow::allButtons )
+        : DocumentWindow( "OB Studio " OBZ_STUDIO_VERSION, obz::studio().bg, DocumentWindow::allButtons )
     {
        #if JUCE_IOS
         setUsingNativeTitleBar( false );

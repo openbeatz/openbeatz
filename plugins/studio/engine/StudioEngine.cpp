@@ -16,8 +16,9 @@ namespace
 
 juce::Colour defaultTrackColour( int i )
 {
-    static const juce::uint32 palette[] = { 0xffe8b04a, 0xff6fbf73, 0xff6fa8dc, 0xffd9776a, 0xffb48ad8, 0xff5fc4b8,
-                                            0xffe3c565, 0xffd98aa9, 0xff9fb86a, 0xff7f9fd9, 0xffe0956a, 0xffa3a0d8 };
+    // OpenBeatz brand accents (plugins/common/OBZSkin.h, obz::brandc), plus one yellow
+    static const juce::uint32 palette[] = { 0xffe3af79, 0xffc4d85b, 0xff2f8fff, 0xffee7f9c, 0xffb58ee8, 0xff35d1cc,
+                                            0xffe68c61, 0xff829fff, 0xff23c9e8, 0xff9b30ff, 0xfff4d35e, 0xff6255ff };
     return juce::Colour( palette[(size_t)( ( i % 12 ) + 12 ) % 12] );
 }
 
