@@ -34,6 +34,8 @@ public:
 
     // shared actions (strips, menus)
     void pickTrack( int t );
+    // After an input is picked on an audio track with no effects yet: guitar, bass or mic? Loads OB Amp or OB Preamp ready to play.
+    void askWhatsPluggedIn( int t, const juce::String& inputName );
     void clipMenu( int t, int s );
     void trackMenu( int t );
     void importInto( int t, int s, const juce::File& f );

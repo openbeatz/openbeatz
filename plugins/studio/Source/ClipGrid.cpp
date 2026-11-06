@@ -64,7 +64,11 @@ public:
         {
             addAndMakeVisible( input );
             input.setTooltip( "What this track records: an input of your audio interface (mono), or a stereo pair" );
-            input.onChange = [this] { view.engine().setInput( t, input.getSelectedId() - 2 ); };
+            input.onChange = [this] {
+                const int sel = input.getSelectedId() - 2;
+                view.engine().setInput( t, sel );
+                if( sel != NoInput ) view.askWhatsPluggedIn( t, input.getText() );
+            };
             addAndMakeVisible( monitorB );
             monitorB.setTooltip( "Hear the input: Auto = while the track is armed, In = always, Off = never (use headphones!)" );
             monitorB.onClick = [this] {
@@ -799,6 +803,35 @@ void ClipGrid::addTrack( TrackType type )
     pickTrack( t );
     rebuild();
     viewport.setViewPosition( juce::jmax( 0, content.getWidth() - viewport.getWidth() ), 0 );
+}
+
+void ClipGrid::askWhatsPluggedIn( int t, const juce::String& inputName )
+{
+    if( engine().processor( t, 0 ) != nullptr ) return; // already set up: leave it alone
+    // what to load, and which of its starting sounds
+    struct Choice { const char* label; const char* id; const char* sound; };
+    static const Choice choices[] = {
+        { "Electric guitar", "amp", "Neo Soul Clean" },
+        { "Bass guitar", "amp", "Round Bass" },
+        { "Vocal mic", "preamp", "Warm Vocal" },
+        { "Acoustic guitar or instrument mic", "preamp", "Acoustic Guitar" },
+    };
+    juce::PopupMenu m;
+    m.addSectionHeader( "What's plugged into " + inputName + "?" );
+    for( int i = 0; i < (int)std::size( choices ); ++i ) m.addItem( i + 1, choices[i].label );
+    m.addItem( 99, "Keys, drum machine or line (nothing added)" );
+    m.showMenuAsync( menuAt( strips[t] ), [this, t]( int r ) {
+        if( r < 1 || r > (int)std::size( choices ) ) return;
+        const auto& c = choices[r - 1];
+        app.host->createInternal( c.id, [this, t, sound = juce::String( c.sound )]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) {
+            if( p == nullptr ) return;
+            for( int i = 0; i < p->getNumPrograms(); ++i )
+                if( p->getProgramName( i ) == sound ) { p->setCurrentProgram( i ); break; }
+            app.putPlugin( t, 0, std::move( p ) );
+            pickTrack( t );
+            app.say( "Ready: arm the track to play through it. Change the sound in its first effect slot." );
+        } );
+    } );
 }
 
 void ClipGrid::askName( const juce::String& title, const juce::String& start, std::function<void( juce::String )> done )
