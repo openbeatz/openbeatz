@@ -367,7 +367,7 @@ void StepGrid::mouseDown( const juce::MouseEvent& e )
 // The editor
 
 SplEditor::SplEditor( SplProcessor& p )
-    : AudioProcessorEditor( p ), proc( p ), pads( p ), wave( p ), steps( p )
+    : AudioProcessorEditor( p ), proc( p ), pads( p ), wave( p ), steps( p ), browser( p )
 {
     setLookAndFeel( &look );
     const auto& s = skin();
@@ -490,12 +490,15 @@ SplEditor::SplEditor( SplProcessor& p )
     eraseButton.onClick = [this] { proc.engine.setErase( !proc.engine.eraseOn() ); };
 
     // tabs
-    for( auto* t : { &sampleTab, &stepsTab, &setupTab } )
+    for( auto* t : { &sampleTab, &browseTab, &stepsTab, &setupTab } )
     {
         t->getProperties().set( "obzTab", true );
         addAndMakeVisible( *t );
     }
+    addChildComponent( browser );
+    browser.pickFolder = [this] { proc.pickSamplesFolder( [this] { bringBack(); } ); };
     sampleTab.onClick = [this] { showTab( 0 ); };
+    browseTab.onClick = [this] { showTab( 3 ); };
     stepsTab.onClick = [this] { showTab( 1 ); };
     setupTab.onClick = [this] { showTab( 2 ); };
 
@@ -507,7 +510,7 @@ SplEditor::SplEditor( SplProcessor& p )
     importButton.onClick = [this] { importFile(); };
     photosButton.onClick = [this] { importPhotos(); };
     folderButton.setTooltip( "Pick your samples folder (e.g. iCloud Drive > Samples) to browse from the KeyLab" );
-    folderButton.onClick = [this] { proc.pickSamplesFolder(); };
+    folderButton.onClick = [this] { proc.pickSamplesFolder( [this] { bringBack(); } ); };
     recordButton.setColour( juce::TextButton::buttonOnColourId, s.extra[3] );
     recordButton.onClick = [this] {
         if( proc.engine.recState() != RecState::Idle && proc.engine.recSource() == RecSource::Input ) { proc.engine.stopRecording(); return; }
@@ -577,6 +580,7 @@ SplEditor::SplEditor( SplProcessor& p )
 SplEditor::~SplEditor()
 {
     proc.setLearnTarget( -1 );
+    if( tab == 3 && proc.browsing() && !proc.keyLabConnected() ) proc.closeBrowser();
     setLookAndFeel( nullptr );
 }
 
@@ -595,7 +599,11 @@ void SplEditor::showTab( int t )
     sampleTab.setToggleState( t == 0, juce::dontSendNotification );
     stepsTab.setToggleState( t == 1, juce::dontSendNotification );
     setupTab.setToggleState( t == 2, juce::dontSendNotification );
+    browseTab.setToggleState( t == 3, juce::dontSendNotification );
     const bool smp = t == 0, stp = t == 1, set = t == 2;
+    if( t == 3 ) { proc.screenBrowseOpen(); browser.refresh(); }
+    else if( proc.browsing() && !proc.keyLabConnected() ) proc.closeBrowser();
+    browser.setVisible( t == 3 );
     wave.setVisible( smp );
     for( auto* b : { &importButton, &folderButton, &recordButton, &resampleButton, &zoomInButton, &zoomOutButton, &zoomTrimButton, &cropButton, &chopButton, &normButton,
                      &clearPadButton, &kitButton, &modeButton, &loopButton, &reverseButton, &voicingButton } )
@@ -665,6 +673,7 @@ void SplEditor::timerCallback()
         const bool selChanged = proc.selectedPad.load() != seenSel;
         seenUi = ui; seenEngine = en; seenSel = proc.selectedPad.load();
         refreshPadControls();
+        if( browser.isVisible() ) browser.refresh();
         if( selChanged ) wave.zoomAll();
         if( wave.isVisible() ) wave.repaint(); // a knob moved start / end: show it now
         playButton.setToggleState( e.isRunning(), juce::dontSendNotification );
@@ -844,6 +853,7 @@ void SplEditor::importFile()
 {
     chooser = std::make_unique<juce::FileChooser>( "Pick a sound or a video", juce::File(), media::filePatterns() );
     chooser->launchAsync( juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this]( const juce::FileChooser& fc ) {
+        bringBack();
         const auto url = fc.getURLResult();
         if( url.isEmpty() ) return;
         juce::File f = url.isLocalFile() ? url.getLocalFile() : juce::File();
@@ -940,7 +950,7 @@ void SplEditor::resized()
 
     auto right = rightArea;
     auto tabs = right.removeFromTop( 36 );
-    for( auto* t : { &sampleTab, &stepsTab, &setupTab } ) t->setBounds( tabs.removeFromLeft( 110 ) );
+    for( auto* t : { &sampleTab, &browseTab, &stepsTab, &setupTab } ) t->setBounds( tabs.removeFromLeft( juce::jmin( 120, tabs.getWidth() / 4 ) ) );
     if( learning ) { resetLearnButton.setBounds( tabs.removeFromRight( 84 ) ); tabs.removeFromRight( 6 ); clearLearnButton.setBounds( tabs.removeFromRight( 64 ) ); }
     right.removeFromTop( 8 );
     hint.setBounds( right.removeFromBottom( hint.isVisible() ? 24 : 0 ) );
@@ -987,6 +997,8 @@ void SplEditor::resized()
             knobs[i]->knob.setBounds( cell.withSizeKeepingCentre( juce::jmin( cell.getWidth() - 2, 90 ), cell.getHeight() ) );
         }
     }
+    else if( tab == 3 )
+        browser.setBounds( right );
     else if( tab == 1 )
     {
         auto row = right.removeFromTop( 32 );
@@ -1012,4 +1024,95 @@ void SplEditor::resized()
         right.removeFromTop( 16 );
         setupInfoArea = right.removeFromTop( 200 );
     }
+}
+
+void SplEditor::bringBack()
+{
+    // macOS gives the focus back to the host's main window when a file picker closes (OB Studio):
+    // put this window in front again
+    juce::Component::SafePointer<SplEditor> me( this );
+    juce::MessageManager::callAsync( [me] {
+        if( me != nullptr )
+            if( auto* w = me->getTopLevelComponent() ) w->toFront( true );
+    } );
+}
+
+// ---- Browse tab -----------------------------------------------------------------------------------
+
+BrowsePanel::BrowsePanel( SplProcessor& p ) : proc( p )
+{
+    for( auto* b : { &upButton, &folderButton, &hearButton, &loadButton, &emptyButton } ) addAndMakeVisible( *b );
+    addAndMakeVisible( list );
+    list.setRowHeight( 30 );
+    list.setColour( juce::ListBox::backgroundColourId, obz::concrete().field );
+    list.setColour( juce::ListBox::outlineColourId, obz::concrete().line );
+    list.setOutlineThickness( 1 );
+    upButton.onClick = [this] { proc.browseUp(); };
+    folderButton.setTooltip( "Pick your samples folder (e.g. iCloud Drive > Samples)" );
+    folderButton.onClick = [this] { if( pickFolder ) pickFolder(); };
+    hearButton.onClick = [this] { proc.browseSelect( proc.browseSelected() ); };
+    loadButton.setTooltip( "Put this sound on the picked pad (or double-tap it)" );
+    loadButton.onClick = [this] {
+        const int i = proc.browseSelected();
+        if( juce::isPositiveAndBelow( i, (int)proc.browseList().size() ) && !proc.browseList()[(size_t)i].isDir ) proc.browseOpenEntry( i );
+    };
+    emptyButton.setTooltip( "Put this sound on the next empty pad of this bank, then pick the next sound" );
+    emptyButton.onClick = [this] { proc.browseLoadToEmpty(); };
+}
+
+void BrowsePanel::refresh()
+{
+    const auto folder = proc.browseFolder().getFullPathName() + "|" + juce::String( (int)proc.browseList().size() );
+    if( folder != shownFolder ) { shownFolder = folder; list.updateContent(); }
+    const juce::ScopedValueSetter<bool> svs( syncing, true );
+    const int i = proc.browseSelected();
+    if( juce::isPositiveAndBelow( i, getNumRows() ) && list.getSelectedRow() != i )
+    {
+        list.selectRow( i, false, true );
+    }
+    upButton.setEnabled( proc.browseFolder() != proc.browseRoot() );
+    loadButton.setButtonText( "Load to " + padLabel( proc.selectedPad.load() ) );
+    list.repaint();
+    repaint();
+}
+
+void BrowsePanel::paintListBoxItem( int row, juce::Graphics& g, int w, int h, bool selected )
+{
+    const auto& s = obz::concrete();
+    if( !juce::isPositiveAndBelow( row, getNumRows() ) ) return;
+    const auto& e = proc.browseList()[(size_t)row];
+    if( selected ) { g.setColour( s.accent.withAlpha( 0.25f ) ); g.fillRect( 0, 0, w, h ); }
+    g.setColour( e.isDir ? s.accent : s.ink );
+    g.setFont( obz::font( s, obz::Face::Label, 15.f ) );
+    g.drawText( e.label, 12, 0, w - 24, h, juce::Justification::centredLeft, true );
+}
+
+void BrowsePanel::paint( juce::Graphics& g )
+{
+    const auto& s = obz::concrete();
+    g.setColour( s.muted );
+    g.setFont( obz::font( s, obz::Face::Label, 13.f ) );
+    auto r = getLocalBounds().removeFromTop( 36 ).withTrimmedLeft( 76 ).withTrimmedRight( 150 );
+    g.drawText( proc.browseFolder().getFileName(), r, juce::Justification::centredLeft, true );
+    g.drawText( "Tap a sound to hear it, double-tap to load it onto the picked pad",
+                getLocalBounds().removeFromBottom( 22 ), juce::Justification::centredLeft, true );
+}
+
+void BrowsePanel::resized()
+{
+    auto r = getLocalBounds();
+    auto top = r.removeFromTop( 36 );
+    upButton.setBounds( top.removeFromLeft( 70 ) );
+    folderButton.setBounds( top.removeFromRight( 140 ) );
+    r.removeFromTop( 8 );
+    r.removeFromBottom( 24 );
+    auto bottom = r.removeFromBottom( 40 );
+    r.removeFromBottom( 8 );
+    list.setBounds( r );
+    const int w = ( bottom.getWidth() - 12 ) / 3;
+    hearButton.setBounds( bottom.removeFromLeft( w ) );
+    bottom.removeFromLeft( 6 );
+    loadButton.setBounds( bottom.removeFromLeft( w ) );
+    bottom.removeFromLeft( 6 );
+    emptyButton.setBounds( bottom );
 }

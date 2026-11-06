@@ -68,6 +68,10 @@ knob rests), press = load it onto the picked pad (hit a pad first to pick it) or
 Buttons: Up (folder up / out), Hear (again), +Empty (load onto the next empty pad), Exit. iCloud
 files that aren't on the iPad yet download when you land on them.
 
+On the screen (also inside OB Studio): the **Browse** tab. Tap a sound to hear it, double-tap it (or
+Load to A01 ...) to put it on the picked pad, or Next empty pad to fill a kit pad after pad.
+Double-tap a folder to open it, Up to go back.
+
 ## MPK Mini Plus (its "MPC" program)
 
 Setup > Controller: Auto picks it when an MPK is plugged in (and no KeyLab), or choose it.

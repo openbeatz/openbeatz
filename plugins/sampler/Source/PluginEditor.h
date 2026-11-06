@@ -97,6 +97,32 @@ private:
     obzspl::SequenceView view;
 };
 
+// Your samples folder on the screen: tap a sound to hear it, double-tap (or Load) to put it on the
+// picked pad, "Next empty pad" to fill the kit one pad after another. Folders open with a double-tap.
+class BrowsePanel : public juce::Component, private juce::ListBoxModel
+{
+public:
+    explicit BrowsePanel( SplProcessor& p );
+    void refresh(); // the folder or the list changed
+    void resized() override;
+    void paint( juce::Graphics& ) override;
+    std::function<void()> pickFolder;
+
+private:
+    int getNumRows() override { return (int)proc.browseList().size(); }
+    void paintListBoxItem( int row, juce::Graphics&, int w, int h, bool selected ) override;
+    void listBoxItemClicked( int row, const juce::MouseEvent& ) override { proc.browseSelect( row ); }
+    void listBoxItemDoubleClicked( int row, const juce::MouseEvent& ) override { proc.browseOpenEntry( row ); }
+    void returnKeyPressed( int row ) override { proc.browseOpenEntry( row ); }
+    void selectedRowsChanged( int row ) override { if( !syncing && row >= 0 && row != proc.browseSelected() ) proc.browseSelect( row ); }
+
+    SplProcessor& proc;
+    juce::ListBox list{ "Sounds", this };
+    juce::TextButton upButton{ "Up" }, folderButton{ "Samples folder" }, hearButton{ "Hear" }, loadButton{ "Load to pad" }, emptyButton{ "Next empty pad" };
+    juce::String shownFolder;
+    bool syncing = false;
+};
+
 class SplEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -159,7 +185,9 @@ private:
     juce::TextButton repeatButton{ "Note repeat" }, fullButton{ "Full level" }, sixteenButton{ "16 levels" }, eraseButton{ "Erase" };
 
     // tabs
-    juce::TextButton sampleTab{ "Sample" }, stepsTab{ "Steps" }, setupTab{ "Setup" };
+    juce::TextButton sampleTab{ "Sample" }, browseTab{ "Browse" }, stepsTab{ "Steps" }, setupTab{ "Setup" };
+    BrowsePanel browser;
+    void bringBack(); // a system file picker closed: this window to the front again (inside OB Studio too)
     int tab = 0;
     juce::TextButton importButton{ "Import" }, photosButton{ "From Photos" }, folderButton{ "Samples folder" }, recordButton{ "Record" }, resampleButton{ "Resample" };
     juce::TextButton zoomInButton{ "Zoom +" }, zoomOutButton{ "Zoom -" }, zoomTrimButton{ "Fit trim" }, cropButton{ "Crop" }, chopButton{ "Chop" },
