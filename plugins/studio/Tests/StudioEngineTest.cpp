@@ -61,6 +61,66 @@ struct GainProc : juce::AudioProcessor
     void setStateInformation( const void*, int ) override {}
 };
 
+// counts the notes an instrument is holding (and whether the pedal is down)
+struct NoteProbe : GainProc
+{
+    int held = 0;
+    bool pedal = false;
+    bool acceptsMidi() const override { return true; }
+    void processBlock( juce::AudioBuffer<float>& b, juce::MidiBuffer& midi ) override
+    {
+        b.clear();
+        for( const auto meta : midi )
+        {
+            const auto m = meta.getMessage();
+            if( m.isNoteOn() ) ++held;
+            else if( m.isNoteOff() ) held = juce::jmax( 0, held - 1 );
+            else if( m.isSustainPedalOn() ) pedal = true;
+            else if( m.isSustainPedalOff() ) pedal = false;
+            else if( m.isAllNotesOff() ) held = 0;
+        }
+    }
+};
+
+// a note you start on one track ends on that track, even if you pick another one before letting go
+static void stuckNotes()
+{
+    Rig r;
+    auto& e = r.e;
+    const int a = e.addTrack( TrackType::Midi ), b = e.addTrack( TrackType::Midi );
+    e.setProcessor( a, InstrumentSlot, std::make_unique<NoteProbe>() );
+    e.setProcessor( b, InstrumentSlot, std::make_unique<NoteProbe>() );
+    auto* pa = dynamic_cast<NoteProbe*>( e.processor( a, InstrumentSlot ) );
+    auto* pb = dynamic_cast<NoteProbe*>( e.processor( b, InstrumentSlot ) );
+    e.selectTrack( a );
+    e.addLiveMidi( juce::MidiMessage::controllerEvent( 1, 64, 127 ) );
+    e.addLiveMidi( juce::MidiMessage::noteOn( 1, 60, 0.8f ) );
+    r.run( 4 );
+    CHECK( pa->held == 1 && pa->pedal && pb->held == 0 );
+    e.selectTrack( b );
+    e.addLiveMidi( juce::MidiMessage::noteOff( 1, 60 ) );
+    e.addLiveMidi( juce::MidiMessage::controllerEvent( 1, 64, 0 ) );
+    r.run( 4 );
+    CHECK( pa->held == 0 && !pa->pedal );
+    CHECK( pb->held == 0 );
+    // arming a track mid-note works the same way
+    e.addLiveMidi( juce::MidiMessage::noteOn( 1, 62, 0.8f ) );
+    r.run( 4 );
+    CHECK( pb->held == 1 );
+    e.setArm( a, true );
+    e.addLiveMidi( juce::MidiMessage::noteOff( 1, 62 ) );
+    r.run( 4 );
+    CHECK( pb->held == 0 );
+    // Stop twice: everything off
+    e.addLiveMidi( juce::MidiMessage::noteOn( 1, 64, 0.8f ) );
+    r.run( 4 );
+    CHECK( pa->held == 1 );
+    e.stop();
+    r.run( 2 );
+    CHECK( pa->held == 0 );
+    std::cout << "stuck notes: ok" << std::endl;
+}
+
 static void audioClip()
 {
     Rig r;
@@ -312,6 +372,7 @@ int main()
     scenesAndRecord();
     takeAndExport();
     memoryFull();
+    stuckNotes();
     std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
     return failures == 0 ? 0 : 1;
 }

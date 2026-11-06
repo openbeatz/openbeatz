@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.3)
+## What it does (version 1.4)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -25,6 +25,9 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   - your plugins: **AUv3** on iPad; **AU, AUv3 and VST3** on the Mac (instruments = VSTi). Press
     Plugins and scan once; they then show up in the slot menus by maker.
   - 4 effect slots per track and 4 on the master (Master FX).
+- **Stuck notes**: a note you start on a track always ends on that track, even if you pick or arm
+  another track before letting go (the sustain pedal too). Press **Stop twice** to silence every
+  instrument if anything still hangs.
 - **Mixer**: volume, pan, mute, solo, arm, meters, master volume.
 - **Takes and export.** The red **Take** button records everything you hear (without the click) as a
   32-bit float WAV at your interface's sample rate, optionally with every track as its own file

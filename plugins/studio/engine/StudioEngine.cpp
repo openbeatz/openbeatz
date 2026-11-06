@@ -830,6 +830,9 @@ void StudioEngine::stop()
 {
     {
         const juce::ScopedLock sl( lock );
+        // Stop while already stopped: silence every instrument (stuck notes, hanging pedals)
+        if( !running.load() && !countingIn.load() )
+            for( int t = 0; t < trackCount.load(); ++t ) tracks[(size_t)t]->panic = true;
         for( int t = 0; t < trackCount.load(); ++t )
         {
             auto& k = *tracks[(size_t)t];
@@ -1218,7 +1221,44 @@ void StudioEngine::renderTrack( Track& k, int ti, int n, const float* const* inp
     }
     else renderSegment( k, 0, n, inL, inR, liveIn );
 
-    if( hearsLive ) for( const auto meta : live ) k.midi.addEvent( meta.getMessage(), meta.samplePosition );
+    for( const auto meta : live )
+    {
+        const auto m = meta.getMessage();
+        const int ch = juce::jlimit( 1, 16, m.getChannel() ) - 1;
+        if( hearsLive )
+        {
+            if( m.isNoteOn() ) k.liveHeld[(size_t)ch].set( (size_t)m.getNoteNumber() );
+            else if( m.isNoteOff() ) k.liveHeld[(size_t)ch].reset( (size_t)m.getNoteNumber() );
+            else if( m.isSustainPedalOn() ) k.liveSustain.set( (size_t)ch );
+            else if( m.isSustainPedalOff() ) k.liveSustain.reset( (size_t)ch );
+            k.midi.addEvent( m, meta.samplePosition );
+        }
+        else if( m.isNoteOff() && k.liveHeld[(size_t)ch].test( (size_t)m.getNoteNumber() ) )
+        {
+            k.liveHeld[(size_t)ch].reset( (size_t)m.getNoteNumber() ); // the note started here: it ends here
+            k.midi.addEvent( m, meta.samplePosition );
+        }
+        else if( m.isSustainPedalOff() && k.liveSustain.test( (size_t)ch ) )
+        {
+            k.liveSustain.reset( (size_t)ch );
+            k.midi.addEvent( m, meta.samplePosition );
+        }
+        else if( m.isAllNotesOff() || m.isAllSoundOff() ) k.midi.addEvent( m, meta.samplePosition );
+    }
+    if( k.panic )
+    {
+        k.panic = false;
+        for( int ch = 1; ch <= 16; ++ch )
+        {
+            k.midi.addEvent( juce::MidiMessage::controllerEvent( ch, 64, 0 ), 0 );
+            k.midi.addEvent( juce::MidiMessage::allNotesOff( ch ), 0 );
+            k.midi.addEvent( juce::MidiMessage::allSoundOff( ch ), 0 );
+            for( int n = 0; n < 128; ++n )
+                if( k.liveHeld[(size_t)ch - 1].test( (size_t)n ) ) k.midi.addEvent( juce::MidiMessage::noteOff( ch, n ), 0 );
+        }
+        for( auto& h : k.liveHeld ) h.reset();
+        k.liveSustain.reset();
+    }
 
     // input monitoring
     const bool hearInput = k.type == TrackType::Audio && inL != nullptr

@@ -23,6 +23,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <array>
+#include <bitset>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -207,6 +208,11 @@ private:
         std::array<std::unique_ptr<Hosted>, MaxInserts> inserts;
         juce::AudioBuffer<float> buffer;      // this block's sound
         juce::MidiBuffer midi;                // this block's notes
+        // your keyboard's notes and sustain pedal held on this track: their note-offs (pedal up) come
+        // here even if you pick or arm another track before letting go
+        std::array<std::bitset<128>, 16> liveHeld;
+        std::bitset<16> liveSustain;
+        bool panic = false;                   // all notes off at the next block (Stop pressed twice)
         juce::LinearSmoothedValue<float> gainL, gainR;
         std::atomic<float> meter{ 0.f };
         std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> stem;
