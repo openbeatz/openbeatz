@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzStage VERSION 2.13.0 LANGUAGES C CXX)
+project(OpenBeatzStage VERSION 2.14.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -90,7 +90,9 @@ endif()
 # set these in CI or for a public build. Same options as plugins/epiano.
 set(OBZ_STUDIO_BANK "" CACHE FILEPATH "Private Studio sample bank to bundle (local builds only)")
 set(OBZ_STUDIO_REED_BANK "" CACHE FILEPATH "Private Studio Reed sample bank to bundle (local builds only)")
-foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank")
+set(OBZ_TINE3_BANK "" CACHE FILEPATH "Private Tine 3.0 sample bank to bundle (local builds only)")
+set(OBZ_REED3_BANK "" CACHE FILEPATH "Private Reed 3.0 sample bank to bundle (local builds only)")
+foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank" "OBZ_TINE3_BANK;tine3.obzbank" "OBZ_REED3_BANK;reed3.obzbank")
     list(GET pair 0 var)
     list(GET pair 1 bundled)
     if(${var})
