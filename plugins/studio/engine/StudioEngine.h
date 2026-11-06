@@ -1,0 +1,309 @@
+// OpenBeatz Studio engine: the heart of the recording app, with no screen (so it can be tested alone).
+//
+// A clip grid:
+//   - Tracks (up to 16), each Audio or MIDI. Audio tracks record an input of your audio interface
+//     (guitar, keys, vocals ...); MIDI tracks record notes and play them on the track's instrument.
+//   - Each track has 8 clip slots (rows = scenes). A clip loops; one clip per track plays at a time.
+//     Clips start, stop and finish recording on the next bar (or beat, 2 or 4 bars, or right away).
+//   - Each track runs an instrument (MIDI tracks) and up to 4 effects: OpenBeatz instruments or any
+//     AUv3 / AU / VST3 plugin. The master has 4 effect slots too.
+//   - Volume, pan, mute, solo, arm, input monitoring, meters, metronome and count-in.
+//   - The take recorder writes everything you hear (and, if you like, each track on its own) to
+//     32-bit float WAV files while you play; the exporter then makes WAV / AIFF / FLAC / MP3 files at
+//     the sample rate and bit depth you choose.
+//
+// Threads: every public call is made from the message thread (or any thread) and takes the engine's
+// lock for a moment; process() runs on the audio thread holding the same lock (like JUCE's own
+// AudioProcessorPlayer). Plugins are created and prepared outside the lock and swapped in under it.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <array>
+#include <bitset>
+#include <atomic>
+#include <memory>
+#include <vector>
+
+namespace obzstudio
+{
+constexpr int MaxTracks = 16, NumScenes = 8, MaxInserts = 4;
+constexpr int InstrumentSlot = -1;   // slot index of a track's instrument (inserts are 0..MaxInserts-1)
+constexpr int MasterTrack = -1;      // track index of the master bus (effects only)
+
+enum class TrackType { Audio, Midi };
+enum class ClipState { Empty, Recording, Playing, Stopped };
+enum class Pending { None, Record, Close, Play, Stop };
+enum class Monitor { Auto, In, Off };          // Auto: hear the input while the track is armed
+enum class Quantize { None, Beat, Bar, TwoBars, FourBars };
+enum class NoteGrid { Off, Eighth, Sixteenth, ThirtySecond }; // MIDI record quantize
+
+// Audio input of a track: -1 = none; 0..63 = one input (mono, heard in the middle);
+// StereoBase + n = inputs n and n + 1 as a stereo pair.
+constexpr int NoInput = -1, StereoBase = 1000;
+
+struct ClipStatus
+{
+    ClipState state = ClipState::Empty;
+    Pending pending = Pending::None;
+    bool midi = false, overdub = false;
+    double beats = 0;      // length in beats (MIDI and audio recorded here); 0 while recording
+    float progress = 0.f;  // where playback / recording is, 0-1
+};
+
+struct MidiEvent { double beat = 0; juce::uint8 data[3]{}; juce::uint8 size = 0; };
+
+class StudioEngine : public juce::AudioPlayHead
+{
+public:
+    StudioEngine();
+    ~StudioEngine() override;
+
+    // poolMinutes: recording memory for all audio clips together (stereo, at the device's rate).
+    void prepare( double sampleRate, int maxBlockSize, double poolMinutes = 20.0 );
+    void release();
+    double sampleRate() const { return sr; }
+    int blockSize() const { return maxBlock; }
+
+    // ---- tracks ----
+    int numTracks() const { return trackCount.load(); }
+    int addTrack( TrackType type, const juce::String& name = {} );   // returns its index or -1 (full)
+    std::vector<std::unique_ptr<juce::AudioProcessor>> removeTrack( int t ); // returns its plugins: delete on the message thread
+    void moveTrack( int from, int to );
+    TrackType trackType( int t ) const;
+    juce::String trackName( int t ) const;
+    void setTrackName( int t, const juce::String& n );
+    juce::Colour trackColour( int t ) const;
+    void setTrackColour( int t, juce::Colour c );
+    void setVolume( int t, float dB );    // -70 (= off) .. +6; MasterTrack for the master
+    float volume( int t ) const;
+    void setPan( int t, float pan );      // -1 .. 1
+    float pan( int t ) const;
+    void setMute( int t, bool m );
+    bool mute( int t ) const;
+    void setSolo( int t, bool s );
+    bool solo( int t ) const;
+    void setArm( int t, bool a );
+    bool arm( int t ) const;
+    void setInput( int t, int input );    // see NoInput / StereoBase
+    int input( int t ) const;
+    void setMonitor( int t, Monitor m );
+    Monitor monitor( int t ) const;
+    float peak( int t ) const;            // meter, 0..1+ (decays); MasterTrack for the master
+    void selectTrack( int t );            // MIDI from your keyboard goes to armed MIDI tracks, or else to this one
+    int selectedTrack() const { return selected.load(); }
+    void selectScene( int s ) { selectedScene = juce::jlimit( 0, NumScenes - 1, s ); }
+    int selectedSceneIndex() const { return selectedScene.load(); }
+
+    // ---- instruments and effects (message thread) ----
+    // Puts p into a slot (InstrumentSlot or 0..MaxInserts-1; track may be MasterTrack for effects).
+    // p is prepared here. Returns what was there before (delete it on the message thread). nullptr empties.
+    std::unique_ptr<juce::AudioProcessor> setProcessor( int track, int slot, std::unique_ptr<juce::AudioProcessor> p );
+    juce::AudioProcessor* processor( int track, int slot ) const;
+    void setBypass( int track, int slot, bool b );
+    bool bypass( int track, int slot ) const;
+
+    // ---- clips ----
+    ClipStatus clip( int t, int s ) const;
+    void launchClip( int t, int s );      // play / stop / record / finish recording, like tapping a slot on screen
+    void launchScene( int s );
+    void stopTrack( int t );
+    void stopAllClips();
+    void sessionRecord();                 // the big Rec: armed tracks record into the picked scene, or overdub MIDI
+    void deleteClip( int t, int s );
+    void duplicateClip( int t, int s );   // into the next empty slot below
+    // Copies a clip's audio out (message thread, for saving / exporting). False if it's not an audio clip.
+    bool clipAudio( int t, int s, juce::AudioBuffer<float>& out, double& beats ) const;
+    // Puts audio into a slot (stopped clip). beats: its length in beats (0 = work it out from the tempo).
+    bool setClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats = 0 );
+    std::vector<MidiEvent> clipMidi( int t, int s, double& beats ) const;
+    bool setClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats );
+    juce::String clipName( int t, int s ) const;
+    void setClipName( int t, int s, const juce::String& n );
+
+    // ---- transport ----
+    void play();                          // start the clock (clips you launched start with it)
+    void stop();                          // stop everything; recordings in progress are kept
+    bool isPlaying() const { return running.load(); }
+    bool isCountingIn() const { return countingIn.load(); }
+    bool setTempo( double bpm );          // false while there are audio clips (no time-stretching yet)
+    double tempo() const { return bpm.load(); }
+    void tapTempo();
+    void setMetronome( bool on ) { click = on; }
+    bool metronome() const { return click.load(); }
+    void setCountIn( bool on ) { countIn = on; }
+    bool countInOn() const { return countIn.load(); }
+    void setQuantize( Quantize q ) { quant = (int)q; }
+    Quantize quantize() const { return (Quantize)quant.load(); }
+    void setRecordBars( int bars ) { recordBars = juce::jlimit( 0, 64, bars ); } // 0 = press again to finish
+    int recordLength() const { return recordBars.load(); }
+    void setNoteGrid( NoteGrid g ) { noteGrid = (int)g; }
+    NoteGrid noteGrid_() const { return (NoteGrid)noteGrid.load(); }
+    void setLatency( int samples ) { latency = juce::jmax( 0, samples ); } // input + output delay, kept out of recordings
+    int bar() const { return barNow.load(); }   // 1, 2 ... (0 while stopped, negative counting in)
+    int beat() const { return beatNow.load(); } // 1-4
+    double beatPosition() const { return beatPos.load(); }
+    float memoryUsed() const { return memUsed.load(); }  // 0-1 of the recording memory
+    bool hasAudioClips() const;
+    juce::String takeMessage(); // latest event worth telling the user ("Track 2: memory full") or empty
+
+    // ---- take recorder: everything you hear, to a 32-bit float WAV (plus stems if asked) ----
+    bool startTake( const juce::File& file, bool stems );   // starts the clock too
+    void stopTake();
+    bool isTakeRecording() const { return takeOn.load(); }
+    double takeSeconds() const { return takeSamples.load() / sr; }
+    juce::File currentTakeFile() const { return takeFile; }
+
+    // ---- live MIDI (any thread) ----
+    void addLiveMidi( const juce::MidiMessage& m );         // from your keyboards (timestamped now)
+    juce::MidiKeyboardState keyboardState;                  // the on-screen keyboard
+
+    std::atomic<int> changed{ 0 }; // bumped when anything the screen shows changes
+
+    // ---- audio thread ----
+    void process( const float* const* inputs, int numInputs, float* const* outputs, int numOutputs, int numSamples );
+
+    // AudioPlayHead: plugins see the tempo and where the song is.
+    juce::Optional<PositionInfo> getPosition() const override;
+
+private:
+    struct Clip
+    {
+        ClipState state = ClipState::Empty;
+        Pending pending = Pending::None;
+        juce::int64 pendingAt = 0;
+        bool midi = false, overdub = false;
+        juce::int64 length = 0;     // samples (audio), or samples at the current tempo (MIDI)
+        double beats = 0;           // MIDI length in beats (audio: beats at the tempo it was made in)
+        juce::int64 recStart = 0, anchor = 0, tail = 0;
+        int fade = 0;               // >0 fading out (samples left)
+        std::vector<int> blocks;
+        std::vector<MidiEvent> events;
+        std::array<std::array<bool, 128>, 16> held{}, sounding{};
+        std::array<std::array<float, 128>, 16> shift{}; // MIDI record quantize: how far each held note moved
+        bool anySounding = false;
+        juce::String name;
+    };
+    struct Hosted
+    {
+        std::unique_ptr<juce::AudioProcessor> proc;
+        juce::AudioBuffer<float> buffer;
+        juce::MidiBuffer midi;
+        bool bypass = false;
+    };
+    struct Track
+    {
+        TrackType type = TrackType::Audio;
+        juce::String name;
+        juce::Colour colour;
+        float volumeDb = 0.f, panPos = 0.f;
+        bool muted = false, soloed = false, armed = false;
+        int inputSel = NoInput;
+        Monitor mon = Monitor::Auto;
+        std::array<Clip, NumScenes> clips;
+        std::unique_ptr<Hosted> instrument;
+        std::array<std::unique_ptr<Hosted>, MaxInserts> inserts;
+        juce::AudioBuffer<float> buffer;      // this block's sound
+        juce::MidiBuffer midi;                // this block's notes
+        // your keyboard's notes and sustain pedal held on this track: their note-offs (pedal up) come
+        // here even if you pick or arm another track before letting go
+        std::array<std::bitset<128>, 16> liveHeld;
+        std::bitset<16> liveSustain;
+        bool panic = false;                   // all notes off at the next block (Stop pressed twice)
+        juce::LinearSmoothedValue<float> gainL, gainR;
+        std::atomic<float> meter{ 0.f };
+        std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> stem;
+    };
+
+    Track* tr( int t ) const { return juce::isPositiveAndBelow( t, trackCount.load() ) ? tracks[(size_t)t].get() : nullptr; }
+    std::unique_ptr<Hosted>* slotPtr( int track, int slot ) const;
+    void prepareHosted( Hosted& h );
+    void prepareTrack( Track& k );
+    void bump() { ++changed; }
+    void say( const juce::String& s );
+
+    // timing
+    void setBarLength( double bpmWanted );
+    juce::int64 unitLength() const;
+    juce::int64 nextBoundary( juce::int64 from ) const;
+    void startClock( bool withCountIn );
+    juce::int64 now() const { return pos; }
+
+    // clips (lock held)
+    void launch( int t, int s, bool fromScene );
+    void startRecording( Track& k, Clip& c, juce::int64 at );
+    void closeRecording( Track& k, Clip& c, juce::int64 at );
+    void startPlaying( Track& k, int s, juce::int64 at );
+    void stopClip( Clip& c, bool now );
+    void clearClip( Clip& c );
+    int playingSlot( const Track& k ) const;  // the slot playing or recording, -1 if none
+    void applyPending( Track& k, int s, juce::int64 at );
+
+    // audio
+    int allocBlock();
+    void freeBlocks( Clip& c );
+    bool ensureBlocks( Clip& c, juce::int64 samples );
+    float* blockData( int b, int ch ) { return pool.data() + ( (size_t)b * 2 + (size_t)ch ) * (size_t)BlockLen; }
+    const float* blockData( int b, int ch ) const { return pool.data() + ( (size_t)b * 2 + (size_t)ch ) * (size_t)BlockLen; }
+    void renderTrack( Track& k, int ti, int n, const float* const* inputs, int numInputs );
+    void renderSegment( Track& k, int from, int to, const float* inL, const float* inR, const juce::MidiBuffer& live );
+    void recordMidi( Clip& c, const juce::MidiMessage& m, juce::int64 at, juce::int64 offset );
+    void playMidi( Clip& c, juce::MidiBuffer& out, juce::int64 from, int n, int startSample );
+    void notesOff( Clip& c, juce::MidiBuffer& out, int samplePos );
+    void runHosted( Hosted& h, juce::AudioBuffer<float>& io, juce::MidiBuffer& midi, int n );
+    void addClick( float* l, float* r, int n );
+
+    static constexpr int BlockLen = 16384, SeamLen = 256, FadeLen = 240, MaxEvents = 8192;
+
+    juce::CriticalSection lock;
+    double sr = 48000.0;
+    int maxBlock = 512;
+    bool prepared = false;
+
+    std::vector<float> pool;
+    std::vector<int> freeList;
+    int numBlocks = 0;
+    std::vector<float> seam; // scratch for loop seams
+
+    std::array<std::unique_ptr<Track>, MaxTracks> tracks;
+    std::atomic<int> trackCount{ 0 }, selected{ 0 }, selectedScene{ 0 };
+    std::array<std::unique_ptr<Hosted>, MaxInserts> masterFx;
+    float masterDb = 0.f;
+    juce::LinearSmoothedValue<float> masterGain;
+    std::atomic<float> masterMeter{ 0.f };
+    juce::AudioBuffer<float> mix, inputScratch;
+
+    // clock
+    std::atomic<double> bpm{ 110.0 }, beatPos{ 0.0 };
+    std::atomic<bool> running{ false }, countingIn{ false }, click{ false }, countIn{ false };
+    std::atomic<int> quant{ (int)Quantize::Bar }, recordBars{ 0 }, noteGrid{ (int)NoteGrid::Off }, latency{ 0 };
+    std::atomic<int> barNow{ 0 }, beatNow{ 0 };
+    std::atomic<float> memUsed{ 0.f };
+    std::atomic<bool> memFull{ false }, memFullSeen{ false };
+    juce::int64 barLen = 0, beatLen = 0, pos = 0, clock = 0, blockPos = 0;
+    std::vector<juce::int64> taps;
+    float clickPhase = 0.f, clickEnv = 0.f, clickFreq = 1000.f;
+
+    // live MIDI
+    juce::MidiMessageCollector collector;
+    juce::MidiBuffer live, keyboardMidi;
+
+    // take recorder
+    juce::TimeSliceThread writerThread{ "OB Studio recorder" };
+    std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> take;
+    std::atomic<bool> takeOn{ false };
+    std::atomic<juce::int64> takeSamples{ 0 };
+    juce::File takeFile;
+
+    juce::CriticalSection msgLock;
+    juce::String message;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( StudioEngine )
+};
+
+// Track colours (a soft palette that suits the OpenBeatz skins).
+juce::Colour defaultTrackColour( int index );
+} // namespace obzstudio

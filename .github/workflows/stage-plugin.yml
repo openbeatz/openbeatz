@@ -1,0 +1,60 @@
+# Builds OB Stage (every instrument + the looper): the Linux smoke test (also runs the looper engine
+# test), a Mac AU + app build with auval, and an unsigned iPad compile check.
+# To put it on your own iPad, use plugins/stage/ios/open-in-xcode.sh on your Mac.
+name: Stage plugin
+
+on:
+  push:
+    paths:
+      - 'plugins/stage/**'
+      - 'plugins/looper/**'
+      - 'plugins/common/**'
+      - '.github/workflows/stage-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the smoke tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2-dev libxinerama-dev libxrandr-dev libxcursor-dev libgl1-mesa-dev libfreetype6-dev libfontconfig1-dev
+          cmake -S plugins/looper -B build/looper -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/looper -j4
+          build/looper/LoopEngineTest_artefacts/Release/LoopEngineTest
+          cmake -S plugins/stage -B build/stage -DOBZ_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/stage --target OpenBeatzStageTest -j4
+          build/stage/OpenBeatzStageTest_artefacts/Release/OpenBeatzStageTest
+
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AU and standalone app
+        run: |
+          cmake -S plugins/stage -B build/stage -G Xcode
+          cmake --build build/stage --config Release -- -quiet
+      - name: Check the AU loads
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/stage/OpenBeatzStage_artefacts/Release/AU/OpenBeatz Stage.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu ObSt Obtz
+
+  ipad:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app + AUv3 for iPad (unsigned)
+        run: |
+          cmake -S plugins/stage -B build/stage-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build/stage-ios --config Release --target OpenBeatzStage_Standalone -- \
+            -sdk iphoneos -quiet CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO

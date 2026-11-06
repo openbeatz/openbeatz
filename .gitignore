@@ -1,0 +1,14 @@
+# Build output
+/build/
+build-*/
+__pycache__/
+.DS_Store
+
+# Studio sample banks are recordings of private instruments: never commit them.
+*.obzbank
+*.wav
+*.aif
+*.aiff
+*.flac
+*.sfz
+*.dspreset
