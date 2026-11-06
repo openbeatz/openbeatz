@@ -144,6 +144,7 @@ private:
     void importPhotos();
     void exportBeat();
     void chopMenu();
+    void kitMenu();
     juce::String lcdLine() const;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -188,7 +189,7 @@ private:
     int tab = 0;
     juce::TextButton importButton{ "Import" }, photosButton{ "From Photos" }, folderButton{ "Samples folder" }, recordButton{ "Record" }, resampleButton{ "Resample" };
     juce::TextButton zoomInButton{ "Zoom +" }, zoomOutButton{ "Zoom -" }, zoomTrimButton{ "Fit trim" }, cropButton{ "Crop" }, chopButton{ "Chop" },
-        normButton{ "Normalise" }, clearPadButton{ "Clear pad" }, kitButton{ "Starter kit" };
+        normButton{ "Normalise" }, clearPadButton{ "Clear pad" }, kitButton{ "Kits" };
     juce::TextButton barButtons[obzspl::MaxBars];
     juce::TextButton clearRowButton{ "Clear pad's hits" };
     juce::TextButton exportButton{ "Export beat (WAV)" }, learnButton{ "MIDI Learn" }, clearLearnButton{ "Clear" }, resetLearnButton{ "Reset all" };

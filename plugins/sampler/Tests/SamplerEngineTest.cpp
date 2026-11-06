@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "SamplerEngine.h"
-#include "StarterKit.h"
+#include "Kits.h"
 
 #include <cstdio>
 
@@ -92,6 +92,34 @@ int main()
             allOk &= s != nullptr && s->frames() > 1000 && s->audio.getMagnitude( 0, 0, s->frames() ) > 0.5f;
         }
         check( allOk, "starter kit: 16 sounds built" );
+    }
+    // ---- the built-in kits ----
+    {
+        bool allOk = true, finite = true, names = true;
+        for( int k = 0; k < kits::count(); ++k )
+            for( auto& p : kits::padsOf( k ) )
+            {
+                auto s = kits::make( p.id, SR );
+                allOk &= s != nullptr && s->frames() > 1000 && s->builtin == p.id;
+                if( s == nullptr ) { std::printf( "   missing %s\n", p.id ); continue; }
+                names &= s->name == p.name;
+                for( int c = 0; c < s->audio.getNumChannels(); ++c )
+                    for( int i = 0; i < s->frames(); ++i ) finite &= std::isfinite( s->audio.getSample( c, i ) );
+                const float pk = s->audio.getMagnitude( 0, s->frames() );
+                allOk &= pk > 0.5f && pk < 0.95f;
+            }
+        check( kits::count() == 5 && allOk, "kits: 5 kits x 16 sounds, all built, peak about -1 dB" );
+        check( finite && names, "...every sample finite, every name right" );
+        check( kits::make( "no-such-sound" ) == nullptr, "...an unknown id builds nothing" );
+        bool beatsOk = true;
+        for( int k = 0; k < kits::count(); ++k )
+        {
+            const auto v = kits::beat( k, 16 );
+            beatsOk &= v.bars == 2 && v.events.size() > 12;
+            for( auto& ev : v.events ) beatsOk &= ev.pad >= 16 && ev.pad < 32 && ev.tick >= 0 && ev.tick < v.bars * TicksPerBar;
+            for( size_t i = 1; i < v.events.size(); ++i ) beatsOk &= v.events[i - 1].tick <= v.events[i].tick;
+        }
+        check( beatsOk, "...each kit has a two-bar beat on its own bank" );
     }
 
     SamplerEngine e;
