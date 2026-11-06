@@ -46,6 +46,22 @@ int main()
     double beats = 0;
     CHECK( e.clipMidi( m, 0, beats ).size() == 2 && beats == 4.0 );
 
+    // an edit in the clip editor is one step
+    {
+        auto edited = notes;
+        edited[0].data[1] = 72; edited[1].data[1] = 72;
+        CHECK( e.editClipMidi( m, 0, edited, 8.0 ) );
+        tap();
+        CHECK( h.undoName() == "edit notes" );
+        h.undo();
+        auto back = e.clipMidi( m, 0, beats );
+        CHECK( back.size() == 2 && back[0].data[1] == 60 && beats == 4.0 );
+        h.redo();
+        back = e.clipMidi( m, 0, beats );
+        CHECK( back.size() == 2 && back[0].data[1] == 72 && beats == 8.0 );
+        h.undo();
+    }
+
     // delete, rename
     e.setClipName( m, 0, "Chords" );
     tap();

@@ -812,6 +812,71 @@ void StudioEngine::setClipName( int t, int s, const juce::String& n )
         }
 }
 
+bool StudioEngine::editClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats )
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Midi || beats <= 0 ) return false;
+    {
+        const auto st = clip( t, s );
+        if( st.state == ClipState::Empty || st.state == ClipState::Recording ) return setClipMidi( t, s, events, beats );
+    }
+    willChangeClip( t, s, "edit notes" );
+    auto sorted = events;
+    std::stable_sort( sorted.begin(), sorted.end(), []( const MidiEvent& a, const MidiEvent& b ) { return a.beat < b.beat; } );
+    if( (int)sorted.size() > MaxEvents ) sorted.resize( (size_t)MaxEvents );
+    sorted.reserve( MaxEvents );
+    {
+        const juce::ScopedLock sl( lock );
+        auto& c = k->clips[(size_t)s];
+        c.events.swap( sorted ); // the old list is freed below, outside the lock
+        c.beats = beats;
+        c.length = (juce::int64)std::llround( beats * (double)beatLen );
+        c.flush = true;
+        c.version = ++stamps;
+    }
+    bump();
+    return true;
+}
+
+bool StudioEngine::editClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats )
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Audio || audio.getNumSamples() == 0 ) return false;
+    {
+        const auto st = clip( t, s );
+        if( st.state == ClipState::Empty || st.state == ClipState::Recording ) return setClipAudio( t, s, audio, beats );
+    }
+    willChangeClip( t, s, "edit audio" );
+    const juce::int64 len = audio.getNumSamples();
+    const int need = (int)( ( len + BlockLen - 1 ) / BlockLen );
+    std::vector<int> blocks;
+    {
+        const juce::ScopedLock sl( lock );
+        if( (int)freeList.size() < need ) { say( "Not enough recording memory for this edit (Settings)" ); return false; }
+        for( int i = 0; i < need; ++i ) blocks.push_back( allocBlock() );
+    }
+    for( int ch = 0; ch < 2; ++ch )
+    {
+        const float* src = audio.getReadPointer( juce::jmin( ch, audio.getNumChannels() - 1 ) );
+        for( juce::int64 i = 0; i < len; i += BlockLen )
+            std::memcpy( blockData( blocks[(size_t)( i / BlockLen )], ch ), src + i, sizeof( float ) * (size_t)juce::jmin<juce::int64>( BlockLen, len - i ) );
+    }
+    std::unique_ptr<Clip::Stretched> oldCopy;
+    {
+        const juce::ScopedLock sl( lock );
+        auto& c = k->clips[(size_t)s];
+        freeBlocks( c );
+        c.blocks = std::move( blocks );
+        c.blocks.reserve( (size_t)numBlocks );
+        c.length = len;
+        c.beats = beats > 0 ? beats : (double)len / (double)beatLen;
+        oldCopy = std::move( c.stretched );
+        c.version = ++stamps;
+    }
+    bump();
+    return true;
+}
+
 juce::uint32 StudioEngine::clipVersion( int t, int s ) const
 {
     auto* k = tr( t );
@@ -1365,7 +1430,7 @@ void StudioEngine::renderSegment( Track& k, int from, int to, const float* inL, 
         }
         else
         {
-            if( c.fade > 0 ) { notesOff( c, k.midi, from ); c.fade = 0; }
+            if( c.fade > 0 || c.flush ) { notesOff( c, k.midi, from ); c.fade = 0; c.flush = false; }
             if( c.state == ClipState::Playing ) playMidi( c, k.midi, pos + from, len, from );
             if( c.state == ClipState::Recording || ( c.state == ClipState::Playing && c.overdub ) )
                 for( const auto meta : liveIn )

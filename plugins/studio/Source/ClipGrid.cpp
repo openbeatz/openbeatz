@@ -3,6 +3,7 @@
 #include "ClipGrid.h"
 #include "SessionFile.h"
 #include "Panels.h"
+#include "ClipEditor.h"
 #include "Exporter.h"
 #include "../../sampler/Source/PluginProcessor.h"
 
@@ -966,6 +967,7 @@ void ClipGrid::clipMenu( int t, int s )
     const bool has = st.state != ClipState::Empty && st.state != ClipState::Recording;
     if( has )
     {
+        m.addItem( 7, st.midi ? "Edit notes..." : "Edit audio..." );
         m.addItem( 1, "Rename..." );
         m.addItem( 2, "Duplicate (into the next empty slot)" );
         if( !st.midi )
@@ -982,6 +984,7 @@ void ClipGrid::clipMenu( int t, int s )
         auto& en = engine();
         if( r == 1 ) askName( "Clip name", en.clipName( t, s ), [this, t, s]( juce::String n ) { engine().setClipName( t, s, n ); } );
         else if( r == 2 ) en.duplicateClip( t, s );
+        else if( r == 7 ) showPanel( makeClipEditor( app, t, s ), "Edit clip", this );
         else if( r == 3 ) en.deleteClip( t, s );
         else if( r == 4 )
         {

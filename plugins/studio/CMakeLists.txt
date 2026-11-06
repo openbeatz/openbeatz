@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzStudio VERSION 2.1.0 LANGUAGES C CXX)
+project(OpenBeatzStudio VERSION 2.2.0 LANGUAGES C CXX)
 set(OBZ_STUDIO_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(APPLE)
     enable_language(OBJCXX)
@@ -168,7 +168,8 @@ set(OBZ_STUDIO_SOURCES
     Source/Panels.cpp
     Source/SessionFile.cpp
     Source/Apc40.cpp
-    Source/History.cpp)
+    Source/History.cpp
+    Source/ClipEditor.cpp)
 if(APPLE)
     list(APPEND OBZ_STUDIO_SOURCES Source/AuList.mm) # lists AU / AUv3 apps without a scan
 endif()

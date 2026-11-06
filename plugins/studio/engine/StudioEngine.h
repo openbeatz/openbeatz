@@ -148,6 +148,9 @@ public:
     bool setClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats = 0 );
     std::vector<MidiEvent> clipMidi( int t, int s, double& beats ) const;
     bool setClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats );
+    // Editing a clip in place (the clip editor): it keeps playing / stopped as it was.
+    bool editClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats );
+    bool editClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats );
     juce::uint32 clipVersion( int t, int s ) const; // changes whenever the clip's notes / audio / name change
 
     // Undo: called on the message thread just BEFORE a clip, a track's settings (name, colour, volume,
@@ -231,6 +234,7 @@ private:
         std::array<std::array<bool, 128>, 16> held{}, sounding{};
         std::array<std::array<float, 128>, 16> shift{}; // MIDI record quantize: how far each held note moved
         bool anySounding = false;
+        bool flush = false;         // notes were edited: let go of the ones sounding (audio thread)
         juce::String name;
         juce::uint32 version = 0;   // ++ on every change of content or name (saving skips unchanged audio)
         struct Stretched { juce::int64 beatLen = 0; juce::AudioBuffer<float> audio; };

@@ -596,6 +596,58 @@ static void mp3Probe()
         }
 }
 
+// the clip editor changes a clip while it keeps playing, lets go of edited notes, and Undo can see it
+static void clipEdits()
+{
+    Rig r;
+    auto& e = r.e;
+    e.setTempo( 120.0 );
+    int changes = 0;
+    e.beforeClipChange = [&]( int, int, const char* ) { ++changes; };
+    const int m = e.addTrack( TrackType::Midi );
+    e.setProcessor( m, InstrumentSlot, std::make_unique<NoteProbe>() );
+    auto* probe = dynamic_cast<NoteProbe*>( e.processor( m, InstrumentSlot ) );
+    std::vector<MidiEvent> ev( 2 );
+    ev[0].beat = 0; ev[0].size = 3; ev[0].data[0] = 0x90; ev[0].data[1] = 60; ev[0].data[2] = 100;
+    ev[1].beat = 3.5; ev[1].size = 3; ev[1].data[0] = 0x80; ev[1].data[1] = 60; ev[1].data[2] = 0;
+    CHECK( e.setClipMidi( m, 0, ev, 4.0 ) );
+    e.launchClip( m, 0 );
+    r.run( r.blocksFor( 2.2 ) ); // into the second bar: the note is sounding
+    CHECK( e.clip( m, 0 ).state == ClipState::Playing );
+    CHECK( probe->held == 1 );
+    const int before = changes;
+    const auto v0 = e.clipVersion( m, 0 );
+    ev[0].data[1] = 67; ev[1].data[1] = 67;
+    CHECK( e.editClipMidi( m, 0, ev, 8.0 ) );
+    CHECK( changes == before + 1 );
+    CHECK( e.clipVersion( m, 0 ) != v0 );
+    r.run( 2 );
+    CHECK( e.clip( m, 0 ).state == ClipState::Playing ); // still playing
+    CHECK( probe->held == 0 );                            // the old note was let go
+    CHECK( std::abs( e.clip( m, 0 ).beats - 8.0 ) < 1.0e-9 );
+    double beats = 0;
+    auto back = e.clipMidi( m, 0, beats );
+    CHECK( back.size() == 2 && back[0].data[1] == 67 );
+    CHECK( !e.editClipAudio( m, 0, juce::AudioBuffer<float>( 2, 100 ), 1.0 ) ); // wrong kind of track
+
+    const int a = e.addTrack( TrackType::Audio );
+    juce::AudioBuffer<float> audio( 2, (int)( r.sr * 2 ) );
+    for( int i = 0; i < audio.getNumSamples(); ++i ) { audio.setSample( 0, i, 0.5f ); audio.setSample( 1, i, 0.5f ); }
+    CHECK( e.setClipAudio( a, 0, audio, 4.0 ) );
+    e.launchClip( a, 0 );
+    r.run( r.blocksFor( 2.5 ) );
+    CHECK( e.clip( a, 0 ).state == ClipState::Playing );
+    juce::AudioBuffer<float> half( 2, (int)r.sr );
+    half.clear();
+    CHECK( e.editClipAudio( a, 0, half, 2.0 ) ); // trimmed to one bar of silence
+    r.run( r.blocksFor( 0.5 ) );
+    CHECK( e.clip( a, 0 ).state == ClipState::Playing );
+    CHECK( std::abs( e.clip( a, 0 ).beats - 2.0 ) < 1.0e-9 );
+    juce::AudioBuffer<float> got;
+    CHECK( e.clipAudio( a, 0, got, beats ) && got.getNumSamples() == (int)r.sr );
+    std::cout << "clip edits: ok" << std::endl;
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -610,6 +662,7 @@ int main()
     sendsAndLimiter();
     clockAndCue();
     timeStretch();
+    clipEdits();
     std::cout << ( failures == 0 ? "ALL PASSED" : "FAILURES: " + std::to_string( failures ) ) << std::endl;
     return failures == 0 ? 0 : 1;
 }
