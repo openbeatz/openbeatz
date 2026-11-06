@@ -13,7 +13,8 @@
 #include "Apc40.h"
 #include "History.h"
 
-class StudioApp : private juce::AudioIODeviceCallback, private juce::MidiInputCallback, private juce::Timer
+class StudioApp : private juce::AudioIODeviceCallback, private juce::MidiInputCallback, private juce::Timer,
+                  private juce::ChangeListener
 {
 public:
     StudioApp();
@@ -92,6 +93,9 @@ private:
     void audioDeviceStopped() override {}
     void handleIncomingMidiMessage( juce::MidiInput* source, const juce::MidiMessage& m ) override;
     void timerCallback() override;
+    void changeListenerCallback( juce::ChangeBroadcaster* ) override; // an interface was plugged in / out
+    static juce::StringArray interfaceNames( juce::AudioDeviceManager& d );
+    juce::StringArray knownInterfaces;  // audio devices with inputs we have seen
     void openAllMidiInputs();
     void connectApc();
     static void midiLog( const juce::String& line );

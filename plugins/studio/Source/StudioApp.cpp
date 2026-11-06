@@ -46,6 +46,8 @@ StudioApp::StudioApp()
         auto saved = settings().getXmlValue( "audioDevice" );
         const auto err = devices.initialise( micAllowed ? 16 : 0, 2, saved.get(), true );
         if( err.isNotEmpty() ) say( "Audio: " + err );
+        knownInterfaces = interfaceNames( devices );
+        devices.addChangeListener( this ); // plugging an interface in switches to it
         devices.addAudioCallback( this );
         openAllMidiInputs();
         devices.addMidiInputDeviceCallback( {}, this );
@@ -100,6 +102,7 @@ StudioApp::~StudioApp()
     }
     keyLab.stop();
     devices.removeMidiInputDeviceCallback( {}, this );
+    devices.removeChangeListener( this );
     devices.removeAudioCallback( this );
     if( auto xml = devices.createStateXml() ) settings().setValue( "audioDevice", xml.get() );
     settings().saveIfNeeded();
@@ -137,6 +140,59 @@ void StudioApp::audioDeviceAboutToStart( juce::AudioIODevice* d )
     engine.prepare( d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples(), memoryMinutes() );
     engine.setLatency( d->getInputLatencyInSamples() + d->getOutputLatencyInSamples() );
     if( auto xml = devices.createStateXml() ) settings().setValue( "audioDevice", xml.get() );
+}
+
+// Audio devices that can record (an interface, the built-in mic ...), by name.
+juce::StringArray StudioApp::interfaceNames( juce::AudioDeviceManager& d )
+{
+    juce::StringArray out;
+    if( auto* type = d.getCurrentDeviceTypeObject() )
+    {
+        type->scanForDevices();
+        out = type->getDeviceNames( true );
+    }
+    return out;
+}
+
+// Plug in an interface (a Volt, an XTONE ...) and Studio uses it at once: its inputs for recording,
+// its outputs for sound. Unplug it and Studio goes back to the Mac's own sound; plug it back in and
+// it comes back. The choice is remembered (the audioDevice setting) for the next start.
+void StudioApp::changeListenerCallback( juce::ChangeBroadcaster* )
+{
+   #if ! JUCE_IOS // on iPad / iPhone the system switches to a plugged-in interface by itself
+    const auto now = interfaceNames( devices );
+    juce::StringArray added;
+    for( const auto& n : now )
+        if( !knownInterfaces.contains( n ) ) added.add( n );
+    for( const auto& n : knownInterfaces )
+        if( !now.contains( n ) && added.isEmpty() )
+        {
+            auto* d = devices.getCurrentAudioDevice();
+            say( n + " unplugged" + ( d != nullptr ? ", using " + d->getName() : juce::String() ) );
+            if( onSessionChanged ) onSessionChanged();
+        }
+    knownInterfaces = now;
+    for( const auto& n : added )
+    {
+        // wireless headsets and phones have a mic too, but nobody wants to record through them by surprise
+        bool skip = false;
+        for( auto w : { "AirPods", "Bluetooth", "Beats", "Hands-Free", "iPhone", "iPad", "Teams", "Zoom" } )
+            if( n.containsIgnoreCase( w ) ) skip = true;
+        auto setup = devices.getAudioDeviceSetup();
+        if( skip || setup.inputDeviceName == n ) continue;
+        setup.inputDeviceName = n;
+        if( auto* type = devices.getCurrentDeviceTypeObject(); type != nullptr && type->getDeviceNames( false ).contains( n ) )
+            setup.outputDeviceName = n; // hear it through the interface too
+        setup.useDefaultInputChannels = true;
+        setup.useDefaultOutputChannels = true;
+        const auto err = devices.setAudioDeviceSetup( setup, true );
+        if( err.isNotEmpty() ) { say( "Couldn't use " + n + ": " + err ); continue; }
+        if( auto xml = devices.createStateXml() ) settings().setValue( "audioDevice", xml.get() );
+        say( "Using " + n );
+        if( onSessionChanged ) onSessionChanged(); // track inputs may have changed
+        break;
+    }
+   #endif
 }
 
 int StudioApp::numInputs() const
