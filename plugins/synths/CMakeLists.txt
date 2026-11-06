@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app and plugin name.
-project(OpenBeatzSynths VERSION 1.3.0 LANGUAGES C CXX)
+project(OpenBeatzSynths VERSION 1.4.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
