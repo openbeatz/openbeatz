@@ -40,6 +40,7 @@ public:
     juce::AudioPluginFormatManager formats;
     juce::KnownPluginList known;
     juce::File deadMansPedal() const;
+    int findAudioUnits(); // adds installed AU / AUv3 (iPad apps too) without a scan; returns how many were new
     void saveList();
     juce::PropertiesFile& props;
 

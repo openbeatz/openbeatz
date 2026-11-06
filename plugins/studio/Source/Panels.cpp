@@ -369,10 +369,11 @@ namespace
         explicit PluginManager( StudioApp& a )
             : list( a.host->formats, a.host->known, a.host->deadMansPedal(), &a.settings(), true )
         {
+            list.setNumberOfThreadsForScanning( 1 ); // AUv3 plugins only open off the message thread
             addAndMakeVisible( list );
             note.setText(
                #if JUCE_IOS
-                "Press Options > Scan for new or updated AudioUnit plug-ins to find the AUv3 apps on this iPad.",
+                "AUv3 apps on this iPad show up in the slot menus by themselves. Options > Scan only adds details (in / out counts).",
                #else
                 "Press Options > Scan for new or updated ... plug-ins (AudioUnit and VST3). A plugin that crashes the scan is skipped next time.",
                #endif

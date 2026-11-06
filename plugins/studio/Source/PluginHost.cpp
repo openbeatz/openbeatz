@@ -24,6 +24,20 @@ PluginHost::PluginHost( juce::PropertiesFile& settings ) : props( settings )
     if( auto xml = props.getXmlValue( "pluginList" ) ) known.recreateFromXml( *xml );
     listener = std::make_unique<Listener>( *this );
     known.addChangeListener( listener.get() );
+    findAudioUnits(); // plugins installed since last time show up straight away
+}
+
+#if JUCE_MAC || JUCE_IOS
+int obzListAudioUnits( juce::KnownPluginList& known ); // AuList.mm
+#endif
+
+int PluginHost::findAudioUnits()
+{
+   #if JUCE_MAC || JUCE_IOS
+    return obzListAudioUnits( known );
+   #else
+    return 0;
+   #endif
 }
 
 PluginHost::~PluginHost() { known.removeChangeListener( listener.get() ); }
@@ -133,6 +147,7 @@ juce::Array<int> PluginHost::menuList( bool instruments ) const
 
 juce::PopupMenu PluginHost::menu( bool instruments, bool canRemove )
 {
+    findAudioUnits(); // cheap: picks up apps installed while Studio was open
     juce::PopupMenu m;
     m.addSectionHeader( "OpenBeatz" );
     const auto& in = internals();
@@ -142,7 +157,17 @@ juce::PopupMenu PluginHost::menu( bool instruments, bool canRemove )
     const auto list = menuList( instruments );
     const auto types = known.getTypes();
     m.addSectionHeader( instruments ? "Your instruments" : "Your effects" );
-    if( list.isEmpty() ) m.addItem( -1, "None found yet: scan for plugins", false );
+    if( list.isEmpty() ) m.addItem( -1, instruments ? "No other instruments found" : "No other effects found", false );
+   #if JUCE_IOS
+    // iPad: one flat list with a heading per maker (submenus open late on touch)
+    juce::String lastMaker = "-";
+    for( int i = 0; i < list.size(); ++i )
+    {
+        const auto& d = types.getReference( list[i] );
+        if( d.manufacturerName != lastMaker ) { lastMaker = d.manufacturerName; m.addSectionHeader( lastMaker.isEmpty() ? "Other" : lastMaker ); }
+        m.addItem( PluginBase + list[i], d.name );
+    }
+   #else
     juce::String maker;
     juce::PopupMenu sub;
     auto flush = [&] { if( sub.getNumItems() > 0 ) m.addSubMenu( maker.isEmpty() ? "Other" : maker, sub ); sub = {}; };
@@ -153,6 +178,7 @@ juce::PopupMenu PluginHost::menu( bool instruments, bool canRemove )
         sub.addItem( PluginBase + list[i], d.name + " (" + d.pluginFormatName + ")" );
     }
     flush();
+   #endif
     m.addSeparator();
     m.addItem( ScanItem, "Scan for plugins..." );
     if( canRemove ) m.addItem( RemoveItem, "Remove" );

@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.7)
+## What it does (version 1.8)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -29,8 +29,9 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   - every OpenBeatz app, built in: OB EPiano, Mono, Poly, Penta, FM, Tonewheel, **OB SPL3000**,
     **OB Stage** (all instruments + Stage FX + its Looper) and **OB FX** (Stage's drive, mod, delay,
     reverb and lofi as an effect for any track);
-  - your plugins: **AUv3** on iPad; **AU, AUv3 and VST3** on the Mac (instruments = VSTi). Press
-    Plugins and scan once; they then show up in the slot menus by maker.
+  - your plugins: **AUv3** on iPad; **AU, AUv3 and VST3** on the Mac (instruments = VSTi).
+    Audio Units (every AUv3 app on the iPad) show up in the slot menus by themselves, by maker.
+    VST3 on the Mac: press Plugins and scan once.
   - 4 effect slots per track and 4 on the master (Master FX).
 - **Stuck notes**: a note you start on a track always ends on that track, even if you pick or arm
   another track before letting go (the sustain pedal too). Press **Stop twice** to silence every
