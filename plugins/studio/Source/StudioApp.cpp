@@ -231,7 +231,7 @@ void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::
             return;
         }
     }
-    engine.addLiveMidi( m );
+    if( !m.isSysEx() ) engine.addLiveMidi( m ); // keyboards' own messages (e.g. KeyLab program changes) stay out of the tracks
 }
 
 void StudioApp::controller( int a )
