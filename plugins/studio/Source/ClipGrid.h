@@ -40,6 +40,9 @@ public:
     void slotMenu( int track, int slot, juce::Component* near );
     void rebuild();
     void sessionMenu();
+    void saveSession(); // Save, or name it first (the first time)
+    void openMenu();    // the saved sessions, newest first
+    bool keyPressed( const juce::KeyPress& ) override; // Cmd+S
     void askName( const juce::String& title, const juce::String& start, std::function<void( juce::String )> done );
 
     // layout shared with the strips
@@ -55,7 +58,7 @@ private:
     obz::SkinLook look{ obz::house() };
     juce::TooltipWindow tips{ this, 600 };
 
-    juce::TextButton playB, stopB, recB, takeB, clickB, countB, tapB, sessionB, exportB, settingsB, pluginsB, addAudioB, addMidiB, keysB;
+    juce::TextButton playB, stopB, recB, takeB, clickB, countB, tapB, sessionB, saveB, openB, exportB, settingsB, pluginsB, addAudioB, addMidiB, keysB;
     juce::Slider tempo;
     juce::ComboBox quantize, recLen, noteGrid;
     juce::Label status;

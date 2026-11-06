@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "ClipGrid.h"
+#include "SessionFile.h"
 #include "Panels.h"
 #include "Exporter.h"
 #include "../../sampler/Source/PluginProcessor.h"
@@ -453,7 +454,11 @@ ClipGrid::ClipGrid( StudioApp& a )
     button( clickB, "Click", "Metronome" ).onClick = [this] { engine().setMetronome( !engine().metronome() ); };
     button( countB, "Count-in", "One bar of click before recording starts (when the clock is stopped)" ).onClick = [this] { engine().setCountIn( !engine().countInOn() ); };
     button( tapB, "Tap", "Tap tempo (only while there are no audio clips)" ).onClick = [this] { engine().tapTempo(); };
-    button( sessionB, "Session", "New, open, save" ).onClick = [this] { sessionMenu(); };
+    button( sessionB, "Session", "New, open, save as" ).onClick = [this] { sessionMenu(); };
+    button( saveB, "Save", "Save this session (clips, recordings, instruments, mixer)" ).onClick = [this] { saveSession(); };
+    saveB.setColour( juce::TextButton::buttonColourId, sk().accent.withAlpha( 0.35f ) );
+    button( openB, "Open", "Open a saved session" ).onClick = [this] { openMenu(); };
+    setWantsKeyboardFocus( true );
     button( exportB, "Export", "Make a WAV, AIFF, FLAC or MP3 from a take" ).onClick = [this] { showPanel( makeExportPanel( app ), "Export", this ); };
     button( settingsB, "Settings", "Audio interface, inputs, sample rate, buffer size, recording quality" ).onClick = [this] { showPanel( makeSettingsPanel( app ), "Settings", this ); };
     button( pluginsB, "Plugins", "Find your AUv3 / AU / VST3 plugins" ).onClick = [this] { showPanel( makePluginManager( app ), "Plugins", this ); };
@@ -596,6 +601,7 @@ void ClipGrid::timerCallback()
     }
     repaint( posArea );
     playB.setToggleState( e.isPlaying(), juce::dontSendNotification );
+    saveB.setButtonText( app.isDirty() ? "Save *" : "Save" );
 }
 
 void ClipGrid::paint( juce::Graphics& g )
@@ -631,7 +637,7 @@ void ClipGrid::paint( juce::Graphics& g )
 
 void ClipGrid::resized()
 {
-    auto r = getLocalBounds();
+    auto r = getLocalBounds().withTrimmedTop( obz::topSafeInset( *this ) ); // iPad: below the status bar
     topArea = r.removeFromTop( 52 );
     auto t = topArea.reduced( 8, 9 );
     t.removeFromLeft( 236 ); // brand
@@ -647,16 +653,18 @@ void ClipGrid::resized()
     place( tapB, 46 );
     place( clickB, 54 );
     place( countB, 76 );
-    auto rt = t;
-    // right side of the top bar
-    auto placeR = [&rt]( juce::Component& c, int w ) { c.setBounds( rt.removeFromRight( w ) ); rt.removeFromRight( 6 ); };
+    t.removeFromLeft( 4 );
+    status.setBounds( t ); // the rest of the top bar: what just happened
+
+    // second bar: tracks and recording on the left, the session (always in view) on the right
+    auto bar2 = r.removeFromTop( 48 ).reduced( 8, 9 );
+    auto placeR = [&bar2]( juce::Component& c, int w ) { c.setBounds( bar2.removeFromRight( w ) ); bar2.removeFromRight( 6 ); };
     placeR( settingsB, 76 );
     placeR( pluginsB, 70 );
     placeR( exportB, 66 );
     placeR( sessionB, 72 );
-
-    // second bar
-    auto bar2 = r.removeFromTop( 48 ).reduced( 8, 9 );
+    placeR( openB, 60 );
+    placeR( saveB, 64 );
     auto place2 = [&bar2]( juce::Component& c, int w ) { c.setBounds( bar2.removeFromLeft( w ) ); bar2.removeFromLeft( 6 ); };
     place2( addAudioB, 76 );
     place2( addMidiB, 70 );
@@ -665,7 +673,6 @@ void ClipGrid::resized()
     place2( recLen, 120 );
     place2( noteGrid, 140 );
     place2( keysB, 54 );
-    status.setBounds( bar2 );
 
     if( showKeys ) keyboard.setBounds( r.removeFromBottom( 90 ) );
     keyboard.setVisible( showKeys );
@@ -881,6 +888,45 @@ void ClipGrid::sessionMenu()
             } );
         else if( r == 4 ) app.sessionFolder.exists() ? app.sessionFolder.revealToUser() : juce::File( app.takesFolder().getParentDirectory() ).revealToUser();
     } );
+}
+
+void ClipGrid::saveSession()
+{
+    if( app.sessionFolder != juce::File() ) { const auto err = app.save(); app.say( err.isEmpty() ? "Saved " + app.sessionName() : err ); return; }
+    askName( "Name this session", "My song", [this]( juce::String n ) {
+        if( n.isEmpty() ) return;
+        const auto err = app.saveAs( n );
+        app.say( err.isEmpty() ? "Saved " + app.sessionName() + " (Session > Open brings it back)" : err );
+    } );
+}
+
+void ClipGrid::openMenu()
+{
+    const auto list = app.savedSessions();
+    juce::PopupMenu m;
+    m.addSectionHeader( list.isEmpty() ? "No saved sessions yet (press Save)" : "Open a session" );
+    for( int i = 0; i < juce::jmin( 30, list.size() ); ++i )
+        m.addItem( 100 + i, list[i].getFileName() + "   " + list[i].getChildFile( sessionfile::FileName ).getLastModificationTime().toString( true, true, false ) );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &openB ), [this, list]( int r ) {
+        if( r < 100 ) return;
+        const auto f = list[r - 100];
+        if( !app.isDirty() ) { app.open( f ); return; }
+        juce::AlertWindow::showAsync( juce::MessageBoxOptions().withTitle( "Unsaved changes" )
+                                          .withMessage( app.sessionName() + " has changes. Save them before opening " + f.getFileName() + "?" )
+                                          .withButton( "Save, then open" ).withButton( "Don't save" ).withButton( "Cancel" ).withAssociatedComponent( this ),
+                                      [this, f]( int b ) {
+                                          if( b == 0 ) return;
+                                          if( b == 1 && app.sessionFolder != juce::File() ) app.save();
+                                          else if( b == 1 ) { app.saveAs( "My song " + juce::Time::getCurrentTime().formatted( "%Y-%m-%d %H.%M" ) ); }
+                                          app.open( f );
+                                      } );
+    } );
+}
+
+bool ClipGrid::keyPressed( const juce::KeyPress& k )
+{
+    if( k == juce::KeyPress( 's', juce::ModifierKeys::commandModifier, 0 ) ) { saveSession(); return true; }
+    return false;
 }
 
 // ---- drag and drop (Mac) --------------------------------------------------------------------------

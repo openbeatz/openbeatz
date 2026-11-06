@@ -723,7 +723,7 @@ void SplEditor::paint( juce::Graphics& g )
 {
     const auto& s = skin();
     obz::background( g, getLocalBounds(), s );
-    auto top = getLocalBounds().removeFromTop( 52 ).reduced( 14, 0 );
+    auto top = getLocalBounds().withTrimmedTop( safeTop ).removeFromTop( 52 ).reduced( 14, 0 );
     const int x = obz::brand( g, top, s, "SPL3000", s.ink, 22.f );
     g.setColour( s.muted );
     g.setFont( obz::font( s, obz::Face::Label, 11.f ) );
@@ -740,7 +740,7 @@ void SplEditor::paint( juce::Graphics& g )
     g.drawFittedText( lcdLine(), lcdArea.reduced( 10, 0 ), juce::Justification::centredLeft, 1, 0.6f );
 
     g.setColour( s.line );
-    g.fillRect( 12, 52, getWidth() - 24, 1 );
+    g.fillRect( 12, safeTop + 52, getWidth() - 24, 1 );
     g.fillRect( leftArea.getRight() + 9, leftArea.getY(), 1, leftArea.getHeight() );
 
     // status line
@@ -902,7 +902,9 @@ void SplEditor::chopMenu()
 
 void SplEditor::resized()
 {
-    auto r = getLocalBounds();
+    // the iPad app: below the status bar (time, battery, Wi-Fi); nothing inside a host
+    safeTop = obz::topSafeInset( *this, proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone );
+    auto r = getLocalBounds().withTrimmedTop( safeTop );
     auto top = r.removeFromTop( 52 ).reduced( 14, 8 );
     // transport on the right of the top bar
     const int bw = juce::jlimit( 52, 74, getWidth() / 18 );

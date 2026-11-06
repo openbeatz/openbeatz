@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.4)
+## What it does (version 1.5)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -36,7 +36,8 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 - **Recording quality**: Settings shows the audio interface, its inputs and outputs, sample rate and
   buffer size, plus how audio clips are saved (24-bit or 32-bit float) and how much recording memory
   to keep. Recordings are shifted by the interface's own delay so they land on the beat.
-- **Sessions** save to Documents/OB Studio/<name>/ (Session.obstudio + Audio/ + Takes/ + Exports/).
+- **Sessions**: **Save** and **Open** are always in the second bar (Save * = unsaved changes; Cmd+S on
+  the Mac). The first Save asks for a name. Sessions save to Documents/OB Studio/<name>/ (Session.obstudio + Audio/ + Takes/ + Exports/).
   On iPad that folder is in the Files app (On My iPad > OB Studio). Plugins are saved with their settings.
 - **Akai APC40 MK2.** Plug it in (USB) and it lights up: Studio switches it to its clip-launch mode with
   the introduction message from Akai's published APC40 MK2 protocol. A red box on the screen shows the 8 tracks x 5 scenes its pads play.

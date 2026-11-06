@@ -464,7 +464,7 @@ void StageEditor::refresh()
     for( auto* c : columns ) { c->refresh(); c->repaint(); }
     if( fxOn ) fxPage.refresh();
     refreshFavorites();
-    repaint( 0, 0, getWidth(), BarHeight + SoundBarHeight + FavBarHeight );
+    repaint( 0, 0, getWidth(), safeTop + BarHeight + SoundBarHeight + FavBarHeight );
     if( proc.showKeys.load() != shownKeys || proc.showFavorites.load() != shownPads ) // changed by a restored session
     {
         keysButton.setToggleState( proc.showKeys.load(), juce::dontSendNotification );
@@ -569,7 +569,7 @@ void StageEditor::timerCallback()
     if( last != lastSeen )
     {
         lastSeen = last;
-        repaint( 0, 0, getWidth(), BarHeight );
+        repaint( 0, 0, getWidth(), safeTop + BarHeight );
     }
     // KeyLab browsing opens the sound list so you can see where the knob is; pressing the knob loads
     // the sound and goes back to the instrument's own screen (so does giving up on browsing).
@@ -594,18 +594,19 @@ void StageEditor::timerCallback()
 
 void StageEditor::paint( juce::Graphics& g )
 {
+    if( safeTop > 0 ) obz::background( g, getLocalBounds().removeFromTop( safeTop + BarHeight ), skin ); // under the iPad status bar
     g.setColour( barBg );
-    g.fillRect( getLocalBounds().withTrimmedTop( BarHeight + SoundBarHeight ) );
-    obz::background( g, getLocalBounds().removeFromTop( BarHeight + SoundBarHeight ), skin );
+    g.fillRect( safeBounds().withTrimmedTop( BarHeight + SoundBarHeight ) );
+    obz::background( g, safeBounds().removeFromTop( BarHeight + SoundBarHeight ), skin );
     {
         // House Lights: the top takes on the colour of whatever is playing
         const auto c  = colourOf( proc, proc.getActiveInstrument() );
-        const auto tb = getLocalBounds().removeFromTop( BarHeight + SoundBarHeight ).toFloat();
+        const auto tb = safeBounds().removeFromTop( BarHeight + SoundBarHeight ).toFloat();
         g.setGradientFill( juce::ColourGradient( c.withAlpha( 0.2f ), tb.getX() + 260.f, tb.getBottom() - 20.f, c.withAlpha( 0.f ),
                                                  tb.getX() + 900.f, tb.getY(), true ) );
         g.fillRect( tb );
     }
-    auto top = getLocalBounds().removeFromTop( BarHeight );
+    auto top = safeBounds().removeFromTop( BarHeight );
     g.setColour( barLine );
     g.fillRect( top.removeFromBottom( 1 ) );
 
@@ -637,7 +638,7 @@ void StageEditor::paint( juce::Graphics& g )
     }
 
     // the playing sound
-    auto sb = getLocalBounds().withTrimmedTop( BarHeight ).removeFromTop( SoundBarHeight );
+    auto sb = safeBounds().withTrimmedTop( BarHeight ).removeFromTop( SoundBarHeight );
     g.setColour( barLine );
     g.fillRect( sb.removeFromBottom( 1 ) );
     const int a = proc.getActiveInstrument();
@@ -658,14 +659,16 @@ void StageEditor::paint( juce::Graphics& g )
     else
         g.drawText( proc.instrument( a ).getProgramName( s ), text, juce::Justification::centredLeft, true );
 
-    auto fb = getLocalBounds().withTrimmedTop( BarHeight + SoundBarHeight ).removeFromTop( favBarHeight() );
+    auto fb = safeBounds().withTrimmedTop( BarHeight + SoundBarHeight ).removeFromTop( favBarHeight() );
     g.setColour( barLine );
     g.fillRect( fb.removeFromBottom( 1 ) );
 }
 
 void StageEditor::resized()
 {
-    auto area = getLocalBounds();
+    // the iPad app: below the status bar (time, battery, Wi-Fi); nothing inside a host
+    safeTop = obz::topSafeInset( *this, proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone );
+    auto area = safeBounds();
     auto bar = area.removeFromTop( BarHeight ).reduced( 0, 7 );
     const int w = 92, gap = 8;
     const int total = StageProcessor::NumInstruments * w + ( StageProcessor::NumInstruments - 1 ) * gap;
