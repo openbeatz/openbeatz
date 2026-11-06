@@ -306,7 +306,7 @@ void SplProcessor::nudgePad( int p, int pp, int d, juce::uint32& lastMs, bool fi
     lastMs = now;
     const int speed = dt > 60 ? 0 : dt > 30 ? 1 : dt > 15 ? 2 : 3;
     const auto& info = padParamInfo( pp );
-    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 2, 8, 24, 80 }, trimFine[] = { 1, 2, 3, 6 }, trimAbs[] = { 4, 16, 50, 130 }, knobSteps[] = { 1, 3, 8, 20 };
+    static constexpr int fineSteps[] = { 1, 2, 5, 10 }, trimSteps[] = { 2, 8, 24, 80 }, trimFine[] = { 1, 2, 3, 6 }, trimAbs[] = { 4, 40, 70, 130 }, knobSteps[] = { 1, 3, 8, 20 };
     float step;
     if( pp == Tune ) step = 1.f;
     else if( pp == Fine ) step = (float)fineSteps[speed];
