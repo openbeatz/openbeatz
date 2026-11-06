@@ -63,16 +63,25 @@ StudioApp::StudioApp()
     keyLab.onConnected = [this] { lastKeyLabText.clear(); keyLab.send( keylab::footer( { "<Trk", "Trk>", "Scene", "Stop" } ) ); showOnKeyLab(); };
     keyLab.start();
 
+    apc.send = [this]( const juce::MidiMessage& m ) { if( apcOut != nullptr ) apcOut->sendMessageNow( m ); };
+    apc.onTake = [this] { toggleTake(); };
+    apc.onSave = [this] { controller( ASave ); };
+    apc.onSay = [this]( const juce::String& s ) { say( s ); };
+    apc.onShowDevice = [this]( int t, int slot ) { showEditor( t, slot ); };
+    connectApc();
+
     if( auto last = juce::File( settings().getValue( "lastSession" ) ); last.getChildFile( sessionfile::FileName ).existsAsFile() )
         juce::MessageManager::callAsync( [this, last] { open( last ); } );
     else
         juce::MessageManager::callAsync( [this] { newSession(); } );
-    startTimerHz( 10 );
+    startTimerHz( 25 );
 }
 
 StudioApp::~StudioApp()
 {
     stopTimer();
+    apc.lightsOff();
+    apcOut.reset();
     keyLab.stop();
     devices.removeMidiInputDeviceCallback( {}, this );
     devices.removeAudioCallback( this );
@@ -126,9 +135,38 @@ void StudioApp::openAllMidiInputs()
         if( !devices.isMidiInputDeviceEnabled( d.identifier ) ) devices.setMidiInputDeviceEnabled( d.identifier, true );
 }
 
+void StudioApp::connectApc()
+{
+    const auto outs = juce::MidiOutput::getAvailableDevices();
+    if( apcOut != nullptr )
+    {
+        bool still = false;
+        for( const auto& d : outs ) still = still || d.identifier == apcOutId;
+        if( still ) return;
+        apcOut.reset();
+        apc.disconnected();
+        say( "APC40 unplugged" );
+    }
+    for( const auto& d : outs )
+        if( Apc40::isApcName( d.name ) )
+            if( ( apcOut = juce::MidiOutput::openDevice( d.identifier ) ) != nullptr )
+            {
+                apcOutId = d.identifier;
+                apc.connected();
+                return;
+            }
+}
+
 void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::MidiMessage& m )
 {
     const auto name = source != nullptr ? source->getName() : juce::String();
+    if( Apc40::isApcName( name ) )
+    {
+        // the APC40 drives Studio; its pads and knobs never play the instruments
+        if( !m.isSysEx() && !m.isActiveSense() && !m.isMidiClock() )
+            juce::MessageManager::callAsync( [this, m] { apc.handle( m ); } );
+        return;
+    }
     const bool isKeyLab = name.containsIgnoreCase( "KeyLab" ) || name.contains( "KL Essential" );
     const bool isMpk = name.containsIgnoreCase( "MPK" );
     auto post = [this]( int a ) { juce::MessageManager::callAsync( [this, a] { controller( a ); } ); };
@@ -216,7 +254,8 @@ void StudioApp::showOnKeyLab()
 
 void StudioApp::timerCallback()
 {
-    if( ++tick % 20 == 0 ) openAllMidiInputs(); // keyboards plugged in later
+    if( ++tick % 50 == 0 ) { openAllMidiInputs(); connectApc(); } // controllers plugged in later
+    apc.refresh();
     showOnKeyLab();
     const auto msg = engine.takeMessage();
     if( msg.isNotEmpty() ) say( msg );

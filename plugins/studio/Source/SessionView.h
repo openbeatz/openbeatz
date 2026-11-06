@@ -62,7 +62,12 @@ private:
     juce::Rectangle<int> topArea, posArea;
 
     juce::Viewport viewport;
-    juce::Component content;
+    struct Grid : juce::Component
+    {
+        std::function<void( juce::Graphics& )> over;
+        void paintOverChildren( juce::Graphics& g ) override { if( over ) over( g ); }
+    } content;
+    int seenApc = -1;
     juce::OwnedArray<TrackStrip> strips;
     std::unique_ptr<SceneColumn> scenes;
     std::unique_ptr<DeviceBar> deviceBar;

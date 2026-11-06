@@ -1,6 +1,7 @@
 // OpenBeatz Studio: everything the app owns besides its screen. The audio device (your interface),
 // the engine, the plugin host, the session on disk, the take recorder and your MIDI controllers
-// (Arturia KeyLab Essential mk3 and Akai MPK Mini Plus transport buttons, any keyboard for notes).
+// (Akai APC40 MK2 like in Live, Arturia KeyLab Essential mk3 and Akai MPK Mini Plus transport buttons,
+// any keyboard for notes).
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #pragma once
@@ -9,6 +10,7 @@
 #include "StudioEngine.h"
 #include "PluginHost.h"
 #include "KeyLab.h"
+#include "Apc40.h"
 
 class StudioApp : private juce::AudioIODeviceCallback, private juce::MidiInputCallback, private juce::Timer
 {
@@ -63,6 +65,7 @@ public:
     juce::StringArray inputNames() const;
 
     KeyLabLink keyLab;
+    Apc40 apc{ engine };
 
 private:
     void audioDeviceIOCallbackWithContext( const float* const* in, int numIn, float* const* out, int numOut, int n,
@@ -72,6 +75,7 @@ private:
     void handleIncomingMidiMessage( juce::MidiInput* source, const juce::MidiMessage& m ) override;
     void timerCallback() override;
     void openAllMidiInputs();
+    void connectApc();
     void controller( int action );   // message thread
     void showOnKeyLab();
     void markSaved() { savedAt = engine.changed.load(); }
@@ -81,4 +85,6 @@ private:
     std::map<juce::AudioProcessor*, std::unique_ptr<juce::DocumentWindow>> editors;
     juce::String lastKeyLabText;
     int tick = 0;
+    std::unique_ptr<juce::MidiOutput> apcOut;
+    juce::String apcOutId;
 };

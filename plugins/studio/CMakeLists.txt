@@ -4,7 +4,7 @@
 #
 # Mac:  cmake -S plugins/studio -B build/studio -G Xcode && cmake --build build/studio --config Release
 # iOS:  plugins/studio/ios/open-in-xcode.sh (see README.md)
-# Test: cmake -S plugins/studio -B build/studio-test -DOBZ_BUILD_TESTS=ON && cmake --build build/studio-test --target StudioEngineTest
+# Test: cmake -S plugins/studio -B build/studio-test -DOBZ_BUILD_TESTS=ON && cmake --build build/studio-test --target StudioEngineTest Apc40Test
 
 cmake_minimum_required(VERSION 3.22)
 
@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzStudio VERSION 1.0.0 LANGUAGES C CXX)
+project(OpenBeatzStudio VERSION 1.1.0 LANGUAGES C CXX)
 set(OBZ_STUDIO_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(APPLE)
     enable_language(OBJCXX)
@@ -164,7 +164,8 @@ set(OBZ_STUDIO_SOURCES
     Source/PluginHost.cpp
     Source/SessionView.cpp
     Source/Panels.cpp
-    Source/SessionFile.cpp)
+    Source/SessionFile.cpp
+    Source/Apc40.cpp)
 set_source_files_properties(${OBZ_STUDIO_SOURCES} PROPERTIES COMPILE_DEFINITIONS "OBZ_STUDIO_VERSION=\"${OBZ_STUDIO_VERSION}\"")
 
 target_sources(OpenBeatzStudio PRIVATE ${OBZ_STUDIO_SOURCES} ${OBZ_STUDIO_ENGINE} ${OBZ_HOSTED_SOURCES})
@@ -210,6 +211,13 @@ if(OBZ_BUILD_TESTS)
     target_include_directories(StudioEngineTest PRIVATE engine)
     target_compile_definitions(StudioEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
     target_link_libraries(StudioEngineTest PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_devices obz_shine juce::juce_recommended_config_flags)
+
+    # The Akai APC40 MK2, with a pretend controller.
+    juce_add_console_app(Apc40Test PRODUCT_NAME "Apc40Test")
+    target_sources(Apc40Test PRIVATE Tests/Apc40Test.cpp Source/Apc40.cpp ${OBZ_STUDIO_ENGINE})
+    target_include_directories(Apc40Test PRIVATE engine Source)
+    target_compile_definitions(Apc40Test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+    target_link_libraries(Apc40Test PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_devices obz_shine juce::juce_recommended_config_flags)
 
     # Everything that runs inside Studio, made and played without a screen.
     juce_add_console_app(StudioHostTest PRODUCT_NAME "StudioHostTest")

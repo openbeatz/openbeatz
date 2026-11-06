@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (MVP, version 1.0)
+## What it does (version 1.1)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -35,6 +35,24 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   to keep. Recordings are shifted by the interface's own delay so they land on the beat.
 - **Sessions** save to Documents/OB Studio/<name>/ (Session.obstudio + Audio/ + Takes/ + Exports/).
   On iPad that folder is in the Files app (On My iPad > OB Studio). Plugins are saved with their settings.
+- **Akai APC40 MK2, like in Ableton Live.** Plug it in (USB) and it lights up: Studio sends it the same
+  hello message Live does. A red box on the screen shows the 8 tracks x 5 scenes its pads play.
+  - Pads: launch / stop / record a clip (track colour = has a clip, green = playing, red = recording,
+    blinking = waiting for the bar, faint red = empty slot on an armed track). Shift + pad: just pick it.
+  - Arrows move the box by one (Shift or Bank: a whole page). Scene buttons launch a row
+    (Shift + scene: just pick it). Clip Stop, Stop All Clips (Shift + Stop All stops the clock).
+  - Track Select, Activator (mute), Solo, Record Arm; Master picks the master (its effects).
+    Shift + Track Select 1-5: launch quantize (now, beat, bar, 2 bars, 4 bars).
+  - Faders: volume (0 dB at about three quarters, top = +6 dB); master fader: master volume.
+  - Top knobs: pan (Pan button) or MIDI CC 48-55 to the picked track (User button, for MIDI Learn).
+    Sends does nothing yet (no return tracks).
+  - Right knobs: the picked instrument / effect's first 8 settings. Device arrows (the first two
+    buttons under the knobs) = the track's previous / next device, Bank arrows = settings 9-16 ...,
+    On/Off = bypass, Lock = keep these knobs on this device, Clip/Dev View or Detail View = open its
+    window. Shift + one of the 8 buttons = settings bank 1-8.
+  - Play (again = stop), Record = Take, Session = session record (the foot pedal too), Metronome,
+    Tap Tempo, the Tempo knob (Shift = fine), Nudge -/+ = tempo -1 / +1 BPM.
+  - The APC's pads and knobs never play the instruments, so it can sit next to your keyboard.
 - **Controllers.** KeyLab Essential mk3 in DAW mode: Stop, Play, Rec (session record), Loop (launch
   scene), << / >> (track), Metronome, Tap, Save, Punch (arm); big knob = scene, press = launch the clip;
   the screen buttons are < Track, Track >, Scene, Stop; the KeyLab screen shows the track and clip.
@@ -63,7 +81,7 @@ OBZ_BUNDLE_ID=com.openbeatz.penta plugins/studio/ios/open-in-xcode.sh   # scheme
 
 # Tests (no screen, no sound card):
 cmake -S plugins/studio -B build/studio-test -DOBZ_BUILD_TESTS=ON
-cmake --build build/studio-test --target StudioEngineTest StudioHostTest
+cmake --build build/studio-test --target StudioEngineTest Apc40Test StudioHostTest
 ```
 
 Private e-piano banks: `-DOBZ_STUDIO_BANK=... -DOBZ_STUDIO_REED_BANK=...` exactly like OB EPiano and
@@ -77,10 +95,11 @@ OB Stage (local builds only, never commit a bank).
 | `engine/Exporter.*` | export to WAV / AIFF / FLAC / MP3, sample-rate conversion, loading audio files |
 | `Source/PluginHost.*` | makes OpenBeatz apps and scanned plugins; saving their identity + settings |
 | `Source/ObFx.h` | Stage's effects chain as a track effect |
+| `Source/Apc40.*` | Akai APC40 MK2: pads, buttons, knobs and lights (tested with a pretend APC) |
 | `Source/SessionFile.*` | saving / opening sessions |
 | `Source/StudioApp.*` | audio device, MIDI controllers, KeyLab screen, sessions, takes |
 | `Source/SessionView.*`, `Source/Panels.*` | the screens |
-| `Tests/` | `StudioEngineTest` (engine + export), `StudioHostTest` (every OB app plays in Studio, save / open) |
+| `Tests/` | `StudioEngineTest` (engine + export), `Apc40Test` (the APC40 MK2), `StudioHostTest` (every OB app plays in Studio, save / open) |
 
 Studio compiles each OpenBeatz app from its own folder (like OB Stage does), so an update to any
 instrument, SPL3000, Stage or the Looper is in the next Studio build automatically.

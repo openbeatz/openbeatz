@@ -300,7 +300,7 @@ public:
         fxB.setButtonText( "Master FX" );
         fxB.setColour( juce::TextButton::buttonColourId, sk().field.brighter( 0.08f ) );
         fxB.setTooltip( "Effects on everything (a limiter, tape, reverb ...)" );
-        fxB.onClick = [this] { view.masterPicked = true; view.rebuild(); };
+        fxB.onClick = [this] { view.masterPicked = true; view.app.apc.masterPicked = true; view.rebuild(); };
         sync();
     }
     void sync() { if( !vol.isMouseButtonDown() ) vol.setValue( view.engine().volume( MasterTrack ), juce::dontSendNotification ); repaint(); }
@@ -501,7 +501,17 @@ SessionView::SessionView( StudioApp& a )
     keyboard.setLowestVisibleKey( 48 );
 
     app.onSessionChanged = [this] { rebuild(); };
-    app.onSceneOrTrackPicked = [this] { masterPicked = false; deviceBar->sync(); };
+    app.onSceneOrTrackPicked = [this] { masterPicked = false; app.apc.masterPicked = false; deviceBar->sync(); };
+    app.apc.onPicked = [this]( bool master ) { masterPicked = master; deviceBar->sync(); };
+    // the APC40's red box: the 8 tracks x 5 scenes its pads play, like in Live
+    content.over = [this]( juce::Graphics& g ) {
+        if( !app.apc.isConnected() || engine().numTracks() == 0 ) return;
+        const int t0 = app.apc.trackOffset(), w = juce::jmin( Apc40::Width, engine().numTracks() - t0 );
+        if( w <= 0 ) return;
+        const juce::Rectangle<int> box( t0 * StripW + 1, HeaderH - 3 + app.apc.sceneOffset() * CellH, w * StripW - 2, Apc40::Height * CellH + 2 );
+        g.setColour( juce::Colour( 0xffe0463c ) );
+        g.drawRect( box, 2 );
+    };
     rebuild();
     setSize( 1280, 820 );
     startTimerHz( 30 );
@@ -511,6 +521,8 @@ SessionView::~SessionView()
 {
     app.onSessionChanged = nullptr;
     app.onSceneOrTrackPicked = nullptr;
+    app.apc.onPicked = nullptr;
+    content.over = nullptr;
     setLookAndFeel( nullptr );
 }
 
@@ -577,6 +589,11 @@ void SessionView::timerCallback()
     else if( status.getText().isNotEmpty() && juce::Time::getMillisecondCounter() - app.statusTime > 8000 ) status.setText( {}, juce::dontSendNotification );
     for( auto* s : strips ) s->repaint();
     scenes->repaint();
+    if( const int apcBox = app.apc.isConnected() ? app.apc.trackOffset() * 16 + app.apc.sceneOffset() : -1; apcBox != seenApc )
+    {
+        seenApc = apcBox;
+        content.repaint();
+    }
     repaint( posArea );
     playB.setToggleState( e.isPlaying(), juce::dontSendNotification );
 }
@@ -665,6 +682,7 @@ void SessionView::resized()
 void SessionView::pickTrack( int t )
 {
     masterPicked = false;
+    app.apc.masterPicked = false;
     engine().selectTrack( t );
     deviceBar->sync();
 }
