@@ -88,7 +88,7 @@ int padNote( int pad )
 
 juce::MidiMessage padColour( int pad, juce::Colour c )
 {
-    // light id for each pad note, from Ableton Live's KeyLab Essential mk3 script
+    // light id for each pad note (the keyboard's DAW-mode protocol)
     static const int lightForNote[16] = { 0x20, 0x21, 0x22, 0x23, 0x1C, 0x1D, 0x1E, 0x1F, 0x28, 0x29, 0x2A, 0x2B, 0x24, 0x25, 0x26, 0x27 };
     const int id = lightForNote[padNote( pad ) - 36];
     return sysex( { 0x04, 0x01, 0x16, id, c.getRed() >> 1, c.getGreen() >> 1, c.getBlue() >> 1 } );
@@ -136,7 +136,7 @@ bool isTransportCC( const juce::MidiMessage& m )
 
 juce::MidiMessage buttonLight( int cc, juce::Colour c )
 {
-    // light id of each button, from Ableton Live's KeyLab Essential mk3 script
+    // light id of each button (the keyboard's DAW-mode protocol)
     int id = cc; // stop, play, record, tap
     if( cc >= LoopButton && cc <= MetronomeButton ) id = 16 + ( cc - LoopButton );
     if( cc >= SaveButton && cc <= RedoButton ) id = 12 + ( cc - SaveButton );

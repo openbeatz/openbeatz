@@ -1,7 +1,7 @@
 // Talks to an Arturia KeyLab Essential mk3 over its "DAW" USB-MIDI port: writes the sound name on its
 // screen, labels the four buttons under the screen, and reads the big knob and those buttons.
-// The messages come from Ableton Live's own KeyLab Essential mk3 script (and the community
-// "arturia-keylab-essential-mk3-programming-guide"); the keyboard must be in DAW mode (Prog button).
+// The messages are the keyboard's own DAW-mode protocol, as written up in the community
+// "arturia-keylab-essential-mk3-programming-guide"; the keyboard must be in DAW mode (Prog button).
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #pragma once
@@ -42,7 +42,7 @@ namespace keylab
     struct Event { Control control = None; int value = 0; };
     Event parse( const juce::MidiMessage& );
 
-    // Transport and edit buttons (DAW mode, channel 1; numbers from Ableton Live's mk3 script). OB Stage's
+    // Transport and edit buttons (DAW mode, channel 1; numbers from the keyboard's DAW-mode protocol). OB Stage's
     // looper uses them; like the browse controls they're kept away from the instruments.
     enum Transport { StopButton = 20, PlayButton, RecordButton, TapButton, LoopButton, RewindButton, ForwardButton, MetronomeButton,
                      SaveButton = 40, PunchButton, UndoButton, RedoButton };

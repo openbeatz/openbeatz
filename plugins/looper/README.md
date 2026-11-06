@@ -1,8 +1,7 @@
 # OpenBeatz Loop (the looper in OB Stage)
 
-A session looper you play from the Arturia KeyLab Essential mk3, scaled down from Ableton's clip view
-and Loopy Pro to what the KeyLab has: 16 pads, 9 faders, the transport buttons. It lives inside
-OB Stage, so it records every OpenBeatz instrument directly.
+A session looper you play from the Arturia KeyLab Essential mk3, built around what the KeyLab has:
+16 pads, 9 faders, the transport buttons. It lives inside OB Stage, so it records every OpenBeatz instrument directly.
 
 - **8 tracks, 2 clips each.** Clip A of tracks 1-8 = pad bank A (pads 1-8), clip B = bank B (pads 9-16).
   One clip per track plays at a time.

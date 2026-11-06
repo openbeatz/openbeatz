@@ -192,7 +192,7 @@ int main( int argc, char** argv )
         failures += ok ? 0 : 1;
     }
 
-    // KeyLab: screen messages are what the keyboard expects (same bytes Ableton Live's script sends).
+    // KeyLab: screen messages are what the keyboard expects (the keyboard's DAW-mode protocol).
     {
         auto bytes = []( const juce::MidiMessage& m ) { return juce::String::toHexString( m.getRawData(), m.getRawDataSize() ); };
         const bool ok = bytes( keylab::connect() ) == "f0 00 20 6b 7f 42 02 0f 40 5a 01 f7"

@@ -72,7 +72,7 @@ Each holds an instrument and a sound.
 4. The other knobs and faders reach the instrument as usual, so MIDI Learn works with them.
 
 How it works: the KeyLab has a second USB-MIDI port called "DAW". The app opens that port, says
-"a DAW is here" (the same messages Ableton Live's KeyLab script uses), writes text and an icon to
+"a DAW is here" (the keyboard's own DAW-mode messages), writes text and an icon to
 the screen, labels the four buttons, and reads the knob (CC 116, relative), its press (CC 117) and
 the buttons (CC 44-47). See `Source/KeyLab.cpp`.
 
