@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzStudio VERSION 2.4.0 LANGUAGES C CXX)
+project(OpenBeatzStudio VERSION 2.5.0 LANGUAGES C CXX)
 set(OBZ_STUDIO_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(APPLE)
     enable_language(OBJCXX)
