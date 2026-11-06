@@ -67,10 +67,12 @@ namespace
     }
 
     // ---- Settings -------------------------------------------------------------------------------
-    class SettingsPanel : public juce::Component
+    class SettingsPanel : public juce::Component, private juce::ChangeListener
     {
     public:
-        explicit SettingsPanel( StudioApp& a ) : app( a ), devices( a.devices, 0, 16, 1, 2, true, false, true, false )
+        ~SettingsPanel() override { app.devices.removeChangeListener( this ); }
+        void changeListenerCallback( juce::ChangeBroadcaster* ) override { fillCue(); } // outputs turned on / off
+        explicit SettingsPanel( StudioApp& a ) : app( a ), devices( a.devices, 0, 16, 1, 8, true, false, true, false )
         {
             addAndMakeVisible( devices );
             addAndMakeVisible( heading );
@@ -98,6 +100,56 @@ namespace
             stems.onClick = [this] { app.settings().setValue( "stems", stems.getToggleState() ); };
             addAndMakeVisible( stems );
 
+            addAndMakeVisible( startLabel );
+            startLabel.setText( "Recording a clip starts", juce::dontSendNotification );
+            addAndMakeVisible( startBox );
+            startBox.addItem( "When I start playing (first note or sound)", 1 );
+            startBox.addItem( "Right away, or after a count-in (Count-in button)", 2 );
+            startBox.setSelectedId( app.engine.recordOnPlayOn() ? 1 : 2, juce::dontSendNotification );
+            startBox.setTooltip( "With the clock stopped: a clip you record waits until you play, then the clock and the "
+                                 "recording start on your first note. Turn on Count-in for a bar of click first instead." );
+            startBox.onChange = [this] {
+                const bool onPlay = startBox.getSelectedId() == 1;
+                app.engine.setRecordOnPlay( onPlay );
+                app.settings().setValue( "recordOnPlay", onPlay );
+            };
+
+            // ---- live ----
+            addAndMakeVisible( liveHeading );
+            liveHeading.setText( "Live", juce::dontSendNotification );
+            liveHeading.setFont( obz::font( skin(), obz::Face::Heading, 13.f ) );
+            liveHeading.setColour( juce::Label::textColourId, skin().accent );
+
+            clockOut.addItem( "Off", 1 );
+            clockIn.addItem( "Off (Studio sets the tempo)", 1 );
+            outPorts.clear();
+            for( const auto& d : juce::MidiOutput::getAvailableDevices() ) { outPorts.add( d.name ); clockOut.addItem( d.name, outPorts.size() + 1 ); }
+            for( const auto& d : juce::MidiInput::getAvailableDevices() ) { inPorts.add( d.name ); clockIn.addItem( d.name, inPorts.size() + 1 ); }
+            clockOut.setSelectedId( outPorts.indexOf( app.clockOutName() ) + 2, juce::dontSendNotification );
+            if( clockOut.getSelectedId() < 1 ) clockOut.setSelectedId( 1, juce::dontSendNotification );
+            clockIn.setSelectedId( inPorts.indexOf( app.clockInName() ) + 2, juce::dontSendNotification );
+            if( clockIn.getSelectedId() < 1 ) clockIn.setSelectedId( 1, juce::dontSendNotification );
+            clockOut.setTooltip( "Studio's tempo, Start and Stop go to this MIDI port (drum machines, synths, other apps follow Studio)" );
+            clockIn.setTooltip( "Studio follows the tempo, Start and Stop of the MIDI clock coming in on this port" );
+            clockOut.onChange = [this] { app.setClockOut( clockOut.getSelectedId() > 1 ? outPorts[clockOut.getSelectedId() - 2] : juce::String() ); };
+            clockIn.onChange = [this] { app.setClockIn( clockIn.getSelectedId() > 1 ? inPorts[clockIn.getSelectedId() - 2] : juce::String() ); };
+            addLive( "Send MIDI clock to", clockOut );
+            addLive( "Follow MIDI clock from", clockIn );
+
+            fillCue();
+            app.devices.addChangeListener( this );
+            cueOut.setTooltip( "Your headphones: tracks you cue (the Cue buttons) play here, or else the whole mix. "
+                               "Turn on more outputs of your interface above to see them here." );
+            cueOut.onChange = [this] { app.setCueOutput( cueOut.getSelectedId() > 1 ? cueOut.getSelectedId() - 2 : -1 ); };
+            addLive( "Headphones (cue)", cueOut );
+            clickTo.addItem( "Main outputs", 1 );
+            clickTo.addItem( "Headphones only", 2 );
+            clickTo.addItem( "Both", 3 );
+            clickTo.setSelectedId( (int)app.engine.clickGoesTo() + 1, juce::dontSendNotification );
+            clickTo.setTooltip( "Where the click (metronome) plays, when there is a headphone output" );
+            clickTo.onChange = [this] { app.setClickTo( clickTo.getSelectedId() - 1 ); };
+            addLive( "Click plays on", clickTo );
+
             info.setText( "Takes are always recorded as 32-bit float WAV at your interface's sample rate, so nothing is lost; "
                           "pick the file type, sample rate and bit depth when you export.\n"
                           "Controllers: KeyLab mk3 in DAW mode (Stop / Play / Rec / Loop = scene / << >> = track / Metronome / "
@@ -107,7 +159,30 @@ namespace
             info.setColour( juce::Label::textColourId, skin().muted );
             info.setJustificationType( juce::Justification::topLeft );
             addAndMakeVisible( info );
-            setSize( 640, 720 );
+            setSize( 1000, 640 );
+        }
+
+        void fillCue()
+        {
+            cueOut.clear( juce::dontSendNotification );
+            cueOut.addItem( "None", 1 );
+            int outs = 2;
+            if( auto* d = app.devices.getCurrentAudioDevice() ) outs = d->getActiveOutputChannels().getHighestBit() + 1;
+            const auto names = app.devices.getCurrentAudioDevice() != nullptr ? app.devices.getCurrentAudioDevice()->getOutputChannelNames() : juce::StringArray();
+            for( int c = 2; c + 1 < outs; c += 2 )
+                cueOut.addItem( "Outputs " + juce::String( c + 1 ) + "-" + juce::String( c + 2 )
+                                    + ( names.size() > c + 1 ? "  (" + names[c] + " / " + names[c + 1] + ")" : juce::String() ), c + 2 );
+            const int now = app.engine.cueOutput();
+            cueOut.setSelectedId( now >= 2 ? now + 2 : 1, juce::dontSendNotification );
+            if( cueOut.getSelectedId() == 0 ) cueOut.setSelectedId( 1, juce::dontSendNotification );
+        }
+
+        void addLive( const juce::String& name, juce::Component& c )
+        {
+            liveLabels.add( makeLabel( name ) );
+            addAndMakeVisible( liveLabels.getLast() );
+            addAndMakeVisible( c );
+            liveControls.add( &c );
         }
 
         void add( const juce::String& name, juce::Component& c )
@@ -121,7 +196,8 @@ namespace
         void resized() override
         {
             auto r = getLocalBounds().reduced( 16 );
-            devices.setBounds( r.removeFromTop( 400 ) );
+            devices.setBounds( r.removeFromLeft( 470 ) );
+            r.removeFromLeft( 20 );
             heading.setBounds( r.removeFromTop( 28 ) );
             for( int i = 0; i < controls.size(); ++i )
             {
@@ -130,6 +206,21 @@ namespace
                 controls[i]->setBounds( row.reduced( 0, 3 ) );
             }
             stems.setBounds( r.removeFromTop( 32 ) );
+            r.removeFromTop( 6 );
+            {
+                auto row = r.removeFromTop( 30 );
+                startLabel.setBounds( row.removeFromLeft( 170 ) );
+                startBox.setBounds( row );
+            }
+            r.removeFromTop( 12 );
+            liveHeading.setBounds( r.removeFromTop( 28 ) );
+            for( int i = 0; i < liveControls.size(); ++i )
+            {
+                auto row = r.removeFromTop( 34 );
+                liveLabels[i]->setBounds( row.removeFromLeft( 170 ) );
+                liveControls[i]->setBounds( row.reduced( 0, 3 ) );
+            }
+            r.removeFromTop( 8 );
             info.setBounds( r );
         }
 
@@ -139,6 +230,13 @@ namespace
         juce::Label heading, info;
         juce::ComboBox clipBits, memory;
         juce::ToggleButton stems;
+        juce::Label startLabel;
+        juce::ComboBox startBox;
+        juce::Label liveHeading;
+        juce::ComboBox clockOut, clockIn, cueOut, clickTo;
+        juce::StringArray outPorts, inPorts;
+        juce::OwnedArray<juce::Label> liveLabels;
+        juce::Array<juce::Component*> liveControls;
         juce::OwnedArray<juce::Label> labels;
         juce::Array<juce::Component*> controls;
     };
@@ -347,12 +445,13 @@ namespace
         explicit PluginManager( StudioApp& a )
             : list( a.host->formats, a.host->known, a.host->deadMansPedal(), &a.settings(), true )
         {
+            list.setNumberOfThreadsForScanning( 1 ); // AUv3 plugins only open off the message thread
             addAndMakeVisible( list );
             note.setText(
                #if JUCE_IOS
-                "Press Options > Scan for new or updated AudioUnit plug-ins to find the AUv3 apps on this iPad.",
+                "AUv3 apps on this iPad show up in the slot menus by themselves. Options > Scan only adds details (in / out counts).",
                #else
-                "Press Options > Scan for new or updated ... plug-ins (AudioUnit and VST3). A plugin that crashes the scan is skipped next time.",
+                "Audio Units show up by themselves. For VST3 and LV2: Options > Scan for new or updated ... plug-ins. A plugin that crashes the scan is skipped next time.",
                #endif
                 juce::dontSendNotification );
             note.setFont( obz::font( skin(), obz::Face::Label, 13.f ) );

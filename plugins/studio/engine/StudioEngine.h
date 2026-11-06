@@ -8,6 +8,8 @@
 //   - Each track runs an instrument (MIDI tracks) and up to 4 effects: OpenBeatz instruments or any
 //     AUv3 / AU / VST3 plugin. The master has 4 effect slots too.
 //   - Volume, pan, mute, solo, arm, input monitoring, meters, metronome and count-in.
+//   - A channel strip on every track (Low Cut, Low / Mid / High EQ, a one-knob compressor; after the
+//     effects, before the fader) and a one-knob Glue compressor on the master (before the limiter).
 //   - The take recorder writes everything you hear (and, if you like, each track on its own) to
 //     32-bit float WAV files while you play; the exporter then makes WAV / AIFF / FLAC / MP3 files at
 //     the sample rate and bit depth you choose.
@@ -22,8 +24,10 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_devices/juce_audio_devices.h>
+#include "../../common/OBZChannel.h"
 #include <array>
 #include <bitset>
+#include <limits>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -33,6 +37,11 @@ namespace obzstudio
 constexpr int MaxTracks = 16, NumScenes = 8, MaxInserts = 4;
 constexpr int InstrumentSlot = -1;   // slot index of a track's instrument (inserts are 0..MaxInserts-1)
 constexpr int MasterTrack = -1;      // track index of the master bus (effects only)
+// Send effects: two shared buses every track can send to (reverb and delay to start with). Their
+// effects live in slots 0..MaxInserts-1 of these "tracks"; volume() / setVolume() set their return level.
+constexpr int NumReturns = 2, ReturnA = -2, ReturnB = -3;
+inline int returnTrack( int bus ) { return -2 - bus; }
+inline int returnIndex( int track ) { return track <= ReturnA && track > ReturnA - NumReturns ? -2 - track : -1; }
 
 enum class TrackType { Audio, Midi };
 enum class ClipState { Empty, Recording, Playing, Stopped };
@@ -40,6 +49,9 @@ enum class Pending { None, Record, Close, Play, Stop };
 enum class Monitor { Auto, In, Off };          // Auto: hear the input while the track is armed
 enum class Quantize { None, Beat, Bar, TwoBars, FourBars };
 enum class NoteGrid { Off, Eighth, Sixteenth, ThirtySecond }; // MIDI record quantize
+// The channel strip's knobs (see obz::ChannelEQ / obz::Compressor in common/OBZChannel.h)
+enum class Strip { LowCut, Low, Mid, MidFreq, High, Comp };
+// LowCut: Hz, 0 = off (else 20..500). Low/Mid/High: dB -12..12. MidFreq: Hz 200..5000. Comp: 0..1.
 
 // Audio input of a track: -1 = none; 0..63 = one input (mono, heard in the middle);
 // StereoBase + n = inputs n and n + 1 as a stereo pair.
@@ -80,6 +92,35 @@ public:
     void setTrackColour( int t, juce::Colour c );
     void setVolume( int t, float dB );    // -70 (= off) .. +6; MasterTrack for the master
     float volume( int t ) const;
+    void setSend( int t, int bus, float level ); // 0 .. 1, after the fader
+    float send( int t, int bus ) const;
+    void setLimiter( bool on ) { limiterOn = on; bump(); } // master limiter: nothing goes over -0.3 dB
+    bool limiter() const { return limiterOn.load(); }
+    float limiting() const { return limitDb.load(); }    // how much it is turning down now (dB, 0 = nothing)
+    // ---- channel strip (EQ + compressor on each track) and the master's Glue ----
+    void setStrip( int t, Strip knob, float value );
+    float strip( int t, Strip knob ) const;
+    obz::ChannelEQ::Settings eqSettings( int t ) const;
+    float compReduction( int t ) const;   // dB the track's compressor is turning down now (0 = nothing)
+    void setGlue( float amount );         // 0 (off) .. 1
+    float glue() const { return glueAmt.load(); }
+    float glueReduction() const { return glueDb.load(); }
+    // ---- live ----
+    // MIDI clock out: 24 ticks a beat (always, so drum machines show the tempo) plus Start / Stop.
+    // After each process() the app sends clockMessages() to the picked MIDI output.
+    void setSendClock( bool on ) { sendClock = on; }
+    bool sendsClock() const { return sendClock.load(); }
+    const juce::MidiBuffer& clockMessages() const { return clockOut; }
+    // Cue (headphones): a second pair of outputs of your interface. Tracks you cue are heard there
+    // (or the whole mix when none is cued); the click can go only there.
+    enum class ClickTo { Main, Cue, Both };
+    void setCueOutput( int firstChannel ) { cueBase = firstChannel; bump(); } // -1 = none, else 2 = outputs 3-4 ...
+    int cueOutput() const { return cueBase.load(); }
+    void setClickTo( ClickTo c ) { clickTo = (int)c; }
+    ClickTo clickGoesTo() const { return (ClickTo)clickTo.load(); }
+    void setCue( int t, bool on );
+    bool cue( int t ) const;
+
     void setPan( int t, float pan );      // -1 .. 1
     float pan( int t ) const;
     void setMute( int t, bool m );
@@ -95,7 +136,7 @@ public:
     float peak( int t ) const;            // meter, 0..1+ (decays); MasterTrack for the master
     void selectTrack( int t );            // MIDI from your keyboard goes to armed MIDI tracks, or else to this one
     int selectedTrack() const { return selected.load(); }
-    void selectScene( int s ) { selectedScene = juce::jlimit( 0, NumScenes - 1, s ); }
+    void selectScene( int s ) { selectedScene = juce::jlimit( 0, NumScenes - 1, s ); bump(); }
     int selectedSceneIndex() const { return selectedScene.load(); }
 
     // ---- instruments and effects (message thread) ----
@@ -121,6 +162,16 @@ public:
     bool setClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats = 0 );
     std::vector<MidiEvent> clipMidi( int t, int s, double& beats ) const;
     bool setClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats );
+    // Editing a clip in place (the clip editor): it keeps playing / stopped as it was.
+    bool editClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats );
+    bool editClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats );
+    juce::uint32 clipVersion( int t, int s ) const; // changes whenever the clip's notes / audio / name change
+
+    // Undo: called on the message thread just BEFORE a clip, a track's settings (name, colour, volume,
+    // pan; MasterTrack too) change, so the app can keep what was there. Not called from the audio thread.
+    std::function<void( int t, int s, const char* what )> beforeClipChange;
+    std::function<void( int t, const char* what )> beforeTrackChange;
+
     juce::String clipName( int t, int s ) const;
     void setClipName( int t, int s, const juce::String& n );
 
@@ -132,15 +183,18 @@ public:
     bool setTempo( double bpm );          // false while there are audio clips (no time-stretching yet)
     double tempo() const { return bpm.load(); }
     void tapTempo();
-    void setMetronome( bool on ) { click = on; }
+    void setMetronome( bool on ) { click = on; bump(); } // bump: the screen shows it at once
     bool metronome() const { return click.load(); }
-    void setCountIn( bool on ) { countIn = on; }
+    void setCountIn( bool on ) { countIn = on; bump(); }
+    // Clock stopped, Count-in off: a clip you record waits for you to play (first note / sound starts it)
+    void setRecordOnPlay( bool on ) { recordOnPlay = on; }
+    bool recordOnPlayOn() const { return recordOnPlay.load(); }
     bool countInOn() const { return countIn.load(); }
-    void setQuantize( Quantize q ) { quant = (int)q; }
+    void setQuantize( Quantize q ) { quant = (int)q; bump(); }
     Quantize quantize() const { return (Quantize)quant.load(); }
-    void setRecordBars( int bars ) { recordBars = juce::jlimit( 0, 64, bars ); } // 0 = press again to finish
+    void setRecordBars( int bars ) { recordBars = juce::jlimit( 0, 64, bars ); bump(); } // 0 = press again to finish
     int recordLength() const { return recordBars.load(); }
-    void setNoteGrid( NoteGrid g ) { noteGrid = (int)g; }
+    void setNoteGrid( NoteGrid g ) { noteGrid = (int)g; bump(); }
     NoteGrid noteGrid_() const { return (NoteGrid)noteGrid.load(); }
     void setLatency( int samples ) { latency = juce::jmax( 0, samples ); } // input + output delay, kept out of recordings
     int bar() const { return barNow.load(); }   // 1, 2 ... (0 while stopped, negative counting in)
@@ -148,6 +202,15 @@ public:
     double beatPosition() const { return beatPos.load(); }
     float memoryUsed() const { return memUsed.load(); }  // 0-1 of the recording memory
     bool hasAudioClips() const;
+
+    // ---- time-stretching audio clips to the tempo ----
+    // Audio clips keep the sound they were made with; at another tempo they play a stretched copy
+    // (same pitch), made in the background: the app asks for a job, stretches it (Stretch.h) and hands
+    // it back. Until it's back, the clip plays sped up / slowed down (like a record) so it stays in time.
+    struct StretchJob { int t = 0, s = 0; juce::uint32 version = 0; juce::int64 beatLen = 0, outLength = 0; juce::AudioBuffer<float> source; };
+    bool nextStretchJob( StretchJob& job );                                 // message thread
+    void stretchDone( const StretchJob& job, juce::AudioBuffer<float>&& stretched ); // message thread
+    bool isStretched( int t, int s ) const; // playing a finished stretched copy (or needing none)
     juce::String takeMessage(); // latest event worth telling the user ("Track 2: memory full") or empty
 
     // ---- take recorder: everything you hear, to a 32-bit float WAV (plus stems if asked) ----
@@ -185,8 +248,17 @@ private:
         std::array<std::array<bool, 128>, 16> held{}, sounding{};
         std::array<std::array<float, 128>, 16> shift{}; // MIDI record quantize: how far each held note moved
         bool anySounding = false;
+        bool flush = false;         // notes were edited: let go of the ones sounding (audio thread)
         juce::String name;
+        juce::uint32 version = 0;   // ++ on every change of content or name (saving skips unchanged audio)
+        struct Stretched { juce::int64 beatLen = 0; juce::AudioBuffer<float> audio; };
+        std::unique_ptr<Stretched> stretched; // audio at the current tempo, when that isn't the one it was made in
     };
+    juce::int64 loopLength( const Clip& c ) const // on the timeline, at the current tempo
+    {
+        return c.midi || c.state == ClipState::Recording ? c.length : (juce::int64)std::llround( c.beats * (double)beatLen );
+    }
+    float sourceSample( const Clip& c, juce::int64 at, int ch ) const;
     struct Hosted
     {
         std::unique_ptr<juce::AudioProcessor> proc;
@@ -200,7 +272,9 @@ private:
         juce::String name;
         juce::Colour colour;
         float volumeDb = 0.f, panPos = 0.f;
-        bool muted = false, soloed = false, armed = false;
+        std::array<float, NumReturns> sends{};
+        std::array<juce::LinearSmoothedValue<float>, NumReturns> sendGain;
+        bool muted = false, soloed = false, armed = false, cued = false;
         int inputSel = NoInput;
         Monitor mon = Monitor::Auto;
         std::array<Clip, NumScenes> clips;
@@ -216,6 +290,10 @@ private:
         juce::LinearSmoothedValue<float> gainL, gainR;
         std::atomic<float> meter{ 0.f };
         std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> stem;
+        obz::ChannelEQ::Settings eq;
+        float comp = 0.f;
+        obz::ChannelStrip strip;
+        std::atomic<float> compDb{ 0.f };
     };
 
     Track* tr( int t ) const { return juce::isPositiveAndBelow( t, trackCount.load() ) ? tracks[(size_t)t].get() : nullptr; }
@@ -223,6 +301,8 @@ private:
     void prepareHosted( Hosted& h );
     void prepareTrack( Track& k );
     void bump() { ++changed; }
+    void willChangeClip( int t, int s, const char* what ) { if( beforeClipChange ) beforeClipChange( t, s, what ); }
+    void willChangeTrack( int t, const char* what ) { if( beforeTrackChange ) beforeTrackChange( t, what ); }
     void say( const juce::String& s );
 
     // timing
@@ -271,14 +351,43 @@ private:
     std::array<std::unique_ptr<Track>, MaxTracks> tracks;
     std::atomic<int> trackCount{ 0 }, selected{ 0 }, selectedScene{ 0 };
     std::array<std::unique_ptr<Hosted>, MaxInserts> masterFx;
+    struct Return
+    {
+        std::array<std::unique_ptr<Hosted>, MaxInserts> fx;
+        juce::AudioBuffer<float> buffer;
+        float db = 0.f;
+        juce::LinearSmoothedValue<float> gain;
+        std::atomic<float> meter{ 0.f };
+    };
+    std::array<Return, NumReturns> returns;
+    // master limiter (1 ms look-ahead)
+    std::atomic<bool> limiterOn{ true };
+    std::atomic<float> limitDb{ 0.f };
+    std::vector<float> limDelay, limTarget, limSmooth;
+    int limLen = 48, limPos = 0, limTargetPos = 0;
+    float limRelease = 1.f, limHeld = 1.f, limSum = 0.f;
+    void limit( juce::AudioBuffer<float>& b, int n );
+    obz::Glue glueComp;
+    std::atomic<float> glueAmt{ 0.f }, glueDb{ 0.f };
+    // live
+    std::atomic<bool> sendClock{ false };
+    juce::MidiBuffer clockOut;
+    bool clockStarted = false;
+    std::atomic<int> cueBase{ -1 }, clickTo{ (int)ClickTo::Main };
+    juce::AudioBuffer<float> cueMix, clickBuf;
+    void makeClock( int n );
     float masterDb = 0.f;
+    std::atomic<juce::uint32> stamps{ 0 }; // clip versions, unique across clips (saving compares them)
     juce::LinearSmoothedValue<float> masterGain;
     std::atomic<float> masterMeter{ 0.f };
     juce::AudioBuffer<float> mix, inputScratch;
 
     // clock
     std::atomic<double> bpm{ 110.0 }, beatPos{ 0.0 };
-    std::atomic<bool> running{ false }, countingIn{ false }, click{ false }, countIn{ false };
+    std::atomic<bool> running{ false }, countingIn{ false }, click{ false }, countIn{ false }, recordOnPlay{ true };
+    static constexpr juce::int64 WaitForPlay = std::numeric_limits<juce::int64>::max() / 4; // pendingAt of a clip waiting for you
+    static constexpr float SoundThreshold = 0.02f; // about -34 dB on the input: you started playing
+    void startOnPlay( const float* const* inputs, int numInputs, int n );
     std::atomic<int> quant{ (int)Quantize::Bar }, recordBars{ 0 }, noteGrid{ (int)NoteGrid::Off }, latency{ 0 };
     std::atomic<int> barNow{ 0 }, beatNow{ 0 };
     std::atomic<float> memUsed{ 0.f };

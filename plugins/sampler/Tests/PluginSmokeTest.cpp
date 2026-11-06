@@ -9,7 +9,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "MediaImport.h"
-#include "StarterKit.h"
+#include "Kits.h"
 
 using namespace obzspl;
 
@@ -171,6 +171,42 @@ static void demos( const juce::File& dir )
         e.setSequences( s );
         e.play();
         renderEngine( e, dir.getChildFile( "7_Starter_Kit_all_16_pads.wav" ), barSecs * 4 + 1.0 );
+    }
+    // the built-in kits: each one's beat (4 times round), then all 16 pads one after another
+    for( int k = 1; k < kits::count(); ++k )
+    {
+        const auto name = juce::String( kits::name( k ) ).replaceCharacter( ' ', '_' ).replaceCharacter( '-', '_' );
+        const double bar = 4 * 60.0 / kits::tempoOf( k );
+        {
+            SamplerEngine e;
+            e.prepare( SR, Block );
+            kits::load( e, k, 44100.0 );
+            std::vector<SequenceView> s( NumSequences );
+            s[0] = kits::beat( k );
+            e.setSequences( s );
+            e.setTempo( kits::tempoOf( k ) );
+            e.setSwing( kits::swingOf( k ) );
+            e.setClick( false );
+            e.play();
+            renderEngine( e, dir.getChildFile( "kit_" + juce::String( k ) + "_" + name + "_beat.wav" ), bar * 8 );
+        }
+        {
+            SamplerEngine e;
+            e.prepare( SR, Block );
+            kits::load( e, k, 44100.0 );
+            e.setTempo( 100.0 );
+            e.setClick( false );
+            std::vector<SequenceView> s( NumSequences );
+            s[0].bars = 4;
+            for( int p = 0; p < 16; ++p )
+            {
+                Event ev; ev.tick = p * TicksPerBeat; ev.pad = (short)p; ev.vel = 115; ev.length = 24; ev.id = (unsigned)p + 1;
+                s[0].events.push_back( ev );
+            }
+            e.setSequences( s );
+            e.play();
+            renderEngine( e, dir.getChildFile( "kit_" + juce::String( k ) + "_" + name + "_all_16_pads.wav" ), 4 * 2.4 + 2.5 );
+        }
     }
 }
 
@@ -512,6 +548,23 @@ int main( int argc, char** argv )
         check( ok && r != nullptr && std::abs( (double)r->lengthInSamples - expect ) < 4, "export writes the beat (2 loops of 2 bars)" );
     }
 
+    // ---- built-in kits from the screen / menu ----
+    {
+        proc.engine.selectSequence( 5 );
+        run( proc, 0.05 );
+        const bool beat = proc.loadKit( 4, 2 ); // Neo-Soul Live on bank C, sequence 6 is empty
+        run( proc, 0.05 );
+        check( beat && proc.engine.sampleOn( 32 ) != nullptr && proc.engine.sampleOn( 32 )->builtin == "ns-kick", "a kit loads onto its bank" );
+        check( proc.engine.eventCount( 5 ) > 12 && std::abs( proc.engine.tempo() - 84.0 ) < 0.1, "...its beat fills the empty sequence, tempo follows" );
+        const int before = proc.engine.eventCount( 5 );
+        check( !proc.loadKit( 3, 2 ) && proc.engine.eventCount( 5 ) == before, "...a sequence with hits is never replaced" );
+        run( proc, 0.05 );
+        check( proc.engine.sampleOn( 44 ) != nullptr && proc.engine.sampleOn( 44 )->builtin == "808-bass" && proc.engine.padParam( 44, Voicing ) > 0.5f,
+               "...808 bass is mono" );
+        proc.engine.selectSequence( 0 );
+        run( proc, 0.05 );
+    }
+
     // ---- save and load ----
     {
         proc.engine.chop( 20, 2 );
@@ -524,6 +577,8 @@ int main( int argc, char** argv )
         check( a != nullptr && b != nullptr && a->frames() == 22050 && a == b && std::abs( other.engine.padParam( 21, Start ) - 0.5f ) < 0.001f,
                "a session keeps imported (and chopped) sounds" );
         check( other.engine.sampleOn( 0 ) != nullptr && other.engine.sampleOn( 0 )->builtin == "kick-boom", "starter sounds come back from their names" );
+        check( other.engine.sampleOn( 44 ) != nullptr && other.engine.sampleOn( 44 )->builtin == "808-bass" && other.engine.sampleOn( 44 )->name == "808 Bass",
+               "kit sounds come back from their names" );
         check( other.engine.eventCount( 0 ) == proc.engine.eventCount( 0 ) && other.getCC( SplProcessor::TCutoff ) == 74, "sequences and the MIDI map come back" );
         check( std::abs( other.engine.padParam( 20, Tune ) - 5.f ) < 0.01f, "pad settings come back" );
         std::printf( "   (session size %d KB)\n", (int)( state.getSize() / 1024 ) );

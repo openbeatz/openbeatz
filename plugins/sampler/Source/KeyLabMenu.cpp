@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "PluginProcessor.h"
+#include "Kits.h"
 #include "MediaImport.h"
 
 using namespace obzspl;
@@ -227,8 +228,21 @@ std::vector<SplProcessor::MenuItem> SplProcessor::menuItems()
         i.change = [this]( int ) { keysMode = keysMode.load() == (int)KeysMode::Pads ? (int)KeysMode::Chromatic : (int)KeysMode::Pads; };
         m.push_back( i );
     }
-    action( "Starter kit", [this] { loadStarterKit( bank.load() ); popup( "Starter kit", "on bank " + juce::String::charToString( (juce::juce_wchar)( 'A' + bank.load() ) ) ); }, true,
-            [this] { return "bank " + juce::String::charToString( (juce::juce_wchar)( 'A' + bank.load() ) ); } );
+    {
+        // turn to pick a kit, press to put it on the bank (and its beat into an empty sequence)
+        MenuItem i;
+        i.name = "Kit";
+        i.onEnter = [this] { menuKit = lastKit.load(); };
+        i.value = [this] { return juce::String( kits::name( menuKit ) ); };
+        i.change = [this]( int d ) { menuKit = juce::jlimit( 0, kits::count() - 1, menuKit + d ); };
+        i.run = [this] {
+            const auto bankName = juce::String::charToString( (juce::juce_wchar)( 'A' + bank.load() ) );
+            const bool beat = loadKit( menuKit, bank.load() );
+            popup( kits::name( menuKit ), "on bank " + bankName + ( beat ? " + beat" : "" ) );
+            setStatus( juce::String( kits::name( menuKit ) ) + " kit on bank " + bankName + ( beat ? " with its beat" : "" ) );
+        };
+        m.push_back( i );
+    }
     action( "Save beat", [this] {
         popup( "Saving", "the beat as WAV" );
         const auto f = saveBeatToFolder();

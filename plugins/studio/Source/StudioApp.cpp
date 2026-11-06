@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "StudioApp.h"
+#include "ObFx.h"
 #include "SessionFile.h"
+#include "Stretch.h"
 #include "Panels.h"
 
 using namespace obzstudio;
@@ -9,7 +11,7 @@ using namespace obzstudio;
 namespace
 {
     enum Action { APlay, AStop, ARec, ATap, AMetronome, APrevTrack, ANextTrack, APrevScene, ANextScene,
-                  ALaunchClip, ALaunchScene, AStopTrack, AArm, ASave, ATake };
+                  ALaunchClip, ALaunchScene, AStopTrack, AArm, ASave, ATake, AUndo, ARedo };
 
     juce::PropertiesFile::Options propsOptions()
     {
@@ -36,14 +38,21 @@ StudioApp::StudioApp()
     props.setStorageParameters( propsOptions() );
     host = std::make_unique<PluginHost>( settings() );
     engine.prepare( 48000.0, 512, memoryMinutes() ); // ready before the audio device starts (or if there is none)
+    engine.setRecordOnPlay( settings().getBoolValue( "recordOnPlay", true ) );
+    engine.setCueOutput( settings().getIntValue( "cueOut", -1 ) );
+    engine.setClickTo( (obzstudio::StudioEngine::ClickTo)settings().getIntValue( "clickTo", 0 ) );
 
     auto start = [this]( bool micAllowed ) {
         auto saved = settings().getXmlValue( "audioDevice" );
         const auto err = devices.initialise( micAllowed ? 16 : 0, 2, saved.get(), true );
         if( err.isNotEmpty() ) say( "Audio: " + err );
+        knownInterfaces = interfaceNames( devices );
+        devices.addChangeListener( this ); // plugging an interface in switches to it
         devices.addAudioCallback( this );
         openAllMidiInputs();
         devices.addMidiInputDeviceCallback( {}, this );
+        setClockOut( clockOutName() );
+        setClockIn( clockInName() );
     };
     if( juce::RuntimePermissions::isGranted( juce::RuntimePermissions::recordAudio ) ) start( true );
     else juce::RuntimePermissions::request( juce::RuntimePermissions::recordAudio, start );
@@ -71,27 +80,38 @@ StudioApp::StudioApp()
     midiLog( "OB Studio " OBZ_STUDIO_VERSION " started" );
     connectApc();
 
-    if( auto last = juce::File( settings().getValue( "lastSession" ) ); last.getChildFile( sessionfile::FileName ).existsAsFile() )
-        juce::MessageManager::callAsync( [this, last] { open( last ); } );
-    else
-        juce::MessageManager::callAsync( [this] { newSession(); } );
+    history = std::make_unique<History>( engine, *host );
+    history->putPlugin = [this]( int t, int slot, std::unique_ptr<juce::AudioProcessor> p ) { putPlugin( t, slot, std::move( p ), false ); };
+    history->removeTrack = [this]( int t ) { removeTrack( t, false ); };
+    history->say = [this]( const juce::String& s ) { say( s ); };
+    history->rebuilt = [this] { if( onSessionChanged ) onSessionChanged(); };
+    juce::MessageManager::callAsync( [this] { startUp(); } );
     startTimerHz( 25 );
 }
 
 StudioApp::~StudioApp()
 {
     stopTimer();
+    *alive = false;
+    stretchPool.removeAllJobs( true, 10000 );
     apc.lightsOff();
     apcOut.reset();
+    {
+        const juce::SpinLock::ScopedLockType sl( clockLock );
+        clockPort.reset();
+    }
     keyLab.stop();
     devices.removeMidiInputDeviceCallback( {}, this );
+    devices.removeChangeListener( this );
     devices.removeAudioCallback( this );
     if( auto xml = devices.createStateXml() ) settings().setValue( "audioDevice", xml.get() );
     settings().saveIfNeeded();
     editors.clear();
     engine.stopTake();
+    history.reset();
     sessionfile::clear( engine, *host );
     devices.closeAudioDevice();
+    markRunning( false ); // quit properly
 }
 
 // ---- audio ----------------------------------------------------------------------------------------
@@ -100,6 +120,19 @@ void StudioApp::audioDeviceIOCallbackWithContext( const float* const* in, int nu
                                                   const juce::AudioIODeviceCallbackContext& )
 {
     engine.process( in, numIn, out, numOut, n );
+    const auto& clockMsgs = engine.clockMessages();
+    if( !clockMsgs.isEmpty() )
+    {
+        const juce::SpinLock::ScopedTryLockType sl( clockLock );
+        if( sl.isLocked() && clockPort != nullptr )
+        {
+            // timed to leave when this block is heard
+            auto* dev = devices.getCurrentAudioDevice();
+            const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 48000.0;
+            const double ahead = dev != nullptr ? 1000.0 * dev->getOutputLatencyInSamples() / sr : 0.0;
+            clockPort->sendBlockOfMessages( clockMsgs, juce::Time::getMillisecondCounterHiRes() + ahead, sr );
+        }
+    }
 }
 
 void StudioApp::audioDeviceAboutToStart( juce::AudioIODevice* d )
@@ -107,6 +140,59 @@ void StudioApp::audioDeviceAboutToStart( juce::AudioIODevice* d )
     engine.prepare( d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples(), memoryMinutes() );
     engine.setLatency( d->getInputLatencyInSamples() + d->getOutputLatencyInSamples() );
     if( auto xml = devices.createStateXml() ) settings().setValue( "audioDevice", xml.get() );
+}
+
+// Audio devices that can record (an interface, the built-in mic ...), by name.
+juce::StringArray StudioApp::interfaceNames( juce::AudioDeviceManager& d )
+{
+    juce::StringArray out;
+    if( auto* type = d.getCurrentDeviceTypeObject() )
+    {
+        type->scanForDevices();
+        out = type->getDeviceNames( true );
+    }
+    return out;
+}
+
+// Plug in an interface (a Volt, an XTONE ...) and Studio uses it at once: its inputs for recording,
+// its outputs for sound. Unplug it and Studio goes back to the Mac's own sound; plug it back in and
+// it comes back. The choice is remembered (the audioDevice setting) for the next start.
+void StudioApp::changeListenerCallback( juce::ChangeBroadcaster* )
+{
+   #if ! JUCE_IOS // on iPad / iPhone the system switches to a plugged-in interface by itself
+    const auto now = interfaceNames( devices );
+    juce::StringArray added;
+    for( const auto& n : now )
+        if( !knownInterfaces.contains( n ) ) added.add( n );
+    for( const auto& n : knownInterfaces )
+        if( !now.contains( n ) && added.isEmpty() )
+        {
+            auto* d = devices.getCurrentAudioDevice();
+            say( n + " unplugged" + ( d != nullptr ? ", using " + d->getName() : juce::String() ) );
+            if( onSessionChanged ) onSessionChanged();
+        }
+    knownInterfaces = now;
+    for( const auto& n : added )
+    {
+        // wireless headsets and phones have a mic too, but nobody wants to record through them by surprise
+        bool skip = false;
+        for( auto w : { "AirPods", "Bluetooth", "Beats", "Hands-Free", "iPhone", "iPad", "Teams", "Zoom" } )
+            if( n.containsIgnoreCase( w ) ) skip = true;
+        auto setup = devices.getAudioDeviceSetup();
+        if( skip || setup.inputDeviceName == n ) continue;
+        setup.inputDeviceName = n;
+        if( auto* type = devices.getCurrentDeviceTypeObject(); type != nullptr && type->getDeviceNames( false ).contains( n ) )
+            setup.outputDeviceName = n; // hear it through the interface too
+        setup.useDefaultInputChannels = true;
+        setup.useDefaultOutputChannels = true;
+        const auto err = devices.setAudioDeviceSetup( setup, true );
+        if( err.isNotEmpty() ) { say( "Couldn't use " + n + ": " + err ); continue; }
+        if( auto xml = devices.createStateXml() ) settings().setValue( "audioDevice", xml.get() );
+        say( "Using " + n );
+        if( onSessionChanged ) onSessionChanged(); // track inputs may have changed
+        break;
+    }
+   #endif
 }
 
 int StudioApp::numInputs() const
@@ -183,6 +269,19 @@ void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::
             juce::MessageManager::callAsync( [line] { midiLog( line ); } );
         }
     }
+    if( m.isMidiClock() || m.isMidiStart() || m.isMidiStop() || m.isMidiContinue() )
+    {
+        bool follow;
+        {
+            const juce::ScopedLock sl( clockInLock );
+            follow = clockInPort.isNotEmpty() && name == clockInPort;
+        }
+        if( !follow ) return; // other ports' clocks stay out of the tracks
+        if( m.isMidiClock() ) clockTick( juce::Time::getMillisecondCounterHiRes() * 0.001 );
+        else if( m.isMidiStop() ) juce::MessageManager::callAsync( [this] { if( engine.isPlaying() ) engine.stop(); } );
+        else juce::MessageManager::callAsync( [this] { if( !engine.isPlaying() ) engine.play(); } );
+        return;
+    }
     if( Apc40::isApcName( name ) )
     {
         // the APC40 drives Studio; its pads and knobs never play the instruments
@@ -216,6 +315,8 @@ void StudioApp::handleIncomingMidiMessage( juce::MidiInput* source, const juce::
                         case keylab::MetronomeButton: post( AMetronome ); break;
                         case keylab::SaveButton: post( ASave ); break;
                         case keylab::PunchButton: post( AArm ); break;
+                        case keylab::UndoButton: post( AUndo ); break;
+                        case keylab::RedoButton: post( ARedo ); break;
                         default: break;
                     }
                 return;
@@ -254,6 +355,8 @@ void StudioApp::controller( int a )
         case AArm: engine.setArm( t, !engine.arm( t ) ); break;
         case ASave: { const auto err = sessionFolder == juce::File() ? saveAs( "Session" ) : save(); say( err.isEmpty() ? "Saved " + sessionName() : err ); break; }
         case ATake: toggleTake(); break;
+        case AUndo: undo(); break;
+        case ARedo: redo(); break;
         default: break;
     }
     if( onSceneOrTrackPicked ) onSceneOrTrackPicked();
@@ -278,6 +381,8 @@ void StudioApp::showOnKeyLab()
 void StudioApp::timerCallback()
 {
     if( ++tick % 50 == 0 ) { openAllMidiInputs(); connectApc(); } // controllers plugged in later
+    if( tick % 1500 == 0 ) autosave(); // every minute
+    if( tick % 5 == 0 ) stretchNext();
     apc.refresh();
     showOnKeyLab();
     const auto msg = engine.takeMessage();
@@ -286,8 +391,9 @@ void StudioApp::timerCallback()
 
 // ---- plugins --------------------------------------------------------------------------------------
 
-void StudioApp::putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p )
+void StudioApp::putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p, bool undoable )
 {
+    if( undoable && history != nullptr ) history->beforePlugin( track, slot );
     if( auto* current = engine.processor( track, slot ) ) closeEditorFor( current );
     auto old = engine.setProcessor( track, slot, std::move( p ) );
     if( old != nullptr ) { host->forget( old.get() ); old.reset(); }
@@ -308,12 +414,195 @@ void StudioApp::showEditor( int track, int slot )
     editors[p] = std::move( w );
 }
 
-void StudioApp::removeTrack( int track )
+void StudioApp::removeTrack( int track, bool undoable )
 {
+    if( undoable && history != nullptr ) history->beforeTrackRemoved( track );
     if( auto* p = engine.processor( track, InstrumentSlot ) ) closeEditorFor( p );
     for( int s = 0; s < MaxInserts; ++s )
         if( auto* p = engine.processor( track, s ) ) closeEditorFor( p );
     for( auto& p : engine.removeTrack( track ) ) { host->forget( p.get() ); p.reset(); }
+}
+
+void StudioApp::defaultSends()
+{
+    for( int b = 0; b < NumReturns; ++b )
+    {
+        if( engine.processor( returnTrack( b ), 0 ) != nullptr ) continue;
+        host->createInternal( "obfx", [this, b]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) {
+            if( auto* fx = dynamic_cast<ObFxProcessor*>( p.get() ) ) fx->makeSend( b == 0 );
+            putPlugin( returnTrack( b ), 0, std::move( p ), false );
+        } );
+    }
+}
+
+// ---- live: MIDI clock and cue ---------------------------------------------------------------------
+
+void StudioApp::setClockOut( const juce::String& portName )
+{
+    settings().setValue( "clockOut", portName );
+    std::unique_ptr<juce::MidiOutput> port;
+    for( const auto& d : juce::MidiOutput::getAvailableDevices() )
+        if( portName.isNotEmpty() && d.name == portName ) port = juce::MidiOutput::openDevice( d.identifier );
+    if( port != nullptr ) port->startBackgroundThread(); // timed sending
+    {
+        const juce::SpinLock::ScopedLockType sl( clockLock );
+        std::swap( clockPort, port );
+    }
+    engine.setSendClock( clockPort != nullptr );
+    if( portName.isNotEmpty() && clockPort == nullptr ) say( "MIDI clock: can't open " + portName );
+}
+
+void StudioApp::setClockIn( const juce::String& portName )
+{
+    settings().setValue( "clockIn", portName );
+    const juce::ScopedLock sl( clockInLock );
+    clockInPort = portName;
+    tickCount = 0;
+    followedBpm = 0;
+}
+
+void StudioApp::clockTick( double seconds )
+{
+    // tempo from the last 24 ticks (one beat)
+    double bpm = 0;
+    {
+        const juce::ScopedLock sl( clockInLock );
+        tickTimes[tickCount % 25] = seconds;
+        ++tickCount;
+        if( tickCount < 25 ) return;
+        const double beat = seconds - tickTimes[tickCount % 25];
+        if( beat <= 0.05 || beat > 3.0 ) return;
+        bpm = std::round( 600.0 / beat ) / 10.0;
+        if( std::abs( bpm - followedBpm ) < 0.25 ) return;
+        followedBpm = bpm;
+    }
+    juce::MessageManager::callAsync( [this, bpm] {
+        if( std::abs( engine.tempo() - bpm ) < 0.05 ) return;
+        engine.setTempo( bpm );
+    } );
+}
+
+void StudioApp::setCueOutput( int firstChannel )
+{
+    settings().setValue( "cueOut", firstChannel );
+    engine.setCueOutput( firstChannel );
+}
+
+void StudioApp::setClickTo( int where )
+{
+    settings().setValue( "clickTo", where );
+    engine.setClickTo( (obzstudio::StudioEngine::ClickTo)where );
+}
+
+// ---- time-stretching --------------------------------------------------------------------------------
+
+void StudioApp::stretchNext()
+{
+    if( stretching.load() ) return;
+    auto job = std::make_shared<obzstudio::StudioEngine::StretchJob>();
+    if( !engine.nextStretchJob( *job ) ) return;
+    stretching = true;
+    const double sr = engine.sampleRate();
+    stretchPool.addJob( [this, job, sr, alive = alive] {
+        auto out = std::make_shared<juce::AudioBuffer<float>>();
+        obzstudio::stretchLoop( job->source, *out, (int)job->outLength, sr );
+        juce::MessageManager::callAsync( [this, job, out, alive] {
+            if( !*alive ) return;
+            engine.stretchDone( *job, std::move( *out ) );
+            stretching = false;
+            stretchNext(); // the next clip straight away
+        } );
+    } );
+}
+
+// ---- undo -----------------------------------------------------------------------------------------
+
+void StudioApp::undo()
+{
+    if( !history->undo() ) say( "Nothing to undo" );
+}
+
+void StudioApp::redo()
+{
+    if( !history->redo() ) say( "Nothing to redo" );
+}
+
+// ---- autosave and getting work back after a crash -------------------------------------------------
+
+juce::File StudioApp::autosaveFolder() const { return sessionfile::sessionsFolder().getChildFile( "_Autosave" ); }
+
+void StudioApp::markRunning( bool running )
+{
+    const auto flag = autosaveFolder().getChildFile( "Running.txt" );
+    if( running ) { autosaveFolder().createDirectory(); flag.replaceWithText( juce::Time::getCurrentTime().toISO8601( true ) ); }
+    else flag.deleteFile();
+}
+
+void StudioApp::autosave()
+{
+    if( engine.numTracks() == 0 || engine.changed.load() == autosavedAt || engine.changed.load() == savedAt ) return;
+    for( int t = 0; t < engine.numTracks(); ++t )
+        for( int s = 0; s < NumScenes; ++s )
+            if( engine.clip( t, s ).state == ClipState::Recording ) return; // next minute
+    const int at = engine.changed.load();
+    const auto folder = autosaveFolder();
+    if( sessionfile::save( engine, *host, folder, clipBits(), &autoCache ).isEmpty() )
+    {
+        folder.getChildFile( "From.txt" ).replaceWithText( sessionFolder.getFullPathName() );
+        autosavedAt = at;
+    }
+}
+
+void StudioApp::startUp()
+{
+    const auto folder = autosaveFolder();
+    const auto saved = folder.getChildFile( sessionfile::FileName );
+    const bool crashed = folder.getChildFile( "Running.txt" ).existsAsFile();
+    markRunning( true );
+
+    const auto last = juce::File( settings().getValue( "lastSession" ) );
+    auto openUsual = [this, last] {
+        if( last.getChildFile( sessionfile::FileName ).existsAsFile() ) open( last );
+        else newSession();
+    };
+    if( !crashed || !saved.existsAsFile() ) { openUsual(); return; }
+
+    // the autosave is only worth offering if it is newer than what was saved by hand
+    const auto from = juce::File( folder.getChildFile( "From.txt" ).loadFileAsString().trim() );
+    const auto fromFile = from.getChildFile( sessionfile::FileName );
+    if( fromFile.existsAsFile() && fromFile.getLastModificationTime() >= saved.getLastModificationTime() ) { openUsual(); return; }
+
+    const auto when = saved.getLastModificationTime().toString( false, true, false );
+    juce::AlertWindow::showAsync( juce::MessageBoxOptions()
+                                      .withTitle( "Get your work back?" )
+                                      .withMessage( "OB Studio didn't close properly last time. There is an autosave of \""
+                                                    + ( from == juce::File() ? juce::String( "New session" ) : from.getFileName() )
+                                                    + "\" from " + when + "." )
+                                      .withButton( "Get it back" )
+                                      .withButton( "No thanks" ),
+                                  [this, openUsual]( int b ) {
+                                      if( b == 1 ) recover();
+                                      else openUsual();
+                                  } );
+}
+
+void StudioApp::recover()
+{
+    const auto folder = autosaveFolder();
+    const auto from = juce::File( folder.getChildFile( "From.txt" ).loadFileAsString().trim() );
+    editors.clear();
+    say( "Getting your work back..." );
+    sessionfile::load( engine, *host, folder, [this, from]( const juce::String& problems ) {
+        sessionFolder = from.isDirectory() ? from : juce::File();
+        saveCache.clear();
+        saveCacheFolder = juce::File();
+        history->clear();
+        savedAt = -1; // not saved yet: Save puts it back in its own folder
+        say( problems.isEmpty() ? "Got it back. Press Save to keep it." : problems.upToFirstOccurrenceOf( "\n", false, false ) );
+        if( onSessionChanged ) onSessionChanged();
+    } );
+    sessionFolder = juce::File();
+    if( onSessionChanged ) onSessionChanged();
 }
 
 // ---- sessions -------------------------------------------------------------------------------------
@@ -328,8 +617,10 @@ void StudioApp::newSession()
     const int a = engine.addTrack( TrackType::Audio, "Audio 1" );
     const int m = engine.addTrack( TrackType::Midi, "Keys" );
     juce::ignoreUnused( a );
-    host->createInternal( "epiano", [this, m]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) { putPlugin( m, InstrumentSlot, std::move( p ) ); } );
+    host->createInternal( "epiano", [this, m]( std::unique_ptr<juce::AudioProcessor> p, const juce::String& ) { putPlugin( m, InstrumentSlot, std::move( p ), false ); } );
     engine.selectTrack( m );
+    defaultSends();
+    history->clear();
     markSaved();
     if( onSessionChanged ) onSessionChanged();
 }
@@ -337,7 +628,8 @@ void StudioApp::newSession()
 juce::String StudioApp::save()
 {
     if( sessionFolder == juce::File() ) return "Name the session first (Save as)";
-    const auto err = sessionfile::save( engine, *host, sessionFolder, clipBits() );
+    if( saveCacheFolder != sessionFolder ) { saveCache.clear(); saveCacheFolder = sessionFolder; }
+    const auto err = sessionfile::save( engine, *host, sessionFolder, clipBits(), &saveCache );
     if( err.isEmpty() )
     {
         markSaved();
@@ -371,6 +663,8 @@ void StudioApp::open( const juce::File& folder )
     sessionfile::load( engine, *host, folder, [this, folder]( const juce::String& problems ) {
         sessionFolder = folder;
         settings().setValue( "lastSession", folder.getFullPathName() );
+        if( !sessionfile::hasSends( folder ) ) defaultSends();
+        history->clear();
         markSaved();
         say( problems.isEmpty() ? "Opened " + folder.getFileName() : problems.upToFirstOccurrenceOf( "\n", false, false ) );
         if( onSessionChanged ) onSessionChanged();
@@ -383,7 +677,7 @@ juce::Array<juce::File> StudioApp::savedSessions() const
 {
     juce::Array<juce::File> out;
     for( const auto& d : sessionfile::sessionsFolder().findChildFiles( juce::File::findDirectories, false ) )
-        if( d.getChildFile( sessionfile::FileName ).existsAsFile() ) out.add( d );
+        if( d.getChildFile( sessionfile::FileName ).existsAsFile() && !d.getFileName().startsWithChar( '_' ) ) out.add( d );
     std::sort( out.begin(), out.end(), []( const juce::File& a, const juce::File& b ) {
         return a.getChildFile( sessionfile::FileName ).getLastModificationTime() > b.getChildFile( sessionfile::FileName ).getLastModificationTime();
     } );

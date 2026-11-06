@@ -10,6 +10,7 @@
 #include "../../organ/Source/PluginProcessor.h"
 #include "../../sampler/Source/PluginProcessor.h"
 #include "../../stage/Source/StageProcessor.h"
+#include "../../amp/Source/RackProcessor.h"
 
 struct PluginHost::Listener : juce::ChangeListener
 {
@@ -24,6 +25,20 @@ PluginHost::PluginHost( juce::PropertiesFile& settings ) : props( settings )
     if( auto xml = props.getXmlValue( "pluginList" ) ) known.recreateFromXml( *xml );
     listener = std::make_unique<Listener>( *this );
     known.addChangeListener( listener.get() );
+    findAudioUnits(); // plugins installed since last time show up straight away
+}
+
+#if JUCE_MAC || JUCE_IOS
+int obzListAudioUnits( juce::KnownPluginList& known ); // AuList.mm
+#endif
+
+int PluginHost::findAudioUnits()
+{
+   #if JUCE_MAC || JUCE_IOS
+    return obzListAudioUnits( known );
+   #else
+    return 0;
+   #endif
 }
 
 PluginHost::~PluginHost() { known.removeChangeListener( listener.get() ); }
@@ -47,6 +62,8 @@ const std::vector<PluginHost::Internal>& PluginHost::internals()
         { "organ", "OB Tonewheel", "Tonewheel organ + rotary", true },
         { "spl3000", "OB SPL3000", "Pad sampler and drum sequencer", true },
         { "stage", "OB Stage", "Every OB instrument + Stage FX + the Looper", true },
+        { "amp", "OB Amp", "Guitar and bass amps, cabinets, pedals", false },
+        { "preamp", "OB Preamp", "Mic preamps for vocals and acoustic, comp, de-ess", false },
         { "obfx", "OB FX", "Drive, mod, delay, reverb, lofi (from Stage)", false },
     };
     return list;
@@ -64,6 +81,8 @@ void PluginHost::createInternal( const juce::String& id, Done done )
     else if( id == "spl3000" ) p = std::make_unique<SplProcessor>();
     else if( id == "stage" ) p = std::make_unique<StageProcessor>();
     else if( id == "obfx" ) p = std::make_unique<ObFxProcessor>();
+    else if( id == "amp" ) p = std::make_unique<ObAmpProcessor>();
+    else if( id == "preamp" ) p = std::make_unique<ObPreampProcessor>();
     if( p == nullptr ) { done( nullptr, "Unknown OpenBeatz plugin: " + id ); return; }
     ids[p.get()] = id;
     done( std::move( p ), {} );
@@ -133,6 +152,7 @@ juce::Array<int> PluginHost::menuList( bool instruments ) const
 
 juce::PopupMenu PluginHost::menu( bool instruments, bool canRemove )
 {
+    findAudioUnits(); // cheap: picks up apps installed while Studio was open
     juce::PopupMenu m;
     m.addSectionHeader( "OpenBeatz" );
     const auto& in = internals();
@@ -142,7 +162,17 @@ juce::PopupMenu PluginHost::menu( bool instruments, bool canRemove )
     const auto list = menuList( instruments );
     const auto types = known.getTypes();
     m.addSectionHeader( instruments ? "Your instruments" : "Your effects" );
-    if( list.isEmpty() ) m.addItem( -1, "None found yet: scan for plugins", false );
+    if( list.isEmpty() ) m.addItem( -1, instruments ? "No other instruments found" : "No other effects found", false );
+   #if JUCE_IOS
+    // iPad: one flat list with a heading per maker (submenus open late on touch)
+    juce::String lastMaker = "-";
+    for( int i = 0; i < list.size(); ++i )
+    {
+        const auto& d = types.getReference( list[i] );
+        if( d.manufacturerName != lastMaker ) { lastMaker = d.manufacturerName; m.addSectionHeader( lastMaker.isEmpty() ? "Other" : lastMaker ); }
+        m.addItem( PluginBase + list[i], d.name );
+    }
+   #else
     juce::String maker;
     juce::PopupMenu sub;
     auto flush = [&] { if( sub.getNumItems() > 0 ) m.addSubMenu( maker.isEmpty() ? "Other" : maker, sub ); sub = {}; };
@@ -153,6 +183,7 @@ juce::PopupMenu PluginHost::menu( bool instruments, bool canRemove )
         sub.addItem( PluginBase + list[i], d.name + " (" + d.pluginFormatName + ")" );
     }
     flush();
+   #endif
     m.addSeparator();
     m.addItem( ScanItem, "Scan for plugins..." );
     if( canRemove ) m.addItem( RemoveItem, "Remove" );

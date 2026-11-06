@@ -15,7 +15,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzStudio VERSION 1.6.0 LANGUAGES C CXX)
+project(OpenBeatzStudio VERSION 2.6.0 LANGUAGES C CXX)
 set(OBZ_STUDIO_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 if(APPLE)
     enable_language(OBJCXX)
@@ -89,7 +89,9 @@ endif()
 # .obzbank and never set these in CI or for a public build. Same options as plugins/epiano and stage.
 set(OBZ_STUDIO_BANK "" CACHE FILEPATH "Private Studio sample bank to bundle (local builds only)")
 set(OBZ_STUDIO_REED_BANK "" CACHE FILEPATH "Private Studio Reed sample bank to bundle (local builds only)")
-foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank")
+set(OBZ_TINE3_BANK "" CACHE FILEPATH "Private Tine 3.0 sample bank to bundle (local builds only)")
+set(OBZ_REED3_BANK "" CACHE FILEPATH "Private Reed 3.0 sample bank to bundle (local builds only)")
+foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank" "OBZ_TINE3_BANK;tine3.obzbank" "OBZ_REED3_BANK;reed3.obzbank")
     list(GET pair 0 var)
     list(GET pair 1 bundled)
     if(${var})
@@ -148,13 +150,23 @@ endif()
 foreach(src ${OBZ_SPL_SOURCES})
     set_source_files_properties("${src}" PROPERTIES COMPILE_DEFINITIONS "createPluginFilter=obzUnused_spl_createPluginFilter;OBZ_VERSION=\"${ver_sampler}\"")
 endforeach()
-list(APPEND OBZ_HOSTED_SOURCES ${OBZ_STAGE_SOURCES} ${OBZ_SPL_SOURCES})
+# OB Amp and OB Preamp (the plugin entry point stays out: Studio makes them itself)
+file(STRINGS "${OBZ_PLUGINS}/amp/CMakeLists.txt" projLine REGEX "^project\\(.* VERSION ")
+string(REGEX REPLACE ".* VERSION ([0-9]+)\\.([0-9]+).*" "\\1.\\2" ver_amp "${projLine}")
+set(OBZ_RACK_SOURCES
+    ${OBZ_PLUGINS}/amp/engine/AmpEngine.cpp
+    ${OBZ_PLUGINS}/amp/engine/PreampEngine.cpp
+    ${OBZ_PLUGINS}/amp/Source/RackProcessor.cpp
+    ${OBZ_PLUGINS}/amp/Source/RackEditor.cpp)
+set_source_files_properties(${OBZ_RACK_SOURCES} PROPERTIES COMPILE_DEFINITIONS "OBZ_AMP_VERSION=\"${ver_amp}\"")
+list(APPEND OBZ_HOSTED_SOURCES ${OBZ_STAGE_SOURCES} ${OBZ_SPL_SOURCES} ${OBZ_RACK_SOURCES})
 set(OBZ_HOSTED_DIRS
     ${OBZ_PLUGINS}/epiano/engine
     ${OBZ_PLUGINS}/mono/engine ${OBZ_PLUGINS}/poly/engine ${OBZ_PLUGINS}/penta/engine ${OBZ_PLUGINS}/fm/engine ${OBZ_PLUGINS}/organ/engine
     ${OBZ_PLUGINS}/looper/engine ${OBZ_PLUGINS}/looper/Source
     ${OBZ_PLUGINS}/stage/Source
-    ${OBZ_PLUGINS}/sampler/engine ${OBZ_PLUGINS}/sampler/Source)
+    ${OBZ_PLUGINS}/sampler/engine ${OBZ_PLUGINS}/sampler/Source
+    ${OBZ_PLUGINS}/amp/engine ${OBZ_PLUGINS}/amp/Source)
 
 # ---- Studio itself ---------------------------------------------------------------------------------
 set(OBZ_STUDIO_ENGINE engine/StudioEngine.cpp engine/Exporter.cpp)
@@ -165,7 +177,12 @@ set(OBZ_STUDIO_SOURCES
     Source/ClipGrid.cpp
     Source/Panels.cpp
     Source/SessionFile.cpp
-    Source/Apc40.cpp)
+    Source/Apc40.cpp
+    Source/History.cpp
+    Source/ClipEditor.cpp)
+if(APPLE)
+    list(APPEND OBZ_STUDIO_SOURCES Source/AuList.mm) # lists AU / AUv3 apps without a scan
+endif()
 set_source_files_properties(${OBZ_STUDIO_SOURCES} PROPERTIES COMPILE_DEFINITIONS "OBZ_STUDIO_VERSION=\"${OBZ_STUDIO_VERSION}\"")
 
 target_sources(OpenBeatzStudio PRIVATE ${OBZ_STUDIO_SOURCES} ${OBZ_STUDIO_ENGINE} ${OBZ_HOSTED_SOURCES})
@@ -183,7 +200,8 @@ if(APPLE)
     list(APPEND OBZ_HOST_DEFS JUCE_PLUGINHOST_AU=1)
 endif()
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    list(APPEND OBZ_HOST_DEFS JUCE_PLUGINHOST_VST3=1)
+    # VST3 and LV2 (many free / open-source plugins) on the Mac
+    list(APPEND OBZ_HOST_DEFS JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1)
 endif()
 target_compile_definitions(OpenBeatzStudio PRIVATE ${OBZ_HOST_DEFS})
 
@@ -227,6 +245,19 @@ if(OBZ_BUILD_TESTS)
     target_link_libraries(StudioHostTest PRIVATE juce::juce_audio_utils juce::juce_audio_processors obz_shine juce::juce_recommended_config_flags)
     if(APPLE)
         target_link_libraries(StudioHostTest PRIVATE "-framework AVFoundation" "-framework CoreMedia")
+        target_sources(StudioHostTest PRIVATE Source/AuList.mm)
     endif()
     obz_use_skin(StudioHostTest)
+
+    # Undo / Redo.
+    juce_add_console_app(HistoryTest PRODUCT_NAME "HistoryTest")
+    target_sources(HistoryTest PRIVATE Tests/HistoryTest.cpp Source/History.cpp Source/PluginHost.cpp ${OBZ_STUDIO_ENGINE} ${OBZ_HOSTED_SOURCES})
+    target_include_directories(HistoryTest PRIVATE engine Source ${OBZ_HOSTED_DIRS})
+    target_compile_definitions(HistoryTest PRIVATE ${OBZ_HOST_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(HistoryTest PRIVATE juce::juce_audio_utils juce::juce_audio_processors obz_shine juce::juce_recommended_config_flags)
+    if(APPLE)
+        target_link_libraries(HistoryTest PRIVATE "-framework AVFoundation" "-framework CoreMedia")
+        target_sources(HistoryTest PRIVATE Source/AuList.mm)
+    endif()
+    obz_use_skin(HistoryTest)
 endif()

@@ -61,7 +61,11 @@ public:
     void importFile( const juce::File& f, int pad ); // in the background; status() says how it went
     void cropToTrim( int pad );                       // keeps just start-end (frees memory)
     void normalise( int pad );
-    void loadStarterKit( int bankIndex );
+    // Puts a built-in kit (obzspl::kits) on a bank. If the current sequence is empty, its beat goes
+    // there too, with the tempo and swing it was made for. Returns true if the beat came along.
+    bool loadKit( int kit, int bankIndex );
+    void loadStarterKit( int bankIndex ) { loadKit( 0, bankIndex ); }
+    std::atomic<int> lastKit{ 0 };                   // the kit last loaded (the menus start there)
     juce::String status() const;                     // last import / export message for the screen
     void setStatus( const juce::String& s );
     // Renders the current sequence (loops times, ready to loop) to a WAV file. Returns false on failure.
@@ -171,7 +175,7 @@ private:
     std::vector<MenuItem> menuItems();
     bool menuOpen = false, menuEdit = false;
     int footerShown = -1;
-    int menuSel = 0, menuArmed = -1, menuChop = 4, menuFile = 0;
+    int menuSel = 0, menuArmed = -1, menuChop = 4, menuFile = 0, menuKit = 0;
     juce::Array<juce::File> menuFiles;
 
     // browser

@@ -59,16 +59,36 @@ void StudioEngine::prepare( double sampleRate, int maxBlockSize, double poolMinu
     }
     seam.assign( 2 * SeamLen, 0.f );
     mix.setSize( 2, maxBlock );
+    cueMix.setSize( 2, maxBlock );
+    clickBuf.setSize( 2, maxBlock );
+    clockOut.ensureSize( 512 );
     inputScratch.setSize( 2, maxBlock );
     live.ensureSize( 4096 );
     keyboardMidi.ensureSize( 1024 );
     collector.reset( sr );
     taps.reserve( 8 );
     masterGain.reset( sr, 0.03 );
+    glueComp.prepare( sr );
     masterGain.setCurrentAndTargetValue( dbToGain( masterDb ) );
 
     for( auto& h : masterFx )
         if( h != nullptr ) { h->proc->releaseResources(); prepareHosted( *h ); }
+    for( auto& r : returns )
+    {
+        r.buffer.setSize( 2, maxBlock );
+        r.gain.reset( sr, 0.03 );
+        r.gain.setCurrentAndTargetValue( dbToGain( r.db ) );
+        for( auto& h : r.fx )
+            if( h != nullptr ) { h->proc->releaseResources(); prepareHosted( *h ); }
+    }
+    limLen = juce::jmax( 8, (int)std::lround( sr * 0.001 ) );
+    limDelay.assign( (size_t)limLen * 2, 0.f );
+    limTarget.assign( (size_t)limLen + 1, 1.f ); // the samples in the delay and the one leaving it
+    limTargetPos = 0;
+    limSmooth.assign( (size_t)limLen, 1.f );
+    limPos = 0;
+    limHeld = limRelease = 1.f;
+    limSum = (float)limLen;
     for( int t = 0; t < trackCount.load(); ++t ) prepareTrack( *tracks[(size_t)t] );
 
     setBarLength( oldBpm );
@@ -81,6 +101,9 @@ void StudioEngine::release()
     const juce::ScopedLock sl( lock );
     for( auto& h : masterFx )
         if( h != nullptr ) h->proc->releaseResources();
+    for( auto& r : returns )
+        for( auto& h : r.fx )
+            if( h != nullptr ) h->proc->releaseResources();
     for( int t = 0; t < trackCount.load(); ++t )
     {
         auto& k = *tracks[(size_t)t];
@@ -97,6 +120,8 @@ void StudioEngine::prepareTrack( Track& k )
     k.midi.ensureSize( 4096 );
     k.gainL.reset( sr, 0.03 );
     k.gainR.reset( sr, 0.03 );
+    k.strip.prepare( sr );
+    for( size_t b = 0; b < k.sendGain.size(); ++b ) { k.sendGain[b].reset( sr, 0.03 ); k.sendGain[b].setCurrentAndTargetValue( k.sends[b] ); }
     for( auto& c : k.clips )
     {
         c.blocks.reserve( (size_t)numBlocks );
@@ -183,20 +208,35 @@ void StudioEngine::moveTrack( int from, int to )
 
 TrackType StudioEngine::trackType( int t ) const { auto* k = tr( t ); return k != nullptr ? k->type : TrackType::Audio; }
 juce::String StudioEngine::trackName( int t ) const { auto* k = tr( t ); return k != nullptr ? k->name : juce::String( t == MasterTrack ? "Master" : "" ); }
-void StudioEngine::setTrackName( int t, const juce::String& n ) { if( auto* k = tr( t ) ) { k->name = n; bump(); } }
+void StudioEngine::setTrackName( int t, const juce::String& n ) { if( auto* k = tr( t ); k != nullptr && k->name != n ) { willChangeTrack( t, "rename track" ); k->name = n; bump(); } }
 juce::Colour StudioEngine::trackColour( int t ) const { auto* k = tr( t ); return k != nullptr ? k->colour : juce::Colour( 0xfff3f0ea ); }
-void StudioEngine::setTrackColour( int t, juce::Colour c ) { if( auto* k = tr( t ) ) { k->colour = c; bump(); } }
+void StudioEngine::setTrackColour( int t, juce::Colour c ) { if( auto* k = tr( t ); k != nullptr && k->colour != c ) { willChangeTrack( t, "track colour" ); k->colour = c; bump(); } }
 
 void StudioEngine::setVolume( int t, float dB )
 {
     dB = juce::jlimit( -70.f, 6.f, dB );
+    if( ( t == MasterTrack || returnIndex( t ) >= 0 || tr( t ) != nullptr ) && volume( t ) != dB ) willChangeTrack( t, "volume" );
     const juce::ScopedLock sl( lock );
     if( t == MasterTrack ) masterDb = dB;
+    else if( const int b = returnIndex( t ); b >= 0 ) returns[(size_t)b].db = dB;
     else if( auto* k = tr( t ) ) k->volumeDb = dB;
     bump();
 }
-float StudioEngine::volume( int t ) const { if( t == MasterTrack ) return masterDb; auto* k = tr( t ); return k != nullptr ? k->volumeDb : 0.f; }
-void StudioEngine::setPan( int t, float p ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->panPos = juce::jlimit( -1.f, 1.f, p ); bump(); }
+float StudioEngine::volume( int t ) const
+{
+    if( t == MasterTrack ) return masterDb;
+    if( const int b = returnIndex( t ); b >= 0 ) return returns[(size_t)b].db;
+    auto* k = tr( t );
+    return k != nullptr ? k->volumeDb : 0.f;
+}
+void StudioEngine::setPan( int t, float p )
+{
+    p = juce::jlimit( -1.f, 1.f, p );
+    if( auto* k = tr( t ); k != nullptr && k->panPos != p ) willChangeTrack( t, "pan" );
+    const juce::ScopedLock sl( lock );
+    if( auto* k = tr( t ) ) k->panPos = p;
+    bump();
+}
 float StudioEngine::pan( int t ) const { auto* k = tr( t ); return k != nullptr ? k->panPos : 0.f; }
 void StudioEngine::setMute( int t, bool m ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->muted = m; bump(); }
 bool StudioEngine::mute( int t ) const { auto* k = tr( t ); return k != nullptr && k->muted; }
@@ -208,7 +248,123 @@ void StudioEngine::setInput( int t, int in ) { const juce::ScopedLock sl( lock )
 int StudioEngine::input( int t ) const { auto* k = tr( t ); return k != nullptr ? k->inputSel : NoInput; }
 void StudioEngine::setMonitor( int t, Monitor m ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->mon = m; bump(); }
 Monitor StudioEngine::monitor( int t ) const { auto* k = tr( t ); return k != nullptr ? k->mon : Monitor::Off; }
-float StudioEngine::peak( int t ) const { if( t == MasterTrack ) return masterMeter.load(); auto* k = tr( t ); return k != nullptr ? k->meter.load() : 0.f; }
+float StudioEngine::peak( int t ) const
+{
+    if( t == MasterTrack ) return masterMeter.load();
+    if( const int b = returnIndex( t ); b >= 0 ) return returns[(size_t)b].meter.load();
+    auto* k = tr( t );
+    return k != nullptr ? k->meter.load() : 0.f;
+}
+
+void StudioEngine::setCue( int t, bool on ) { const juce::ScopedLock sl( lock ); if( auto* k = tr( t ) ) k->cued = on; bump(); }
+bool StudioEngine::cue( int t ) const { auto* k = tr( t ); return k != nullptr && k->cued; }
+
+// MIDI clock for this block: ticks where the beat grid says, Start when the clock passes 0, Stop
+// when it stops. While stopped it keeps ticking (drum machines show the tempo).
+void StudioEngine::makeClock( int n )
+{
+    clockOut.clear();
+    if( !sendClock.load() || beatLen <= 0 ) { clockStarted = false; return; }
+    const double tick = (double)beatLen / 24.0;
+    if( running.load() )
+    {
+        const juce::int64 from = juce::jmax<juce::int64>( pos, 0 );
+        if( pos + n <= 0 ) return; // counting in
+        if( !clockStarted )
+        {
+            const int at = (int)( from - pos );
+            clockOut.addEvent( juce::MidiMessage::songPositionPointer( 0 ), at );
+            clockOut.addEvent( juce::MidiMessage::midiStart(), at );
+            clockStarted = true;
+        }
+        for( auto k = (juce::int64)std::ceil( (double)from / tick - 1.0e-9 );; ++k )
+        {
+            const auto p = (juce::int64)std::llround( (double)k * tick );
+            if( p >= pos + n ) break;
+            if( p >= from ) clockOut.addEvent( juce::MidiMessage::midiClock(), (int)( p - pos ) );
+        }
+    }
+    else
+    {
+        if( clockStarted ) { clockOut.addEvent( juce::MidiMessage::midiStop(), 0 ); clockStarted = false; }
+        for( auto k = (juce::int64)std::ceil( (double)clock / tick - 1.0e-9 );; ++k )
+        {
+            const auto p = (juce::int64)std::llround( (double)k * tick );
+            if( p >= clock + n ) break;
+            if( p >= clock ) clockOut.addEvent( juce::MidiMessage::midiClock(), (int)( p - clock ) );
+        }
+    }
+}
+
+void StudioEngine::setSend( int t, int bus, float level )
+{
+    level = juce::jlimit( 0.f, 1.f, level );
+    if( !juce::isPositiveAndBelow( bus, NumReturns ) ) return;
+    if( auto* k = tr( t ); k != nullptr && k->sends[(size_t)bus] != level ) willChangeTrack( t, bus == 0 ? "send A" : "send B" );
+    const juce::ScopedLock sl( lock );
+    if( auto* k = tr( t ) ) k->sends[(size_t)bus] = level;
+    bump();
+}
+
+void StudioEngine::setStrip( int t, Strip knob, float v )
+{
+    auto* k = tr( t );
+    if( k == nullptr ) return;
+    switch( knob )
+    {
+        case Strip::LowCut:  v = v < obz::ChannelEQ::MinCut ? 0.f : juce::jlimit( obz::ChannelEQ::MinCut, obz::ChannelEQ::MaxCut, v ); break;
+        case Strip::MidFreq: v = juce::jlimit( obz::ChannelEQ::MinMid, obz::ChannelEQ::MaxMid, v ); break;
+        case Strip::Comp:    v = juce::jlimit( 0.f, 1.f, v ); break;
+        default:             v = juce::jlimit( -12.f, 12.f, v ); break;
+    }
+    if( strip( t, knob ) == v ) return;
+    willChangeTrack( t, knob == Strip::Comp ? "compressor" : "EQ" );
+    const juce::ScopedLock sl( lock );
+    switch( knob )
+    {
+        case Strip::LowCut:  k->eq.lowCut = v; break;
+        case Strip::Low:     k->eq.low = v; break;
+        case Strip::Mid:     k->eq.mid = v; break;
+        case Strip::MidFreq: k->eq.midFreq = v; break;
+        case Strip::High:    k->eq.high = v; break;
+        case Strip::Comp:    k->comp = v; break;
+    }
+    bump();
+}
+
+float StudioEngine::strip( int t, Strip knob ) const
+{
+    auto* k = tr( t );
+    if( k == nullptr ) return knob == Strip::MidFreq ? 1000.f : 0.f;
+    switch( knob )
+    {
+        case Strip::LowCut:  return k->eq.lowCut;
+        case Strip::Low:     return k->eq.low;
+        case Strip::Mid:     return k->eq.mid;
+        case Strip::MidFreq: return k->eq.midFreq;
+        case Strip::High:    return k->eq.high;
+        case Strip::Comp:    return k->comp;
+    }
+    return 0.f;
+}
+
+obz::ChannelEQ::Settings StudioEngine::eqSettings( int t ) const { auto* k = tr( t ); return k != nullptr ? k->eq : obz::ChannelEQ::Settings{}; }
+float StudioEngine::compReduction( int t ) const { auto* k = tr( t ); return k != nullptr ? k->compDb.load() : 0.f; }
+
+void StudioEngine::setGlue( float a )
+{
+    a = juce::jlimit( 0.f, 1.f, a );
+    if( glueAmt.load() == a ) return;
+    willChangeTrack( MasterTrack, "glue" );
+    glueAmt = a;
+    bump();
+}
+
+float StudioEngine::send( int t, int bus ) const
+{
+    auto* k = tr( t );
+    return k != nullptr && juce::isPositiveAndBelow( bus, NumReturns ) ? k->sends[(size_t)bus] : 0.f;
+}
 void StudioEngine::selectTrack( int t ) { selected = juce::jlimit( 0, juce::jmax( 0, trackCount.load() - 1 ), t ); bump(); }
 
 // ---- plugins --------------------------------------------------------------------------------------
@@ -218,6 +374,8 @@ std::unique_ptr<StudioEngine::Hosted>* StudioEngine::slotPtr( int track, int slo
     auto* self = const_cast<StudioEngine*>( this );
     if( track == MasterTrack )
         return juce::isPositiveAndBelow( slot, MaxInserts ) ? &self->masterFx[(size_t)slot] : nullptr;
+    if( const int b = returnIndex( track ); b >= 0 )
+        return juce::isPositiveAndBelow( slot, MaxInserts ) ? &self->returns[(size_t)b].fx[(size_t)slot] : nullptr;
     auto* k = tr( track );
     if( k == nullptr ) return nullptr;
     if( slot == InstrumentSlot ) return &k->instrument;
@@ -301,8 +459,72 @@ void StudioEngine::startClock( bool withCountIn )
 {
     running = true;
     pos = withCountIn ? -barLen : 0;
+    for( int t = 0; t < trackCount.load(); ++t )
+        for( auto& c : tracks[(size_t)t]->clips )
+            if( c.pending == Pending::Record && c.pendingAt == WaitForPlay ) c.pendingAt = 0;
     countingIn = withCountIn;
     clickEnv = 0.f;
+}
+
+float StudioEngine::sourceSample( const Clip& c, juce::int64 at, int ch ) const
+{
+    if( at < 0 || at >= c.length || at / BlockLen >= (juce::int64)c.blocks.size() ) return 0.f;
+    return blockData( c.blocks[(size_t)( at / BlockLen )], ch )[(size_t)( at % BlockLen )];
+}
+
+bool StudioEngine::nextStretchJob( StretchJob& job )
+{
+    std::vector<std::unique_ptr<Clip::Stretched>> unused;
+    bool found = false;
+    {
+        const juce::ScopedLock sl( lock );
+        for( int t = 0; t < trackCount.load() && !found; ++t )
+            for( int s = 0; s < NumScenes && !found; ++s )
+            {
+                auto& c = tracks[(size_t)t]->clips[(size_t)s];
+                if( c.midi || c.state == ClipState::Empty || c.state == ClipState::Recording || c.tail > 0 ) continue;
+                const auto loop = loopLength( c );
+                if( std::abs( loop - c.length ) <= 1 ) { if( c.stretched != nullptr ) unused.push_back( std::move( c.stretched ) ); continue; }
+                if( c.stretched != nullptr && c.stretched->beatLen == beatLen ) continue;
+                job.t = t;
+                job.s = s;
+                job.version = c.version;
+                job.beatLen = beatLen;
+                job.outLength = loop;
+                found = true;
+            }
+    }
+    unused.clear(); // freed here, not on the audio thread
+    if( !found ) return false;
+    double beats = 0;
+    return clipAudio( job.t, job.s, job.source, beats );
+}
+
+void StudioEngine::stretchDone( const StretchJob& job, juce::AudioBuffer<float>&& audio )
+{
+    auto fresh = std::make_unique<Clip::Stretched>();
+    fresh->beatLen = job.beatLen;
+    fresh->audio = std::move( audio );
+    {
+        const juce::ScopedLock sl( lock );
+        auto* k = tr( job.t );
+        if( k == nullptr || !juce::isPositiveAndBelow( job.s, NumScenes ) ) return;
+        auto& c = k->clips[(size_t)job.s];
+        if( c.version != job.version || job.beatLen != beatLen || fresh->audio.getNumSamples() < loopLength( c ) ) return; // changed meanwhile
+        std::swap( c.stretched, fresh );
+    }
+    bump();
+    // the old copy (in fresh now) is freed here, on the message thread
+}
+
+bool StudioEngine::isStretched( int t, int s ) const
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return true;
+    const juce::ScopedLock sl( lock );
+    const auto& c = k->clips[(size_t)s];
+    if( c.midi || c.state == ClipState::Empty ) return true;
+    return std::abs( loopLength( c ) - c.length ) <= 1 || ( c.stretched != nullptr && c.stretched->beatLen == beatLen );
 }
 
 bool StudioEngine::hasAudioClips() const
@@ -316,11 +538,13 @@ bool StudioEngine::hasAudioClips() const
 bool StudioEngine::setTempo( double wanted )
 {
     const juce::ScopedLock sl( lock );
-    if( hasAudioClips() )
-    {
-        say( "Tempo is locked while there are audio clips (no time-stretching yet)" );
-        return false;
-    }
+    for( int t = 0; t < trackCount.load(); ++t )
+        for( auto& c : tracks[(size_t)t]->clips )
+            if( !c.midi && ( c.state == ClipState::Recording || c.tail > 0 ) )
+            {
+                say( "Change the tempo after the audio recording" );
+                return false;
+            }
     const auto oldBeat = (double)beatLen;
     setBarLength( wanted );
     const double ratio = (double)beatLen / oldBeat;
@@ -332,7 +556,8 @@ bool StudioEngine::setTempo( double wanted )
             c.anchor = scale( c.anchor );
             c.recStart = scale( c.recStart );
             c.pendingAt = scale( c.pendingAt );
-            c.length = c.state == ClipState::Recording ? 0 : (juce::int64)std::llround( c.beats * (double)beatLen );
+            if( c.midi ) c.length = c.state == ClipState::Recording ? 0 : (juce::int64)std::llround( c.beats * (double)beatLen );
+            // audio keeps its own length: it is stretched to the tempo as it plays
         }
     bump();
     return true;
@@ -382,8 +607,8 @@ ClipStatus StudioEngine::clip( int t, int s ) const
     st.midi = c.midi;
     st.overdub = c.overdub;
     st.beats = c.beats;
-    if( c.state == ClipState::Playing && c.length > 0 )
-        st.progress = (float)wrap( pos - c.anchor, c.length ) / (float)c.length;
+    if( c.state == ClipState::Playing && loopLength( c ) > 0 )
+        st.progress = (float)wrap( pos - c.anchor, loopLength( c ) ) / (float)loopLength( c );
     else if( c.state == ClipState::Recording )
     {
         const auto unit = (double)barLen;
@@ -440,8 +665,17 @@ void StudioEngine::launch( int t, int s, bool fromScene )
                 }
                 return;
             }
-            if( !running.load() ) startClock( countIn.load() );
             c.midi = k->type == TrackType::Midi;
+            willChangeClip( t, s, "recording" );
+            if( !running.load() && recordOnPlay.load() && !countIn.load() )
+            {
+                // the clock waits for you: the first note (or sound on the input) starts it and the recording
+                c.pending = Pending::Record;
+                c.pendingAt = WaitForPlay;
+                say( "Play to start recording" );
+                return;
+            }
+            if( !running.load() ) startClock( countIn.load() );
             c.pending = Pending::Record;
             c.pendingAt = juce::jmax<juce::int64>( 0, boundary() );
             if( countingIn.load() ) c.pendingAt = 0;
@@ -538,7 +772,12 @@ void StudioEngine::sessionRecord()
         anyArmed = true;
         const int ps = playingSlot( k );
         if( ps >= 0 && k.clips[(size_t)ps].state == ClipState::Recording ) { launch( t, ps, false ); continue; }
-        if( ps >= 0 && k.clips[(size_t)ps].midi ) { k.clips[(size_t)ps].overdub = !k.clips[(size_t)ps].overdub; continue; }
+        if( ps >= 0 && k.clips[(size_t)ps].midi )
+        {
+            if( !k.clips[(size_t)ps].overdub ) willChangeClip( t, ps, "overdub" );
+            k.clips[(size_t)ps].overdub = !k.clips[(size_t)ps].overdub;
+            continue;
+        }
         bool pendingRecord = false;
         for( auto& c : k.clips ) pendingRecord |= c.pending == Pending::Record;
         if( pendingRecord ) continue;
@@ -568,14 +807,19 @@ void StudioEngine::clearClip( Clip& c )
     for( auto& ch : c.held ) ch.fill( false );
     c.midi = midi;
     c.name.clear();
+    c.stretched.reset(); // (message thread in practice: audio-thread clears only meet clips that never had one)
+    c.version = ++stamps;
     juce::ignoreUnused( name );
 }
 
 void StudioEngine::deleteClip( int t, int s )
 {
+    if( tr( t ) == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return;
+    const auto st = clip( t, s );
+    if( st.state != ClipState::Empty || st.pending != Pending::None ) willChangeClip( t, s, "delete clip" );
     const juce::ScopedLock sl( lock );
     auto* k = tr( t );
-    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return;
+    if( k == nullptr ) return;
     auto& c = k->clips[(size_t)s];
     if( c.midi && c.anySounding ) { notesOff( c, k->midi, 0 ); }
     clearClip( c );
@@ -615,7 +859,86 @@ juce::String StudioEngine::clipName( int t, int s ) const
 void StudioEngine::setClipName( int t, int s, const juce::String& n )
 {
     if( auto* k = tr( t ) )
-        if( juce::isPositiveAndBelow( s, NumScenes ) ) { k->clips[(size_t)s].name = n; bump(); }
+        if( juce::isPositiveAndBelow( s, NumScenes ) && k->clips[(size_t)s].name != n )
+        {
+            if( k->clips[(size_t)s].state != ClipState::Empty ) willChangeClip( t, s, "rename clip" );
+            k->clips[(size_t)s].name = n;
+            k->clips[(size_t)s].version = ++stamps;
+            bump();
+        }
+}
+
+bool StudioEngine::editClipMidi( int t, int s, const std::vector<MidiEvent>& events, double beats )
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Midi || beats <= 0 ) return false;
+    {
+        const auto st = clip( t, s );
+        if( st.state == ClipState::Empty || st.state == ClipState::Recording ) return setClipMidi( t, s, events, beats );
+    }
+    willChangeClip( t, s, "edit notes" );
+    auto sorted = events;
+    std::stable_sort( sorted.begin(), sorted.end(), []( const MidiEvent& a, const MidiEvent& b ) { return a.beat < b.beat; } );
+    if( (int)sorted.size() > MaxEvents ) sorted.resize( (size_t)MaxEvents );
+    sorted.reserve( MaxEvents );
+    {
+        const juce::ScopedLock sl( lock );
+        auto& c = k->clips[(size_t)s];
+        c.events.swap( sorted ); // the old list is freed below, outside the lock
+        c.beats = beats;
+        c.length = (juce::int64)std::llround( beats * (double)beatLen );
+        c.flush = true;
+        c.version = ++stamps;
+    }
+    bump();
+    return true;
+}
+
+bool StudioEngine::editClipAudio( int t, int s, const juce::AudioBuffer<float>& audio, double beats )
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Audio || audio.getNumSamples() == 0 ) return false;
+    {
+        const auto st = clip( t, s );
+        if( st.state == ClipState::Empty || st.state == ClipState::Recording ) return setClipAudio( t, s, audio, beats );
+    }
+    willChangeClip( t, s, "edit audio" );
+    const juce::int64 len = audio.getNumSamples();
+    const int need = (int)( ( len + BlockLen - 1 ) / BlockLen );
+    std::vector<int> blocks;
+    {
+        const juce::ScopedLock sl( lock );
+        if( (int)freeList.size() < need ) { say( "Not enough recording memory for this edit (Settings)" ); return false; }
+        for( int i = 0; i < need; ++i ) blocks.push_back( allocBlock() );
+    }
+    for( int ch = 0; ch < 2; ++ch )
+    {
+        const float* src = audio.getReadPointer( juce::jmin( ch, audio.getNumChannels() - 1 ) );
+        for( juce::int64 i = 0; i < len; i += BlockLen )
+            std::memcpy( blockData( blocks[(size_t)( i / BlockLen )], ch ), src + i, sizeof( float ) * (size_t)juce::jmin<juce::int64>( BlockLen, len - i ) );
+    }
+    std::unique_ptr<Clip::Stretched> oldCopy;
+    {
+        const juce::ScopedLock sl( lock );
+        auto& c = k->clips[(size_t)s];
+        freeBlocks( c );
+        c.blocks = std::move( blocks );
+        c.blocks.reserve( (size_t)numBlocks );
+        c.length = len;
+        c.beats = beats > 0 ? beats : (double)len / (double)beatLen;
+        oldCopy = std::move( c.stretched );
+        c.version = ++stamps;
+    }
+    bump();
+    return true;
+}
+
+juce::uint32 StudioEngine::clipVersion( int t, int s ) const
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return 0;
+    const juce::ScopedLock sl( lock );
+    return k->clips[(size_t)s].version;
 }
 
 bool StudioEngine::clipAudio( int t, int s, juce::AudioBuffer<float>& out, double& beats ) const
@@ -648,6 +971,7 @@ bool StudioEngine::setClipAudio( int t, int s, const juce::AudioBuffer<float>& a
 {
     auto* k = tr( t );
     if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Audio || audio.getNumSamples() == 0 ) return false;
+    willChangeClip( t, s, "audio" );
     const juce::int64 len = audio.getNumSamples();
     const int need = (int)( ( len + BlockLen - 1 ) / BlockLen );
     std::vector<int> blocks;
@@ -676,6 +1000,7 @@ bool StudioEngine::setClipAudio( int t, int s, const juce::AudioBuffer<float>& a
         c.length = len;
         c.beats = beats > 0 ? beats : (double)len / (double)beatLen;
         c.state = ClipState::Stopped;
+        c.version = ++stamps;
     }
     bump();
     return true;
@@ -696,6 +1021,7 @@ bool StudioEngine::setClipMidi( int t, int s, const std::vector<MidiEvent>& even
 {
     auto* k = tr( t );
     if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) || k->type != TrackType::Midi || beats <= 0 ) return false;
+    willChangeClip( t, s, "notes" );
     auto sorted = events;
     std::stable_sort( sorted.begin(), sorted.end(), []( const MidiEvent& a, const MidiEvent& b ) { return a.beat < b.beat; } );
     if( (int)sorted.size() > MaxEvents ) sorted.resize( (size_t)MaxEvents );
@@ -709,6 +1035,7 @@ bool StudioEngine::setClipMidi( int t, int s, const std::vector<MidiEvent>& even
         c.beats = beats;
         c.length = (juce::int64)std::llround( beats * (double)beatLen );
         c.state = ClipState::Stopped;
+        c.version = ++stamps;
     }
     bump();
     return true;
@@ -777,6 +1104,7 @@ void StudioEngine::closeRecording( Track& k, Clip& c, juce::int64 at )
         std::stable_sort( c.events.begin(), c.events.end(), []( const MidiEvent& a, const MidiEvent& b ) { return a.beat < b.beat; } );
     }
     c.state = stopAfter ? ClipState::Stopped : ClipState::Playing;
+    c.version = ++stamps;
 }
 
 void StudioEngine::startPlaying( Track& k, int s, juce::int64 at )
@@ -962,7 +1290,7 @@ void StudioEngine::recordMidi( Clip& c, const juce::MidiMessage& m, juce::int64 
     if( c.state == ClipState::Recording )
     {
         b = (double)( at - c.recStart ) / (double)beatLen;
-        if( b < 0 ) { if( b > -0.125 && m.isNoteOn() ) b = 0; else return; } // a hair early for the first beat
+        if( b < 0 ) { if( b > -0.25 && m.isNoteOn() ) b = 0; else return; } // a hair early for the first beat
     }
     else b = (double)wrap( at - c.anchor, c.length ) / (double)beatLen;
 
@@ -997,6 +1325,7 @@ void StudioEngine::recordMidi( Clip& c, const juce::MidiMessage& m, juce::int64 
     std::memcpy( e.data, m.getRawData(), e.size );
     auto it = std::upper_bound( c.events.begin(), c.events.end(), b, []( double v, const MidiEvent& x ) { return v < x.beat; } );
     c.events.insert( it, e ); // capacity is reserved, so no allocation
+    c.version = ++stamps;
 }
 
 void StudioEngine::notesOff( Clip& c, juce::MidiBuffer& out, int samplePos )
@@ -1113,6 +1442,11 @@ void StudioEngine::renderSegment( Track& k, int from, int to, const float* inL, 
             if( ( c.state == ClipState::Playing || c.fade > 0 ) && c.length > 0 && !c.blocks.empty() )
             {
                 const auto covered = juce::jmin<juce::int64>( c.length, (juce::int64)c.blocks.size() * BlockLen );
+                const auto loop = juce::jmax<juce::int64>( 1, loopLength( c ) );
+                const bool native = std::abs( loop - c.length ) <= 1;
+                const auto* st = !native && c.stretched != nullptr && c.stretched->beatLen == beatLen
+                                         && c.stretched->audio.getNumSamples() >= loop ? c.stretched.get() : nullptr;
+                const double speed = (double)c.length / (double)loop; // until the stretched copy is ready
                 for( int i = from; i < to; ++i )
                 {
                     float g = 1.f;
@@ -1122,18 +1456,37 @@ void StudioEngine::renderSegment( Track& k, int from, int to, const float* inL, 
                         g = (float)c.fade / (float)FadeLen;
                         --c.fade;
                     }
-                    const auto off = wrap( pos + i - c.anchor, c.length );
-                    if( off >= covered ) continue;
-                    const auto b = c.blocks[(size_t)( off / BlockLen )];
-                    const auto o = (size_t)( off % BlockLen );
-                    outL[i] += blockData( b, 0 )[o] * g;
-                    outR[i] += blockData( b, 1 )[o] * g;
+                    const auto off = wrap( pos + i - c.anchor, loop );
+                    if( native )
+                    {
+                        if( off >= covered ) continue;
+                        const auto b = c.blocks[(size_t)( off / BlockLen )];
+                        const auto o = (size_t)( off % BlockLen );
+                        outL[i] += blockData( b, 0 )[o] * g;
+                        outR[i] += blockData( b, 1 )[o] * g;
+                    }
+                    else if( st != nullptr )
+                    {
+                        outL[i] += st->audio.getSample( 0, (int)off ) * g;
+                        outR[i] += st->audio.getSample( 1, (int)off ) * g;
+                    }
+                    else
+                    {
+                        const double sp = (double)off * speed;
+                        const auto i0 = (juce::int64)sp;
+                        const float f = (float)( sp - (double)i0 );
+                        for( int ch = 0; ch < 2; ++ch )
+                        {
+                            const float a = sourceSample( c, i0, ch ), b2 = sourceSample( c, i0 + 1 < c.length ? i0 + 1 : 0, ch );
+                            ( ch == 0 ? outL : outR )[i] += ( a + ( b2 - a ) * f ) * g;
+                        }
+                    }
                 }
             }
         }
         else
         {
-            if( c.fade > 0 ) { notesOff( c, k.midi, from ); c.fade = 0; }
+            if( c.fade > 0 || c.flush ) { notesOff( c, k.midi, from ); c.fade = 0; c.flush = false; }
             if( c.state == ClipState::Playing ) playMidi( c, k.midi, pos + from, len, from );
             if( c.state == ClipState::Recording || ( c.state == ClipState::Playing && c.overdub ) )
                 for( const auto meta : liveIn )
@@ -1167,6 +1520,56 @@ void StudioEngine::runHosted( Hosted& h, juce::AudioBuffer<float>& io, juce::Mid
     }
     if( outs >= 2 ) { io.copyFrom( 0, 0, view, 0, 0, n ); io.copyFrom( 1, 0, view, 1, 0, n ); }
     else if( outs == 1 ) { io.copyFrom( 0, 0, view, 0, 0, n ); io.copyFrom( 1, 0, view, 0, 0, n ); }
+}
+
+// Clips waiting for you to play (clock stopped): the first note on an armed MIDI track, or the first
+// sound on an armed audio track's input, starts the clock and every waiting recording right there.
+void StudioEngine::startOnPlay( const float* const* inputs, int numInputs, int n )
+{
+    int trigger = -1;
+    bool fromAudio = false;
+    bool waiting = false;
+    for( int t = 0; t < trackCount.load(); ++t )
+    {
+        auto& k = *tracks[(size_t)t];
+        for( auto& c : k.clips )
+        {
+            if( c.pending != Pending::Record || c.pendingAt != WaitForPlay ) continue;
+            waiting = true;
+            int at = -1;
+            if( k.type == TrackType::Midi )
+            {
+                for( const auto meta : live )
+                    if( meta.getMessage().isNoteOn() ) { at = meta.samplePosition; break; }
+            }
+            else if( k.inputSel != NoInput && inputs != nullptr )
+            {
+                const int a = k.inputSel >= StereoBase ? k.inputSel - StereoBase : k.inputSel;
+                for( int ch = a; ch <= ( k.inputSel >= StereoBase ? a + 1 : a ) && at < 0; ++ch )
+                    if( ch < numInputs && inputs[ch] != nullptr )
+                        for( int i = 0; i < n; ++i )
+                            if( std::abs( inputs[ch][i] ) > SoundThreshold ) { at = i; break; }
+            }
+            if( at >= 0 && ( trigger < 0 || at < trigger ) ) { trigger = at; fromAudio = k.type == TrackType::Audio; }
+        }
+    }
+    if( !waiting || trigger < 0 ) return;
+    // bar 1 starts on that note; for sound, a hair before it (and the interface's delay) so no attack is lost
+    running = true;
+    countingIn = false;
+    clickEnv = 0.f;
+    pos = fromAudio ? (juce::int64)latency.load() + (juce::int64)( sr * 0.004 ) - trigger : -(juce::int64)trigger;
+    for( int t = 0; t < trackCount.load(); ++t )
+    {
+        auto& k = *tracks[(size_t)t];
+        for( auto& c : k.clips )
+            if( c.pending == Pending::Record && c.pendingAt == WaitForPlay )
+            {
+                c.pending = Pending::None;
+                startRecording( k, c, 0 );
+            }
+    }
+    bump();
 }
 
 void StudioEngine::renderTrack( Track& k, int ti, int n, const float* const* inputs, int numInputs )
@@ -1327,6 +1730,7 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     collector.removeNextBlockOfMessages( live, n );
     keyboardState.processNextMidiBuffer( live, 0, n, true );
 
+    if( !running.load() ) startOnPlay( inputs, numInputs, n );
     blockPos = pos;
     if( running.load() )
     {
@@ -1340,12 +1744,18 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
     // tracks
     mix.clear( 0, 0, n );
     mix.clear( 1, 0, n );
+    for( auto& r : returns ) r.buffer.clear( 0, n );
+    cueMix.clear( 0, n );
+    bool anyCued = false;
     bool anySolo = false;
     for( int t = 0; t < trackCount.load(); ++t ) anySolo |= tracks[(size_t)t]->soloed;
     for( int t = 0; t < trackCount.load(); ++t )
     {
         auto& k = *tracks[(size_t)t];
         renderTrack( k, t, n, inputs, numInputs );
+        // channel strip: after the effects, before the fader
+        k.strip.process( k.buffer.getWritePointer( 0 ), k.buffer.getWritePointer( 1 ), n, k.eq, k.comp );
+        k.compDb = k.strip.comp.reductionDb();
 
         const bool silent = k.muted || ( anySolo && !k.soloed );
         const float g = silent ? 0.f : dbToGain( k.volumeDb );
@@ -1359,15 +1769,50 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         k.meter = juce::jmax( pk, k.meter.load() * 0.92f );
         mix.addFrom( 0, 0, k.buffer, 0, 0, n );
         mix.addFrom( 1, 0, k.buffer, 1, 0, n );
+        if( k.cued ) { anyCued = true; cueMix.addFrom( 0, 0, k.buffer, 0, 0, n ); cueMix.addFrom( 1, 0, k.buffer, 1, 0, n ); }
+        // sends (after the fader, so muting a track mutes its reverb too)
+        for( int b = 0; b < NumReturns; ++b )
+        {
+            auto& sg = k.sendGain[(size_t)b];
+            sg.setTargetValue( k.sends[(size_t)b] );
+            if( !sg.isSmoothing() && sg.getTargetValue() <= 0.f ) continue;
+            auto& rb = returns[(size_t)b].buffer;
+            for( int i = 0; i < n; ++i )
+            {
+                const float g = sg.getNextValue();
+                rb.getWritePointer( 0 )[i] += k.buffer.getSample( 0, i ) * g;
+                rb.getWritePointer( 1 )[i] += k.buffer.getSample( 1, i ) * g;
+            }
+        }
         if( takeOn.load() && k.stem != nullptr ) k.stem->write( k.buffer.getArrayOfReadPointers(), n );
+    }
+
+    // send effects come back into the mix
+    static juce::MidiBuffer busMidi;
+    for( auto& r : returns )
+    {
+        bool any = false;
+        for( auto& h : r.fx )
+            if( h != nullptr ) { any = true; busMidi.clear(); runHosted( *h, r.buffer, busMidi, n ); }
+        if( !any ) { r.meter = r.meter.load() * 0.92f; continue; } // nothing on the bus: dry sends go nowhere
+        r.gain.setTargetValue( dbToGain( r.db ) );
+        r.gain.applyGain( r.buffer, n );
+        const float rp = juce::jmax( r.buffer.getMagnitude( 0, 0, n ), r.buffer.getMagnitude( 1, 0, n ) );
+        r.meter = juce::jmax( rp, r.meter.load() * 0.92f );
+        mix.addFrom( 0, 0, r.buffer, 0, 0, n );
+        mix.addFrom( 1, 0, r.buffer, 1, 0, n );
     }
 
     // master
     static juce::MidiBuffer noMidi;
     for( auto& h : masterFx )
         if( h != nullptr ) { noMidi.clear(); runHosted( *h, mix, noMidi, n ); }
+    glueComp.process( mix.getWritePointer( 0 ), mix.getWritePointer( 1 ), n, glueAmt.load() );
+    glueDb = glueComp.reductionDb();
     masterGain.setTargetValue( dbToGain( masterDb ) );
     masterGain.applyGain( mix, n );
+    if( limiterOn.load() ) limit( mix, n );
+    else limitDb = 0.f;
     const float pk = juce::jmax( mix.getMagnitude( 0, 0, n ), mix.getMagnitude( 1, 0, n ) );
     masterMeter = juce::jmax( pk, masterMeter.load() * 0.92f );
 
@@ -1377,8 +1822,18 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         takeSamples += n;
     }
 
-    // the click is for you, not for the recording
-    addClick( mix.getWritePointer( 0 ), mix.getWritePointer( 1 ), n );
+    // cue: the tracks you cue, or else what the room hears
+    const int cb = cueBase.load();
+    const bool cueOn = cb >= 2 && cb + 1 < numOutputs && outputs[cb] != nullptr && outputs[cb + 1] != nullptr;
+    if( cueOn && !anyCued ) { cueMix.copyFrom( 0, 0, mix, 0, 0, n ); cueMix.copyFrom( 1, 0, mix, 1, 0, n ); }
+
+    // the click is for you, not for the recording (with a cue output it can go only to your headphones)
+    clickBuf.clear( 0, n );
+    addClick( clickBuf.getWritePointer( 0 ), clickBuf.getWritePointer( 1 ), n );
+    const auto ct = cueOn ? clickGoesTo() : ClickTo::Main;
+    if( ct != ClickTo::Cue ) { mix.addFrom( 0, 0, clickBuf, 0, 0, n ); mix.addFrom( 1, 0, clickBuf, 1, 0, n ); }
+    if( cueOn && ct != ClickTo::Main ) { cueMix.addFrom( 0, 0, clickBuf, 0, 0, n ); cueMix.addFrom( 1, 0, clickBuf, 1, 0, n ); }
+    makeClock( n );
 
     if( numOutputs >= 2 && outputs[0] != nullptr && outputs[1] != nullptr )
     {
@@ -1390,11 +1845,53 @@ void StudioEngine::process( const float* const* inputs, int numInputs, float* co
         juce::FloatVectorOperations::copyWithMultiply( outputs[0], mix.getReadPointer( 0 ), 0.5f, n );
         juce::FloatVectorOperations::addWithMultiply( outputs[0], mix.getReadPointer( 1 ), 0.5f, n );
     }
+    if( cueOn )
+    {
+        juce::FloatVectorOperations::copy( outputs[cb], cueMix.getReadPointer( 0 ), n );
+        juce::FloatVectorOperations::copy( outputs[cb + 1], cueMix.getReadPointer( 1 ), n );
+    }
 
     pos += n;
     clock += n;
     memUsed = numBlocks > 0 ? 1.f - (float)freeList.size() / (float)numBlocks : 0.f;
     if( memFull.exchange( false ) ) memFullSeen = true;
+}
+
+// A look-ahead peak limiter: each sample's gain is the smallest needed anywhere in the next 1 ms,
+// smoothed over that 1 ms, so the gain is already down when a peak arrives (no clicks, no overs).
+void StudioEngine::limit( juce::AudioBuffer<float>& b, int n )
+{
+    constexpr float ceiling = 0.966f; // -0.3 dBFS
+    const float release = 1.f - std::exp( -1.f / (float)( sr * 0.08 ) ); // 80 ms back up
+    float* l = b.getWritePointer( 0 );
+    float* r = b.getWritePointer( 1 );
+    float lowest = 1.f;
+    limSum = 0.f;
+    for( float v : limSmooth ) limSum += v; // no drift
+    for( int i = 0; i < n; ++i )
+    {
+        const float pk = juce::jmax( std::abs( l[i] ), std::abs( r[i] ) );
+        const float want = pk > ceiling ? ceiling / pk : 1.f;
+        limTarget[(size_t)limTargetPos] = want;
+        if( ++limTargetPos >= (int)limTarget.size() ) limTargetPos = 0;
+        float m = 1.f;
+        for( float v : limTarget ) m = juce::jmin( m, v ); // the lowest gain wanted in the next 1 ms
+        limRelease = m < limRelease ? m : limRelease + ( m - limRelease ) * release;
+        limSum += limRelease - limSmooth[(size_t)limPos];
+        limSmooth[(size_t)limPos] = limRelease;
+        const float g = juce::jmin( 1.f, limSum / (float)limLen );
+        lowest = juce::jmin( lowest, g );
+
+        // out comes the sample from 1 ms ago, turned down
+        const size_t d = (size_t)limPos * 2;
+        const float outL = limDelay[d] * g, outR = limDelay[d + 1] * g;
+        limDelay[d] = l[i];
+        limDelay[d + 1] = r[i];
+        l[i] = juce::jlimit( -ceiling, ceiling, outL );
+        r[i] = juce::jlimit( -ceiling, ceiling, outR );
+        if( ++limPos >= limLen ) limPos = 0;
+    }
+    limitDb = lowest < 0.999f ? juce::Decibels::gainToDecibels( lowest ) : 0.f;
 }
 
 juce::Optional<juce::AudioPlayHead::PositionInfo> StudioEngine::getPosition() const

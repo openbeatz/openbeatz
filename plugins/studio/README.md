@@ -5,26 +5,68 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 1.5)
+## What it does (version 2.6)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
   always (In) or never (Off). MIDI tracks record notes from any keyboard and play them on the track's
   instrument.
+- **Plug in an interface and it is used** (Mac): Studio switches to it the moment it appears (inputs and
+  outputs), says "Using ..." and remembers it. Unplug it and Studio falls back to the Mac's own sound;
+  plug it back in and it returns. On iPad / iPhone the system does this by itself.
 - **Clips and scenes.** Each track has 8 clip slots. Arm a track, tap an empty slot: it records
   from the next bar; tap again: it finishes on the bar and loops. Tap a clip to stop / play it on the bar.
   Scenes on the right launch a whole row. Rec (top bar) records every armed track into the picked
   scene, or overdubs a MIDI clip that's playing. Launch quantize: now / beat / bar / 2 / 4 bars.
   Fixed record lengths (1-16 bars), count-in, click, tap tempo, MIDI record quantize (1/8, 1/16, 1/32).
-  Long-press (or right-click) a clip: rename, duplicate, delete, import an audio file, export it as WAV,
+  **Recording starts when you play**: with the clock stopped (and Count-in off), tap an empty slot and
+  it waits; your first note (MIDI track) or first sound (audio track) starts the clock and the
+  recording, so you never miss the start. Settings > "Recording a clip starts" switches this to
+  "right away, or after a count-in".
+  **Swipe a clip up to delete it** (it turns red; let go to delete). Hold a clip (or right-click) for
+  its menu: rename, duplicate, delete, import an audio file, export it as WAV,
   or **send it to OB SPL3000** (next empty pad). On the Mac you can drop audio files on clip slots.
+  Transport buttons (Play, Stop, Rec, Take, Tap, Click, Count-in) have icons and react the moment
+  you touch them.
 - **Instruments and effects on every track.** Tap the slots in the bottom bar:
   - every OpenBeatz app, built in: OB EPiano, Mono, Poly, Penta, FM, Tonewheel, **OB SPL3000**,
     **OB Stage** (all instruments + Stage FX + its Looper) and **OB FX** (Stage's drive, mod, delay,
     reverb and lofi as an effect for any track);
-  - your plugins: **AUv3** on iPad; **AU, AUv3 and VST3** on the Mac (instruments = VSTi). Press
-    Plugins and scan once; they then show up in the slot menus by maker.
+  - your plugins: **AUv3** on iPad; **AU, AUv3 and VST3** on the Mac (instruments = VSTi).
+    Audio Units (every AUv3 app on the iPad) show up in the slot menus by themselves, by maker.
+    VST3 and LV2 on the Mac: press Plugins and scan once.
   - 4 effect slots per track and 4 on the master (Master FX).
+- **Send effects A and B.** Every track has an A and a B knob (beside Pan): how much of it goes to
+  send effect A (a plate reverb to start with) and B (a ping-pong delay). Tap A or B under Master FX
+  to change their effects (any effect, yours too) and how loud they come back.
+- **EQ and compressor on every track.** Pick a track: at the right of the bottom bar are Cut (low
+  cut, takes away rumble and mud), Low, Mid (with its Freq knob) and High, a little EQ curve, and
+  Comp (one knob: a little evens things out, a lot squashes; the level stays about the same). The
+  thin amber bar beside Comp shows how much it is turning down. They work after the track's
+  effects, before the fader. Double-click any knob to reset it. Saved with the session; Undo works.
+- **Glue on the master.** Tap Master FX: the Glue knob is a gentle bus compressor for the whole
+  mix (2:1 up to 4:1, ignores the deep lows so the kick doesn't pump everything). 30-50% is a good
+  start. It works before the master fader and the limiter.
+- **Master limiter** (on by default): nothing goes over -0.3 dB, live or in a take. The Limiter
+  button gets an amber edge while it works.
+- **Change the tempo any time**, with audio clips too: they are time-stretched to the new tempo
+  (same pitch, Signalsmith Stretch). The stretched copy is made in the background in a second or two;
+  until then the clip plays slowed down / sped up like a record, so it never falls out of time.
+- **Edit a clip** (long-press it, Edit notes... / Edit audio...): a piano roll for MIDI clips (tap to add a
+  note, tap a note to remove it, drag to move, drag its right edge to resize, quantize, octave, length) and
+  trim, fades, gain, reverse and normalise for audio clips. Changes land when you let go, while the clip
+  keeps playing, and each one can be undone
+- **MIDI clock** (Settings > Live): send Studio's tempo, Start and Stop to a drum machine, synth or
+  another app; or follow the MIDI clock coming in (tempo, Start, Stop).
+- **Headphones (cue)**: pick a second pair of outputs of your interface (turn them on in the audio
+  settings first). The S buttons become **Cue**: cued tracks play in your headphones (with none cued,
+  the headphones get the whole mix), and the click can play only there ("Click plays on").
+- **Undo / Redo** (buttons in the second bar, Cmd+Z / Shift+Cmd+Z, KeyLab Undo / Redo): recordings,
+  overdubs, deleted / duplicated / renamed clips, volume, pan, sends, track names and colours,
+  instruments and effects, adding, deleting and moving tracks. Mute, solo, arm and launching are
+  playing, not editing, so they aren't undone.
+- **Autosave**: every minute while there are changes, into Documents/OB Studio/_Autosave. If Studio
+  didn't close properly, it asks "Get your work back?" the next time it opens.
 - **Stuck notes**: a note you start on a track always ends on that track, even if you pick or arm
   another track before letting go (the sustain pedal too). Press **Stop twice** to silence every
   instrument if anything still hangs.
@@ -65,12 +107,11 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ## Not yet (next steps)
 
-- Arrangement view (timeline), clip editing (piano roll, audio trim / warp), undo.
-- Time-stretching: the tempo is locked while there are audio clips; imported files play at their own speed.
-- Sends / return tracks, automation, plugin latency compensation.
+- Arrangement view (timeline), clip editing (piano roll, audio trim / fades), automation.
+- Plugin latency compensation.
 - MP3 uses the small shine encoder, which needs headroom: MP3s come out about 3 dB quieter than the WAV.
   (A LAME-based encoder would fix that.)
-- Hosting VST2 (needs Steinberg's old SDK) and LV2.
+- Hosting VST2 (Steinberg no longer licenses its SDK).
 
 ## Build
 
@@ -96,6 +137,7 @@ OB Stage (local builds only, never commit a bank).
 | | |
 |---|---|
 | `engine/StudioEngine.*` | tracks, clips, transport, recording, mixer, take recorder (no screen; tested) |
+| `../common/OBZChannel.h` | the channel strip: EQ, compressor and Glue (plain C++, shared with other apps) |
 | `engine/Exporter.*` | export to WAV / AIFF / FLAC / MP3, sample-rate conversion, loading audio files |
 | `Source/PluginHost.*` | makes OpenBeatz apps and scanned plugins; saving their identity + settings |
 | `Source/ObFx.h` | Stage's effects chain as a track effect |

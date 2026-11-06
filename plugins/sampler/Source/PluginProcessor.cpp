@@ -3,7 +3,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "MediaImport.h"
-#include "StarterKit.h"
+#include "Kits.h"
 
 #if JucePlugin_Build_Standalone
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -687,10 +687,25 @@ void SplProcessor::normalise( int pad )
     setStatus( "Normalised" );
 }
 
-void SplProcessor::loadStarterKit( int b )
+bool SplProcessor::loadKit( int k, int b )
 {
-    kit::load( engine, 44100.0, juce::jlimit( 0, NumBanks - 1, b ) * PadsPerBank );
+    k = juce::jlimit( 0, kits::count() - 1, k );
+    const int first = juce::jlimit( 0, NumBanks - 1, b ) * PadsPerBank;
+    kits::load( engine, k, 44100.0, first );
+    lastKit = k;
     ++uiChanged;
+    const int cur = engine.currentSequence();
+    if( engine.eventCount( cur ) > 0 ) return false;
+    auto seqs = engine.getSequences();
+    if( !juce::isPositiveAndBelow( cur, (int)seqs.size() ) ) return false;
+    seqs[(size_t)cur] = kits::beat( k, first );
+    engine.setSequences( seqs );
+    auto setParam = [this]( const char* id, float plain ) {
+        if( auto* p = params.getParameter( id ) ) p->setValueNotifyingHost( p->convertTo0to1( plain ) );
+    };
+    setParam( "tempo", (float)kits::tempoOf( k ) ); // inside a host the host's tempo still wins
+    setParam( "swing", kits::swingOf( k ) );
+    return true;
 }
 
 bool SplProcessor::exportBeat( const juce::File& f, int loops )
@@ -829,7 +844,7 @@ void SplProcessor::setStateInformation( const void* data, int size )
         if( !juce::isPositiveAndBelow( pad, NumPads ) ) continue;
         seen[(size_t)pad] = true;
         SamplePtr s;
-        if( e->hasAttribute( "builtin" ) ) s = kit::make( e->getStringAttribute( "builtin" ), 44100.0 );
+        if( e->hasAttribute( "builtin" ) ) s = kits::make( e->getStringAttribute( "builtin" ), 44100.0 );
         else if( e->hasAttribute( "blob" ) )
         {
             const int b = e->getIntAttribute( "blob" );

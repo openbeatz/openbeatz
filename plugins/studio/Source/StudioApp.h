@@ -11,8 +11,10 @@
 #include "PluginHost.h"
 #include "KeyLab.h"
 #include "Apc40.h"
+#include "History.h"
 
-class StudioApp : private juce::AudioIODeviceCallback, private juce::MidiInputCallback, private juce::Timer
+class StudioApp : private juce::AudioIODeviceCallback, private juce::MidiInputCallback, private juce::Timer,
+                  private juce::ChangeListener
 {
 public:
     StudioApp();
@@ -34,10 +36,27 @@ public:
     juce::Array<juce::File> savedSessions() const; // newest first
 
     // ---- plugins on tracks ----
-    void putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p ); // replaces / removes (nullptr)
+    void putPlugin( int track, int slot, std::unique_ptr<juce::AudioProcessor> p, bool undoable = true ); // replaces / removes (nullptr)
     void showEditor( int track, int slot );
     void closeEditorFor( juce::AudioProcessor* p );
-    void removeTrack( int track );
+    void removeTrack( int track, bool undoable = true );
+    void defaultSends();                // OB FX reverb on send A, OB FX delay on send B (if those buses are empty)
+    std::unique_ptr<History> history;   // Undo / Redo
+    void undo();
+    void redo();
+
+    // ---- autosave: every minute while there are changes, to Documents/OB Studio/_Autosave ----
+    void autosave();
+    juce::File autosaveFolder() const;
+    void markRunning( bool running ); // a "running" note: still there at the next start = Studio didn't quit properly
+
+    // ---- live: MIDI clock and cue ----
+    void setClockOut( const juce::String& portName );  // empty = off
+    void setClockIn( const juce::String& portName );   // follow tempo + start / stop from this port; empty = off
+    juce::String clockOutName() const { return settings().getValue( "clockOut" ); }
+    juce::String clockInName() const { return settings().getValue( "clockIn" ); }
+    void setCueOutput( int firstChannel );             // -1 = none
+    void setClickTo( int where );                       // 0 main, 1 cue, 2 both
 
     // ---- take recorder ----
     void toggleTake();
@@ -74,12 +93,34 @@ private:
     void audioDeviceStopped() override {}
     void handleIncomingMidiMessage( juce::MidiInput* source, const juce::MidiMessage& m ) override;
     void timerCallback() override;
+    void changeListenerCallback( juce::ChangeBroadcaster* ) override; // an interface was plugged in / out
+    static juce::StringArray interfaceNames( juce::AudioDeviceManager& d );
+    juce::StringArray knownInterfaces;  // audio devices with inputs we have seen
     void openAllMidiInputs();
     void connectApc();
     static void midiLog( const juce::String& line );
     void controller( int action );   // message thread
     void showOnKeyLab();
     void markSaved() { savedAt = engine.changed.load(); }
+    void startUp();             // open the last session, or offer the autosave after a crash
+    void recover();
+    std::map<juce::String, juce::uint32> saveCache, autoCache; // audio files already written (skip if unchanged)
+    juce::File saveCacheFolder;
+    // MIDI clock
+    std::unique_ptr<juce::MidiOutput> clockPort;
+    juce::SpinLock clockLock;
+    juce::String clockInPort;                  // read on the MIDI thread
+    juce::CriticalSection clockInLock;
+    double tickTimes[25] = {};
+    int tickCount = 0;
+    double followedBpm = 0;
+    void clockTick( double seconds );         // MIDI thread
+    // time-stretching audio clips in the background
+    juce::ThreadPool stretchPool{ 1 };
+    std::atomic<bool> stretching{ false };
+    std::shared_ptr<bool> alive = std::make_shared<bool>( true );
+    void stretchNext();
+    int autosavedAt = 0;
 
     mutable juce::ApplicationProperties props;
     int savedAt = 0;

@@ -2,7 +2,7 @@
 
 #include "PluginEditor.h"
 #include "MediaImport.h"
-#include "StarterKit.h"
+#include "Kits.h"
 
 using namespace obzspl;
 
@@ -533,7 +533,8 @@ SplEditor::SplEditor( SplProcessor& p )
     chopButton.onClick = [this] { chopMenu(); };
     normButton.onClick = [this] { proc.normalise( proc.selectedPad.load() ); };
     clearPadButton.onClick = [this] { proc.engine.clearSample( proc.selectedPad.load() ); proc.engine.resetPad( proc.selectedPad.load() ); };
-    kitButton.onClick = [this] { proc.loadStarterKit( proc.bank.load() ); proc.setStatus( "Starter kit loaded on bank " + juce::String::charToString( (juce::juce_wchar)( 'A' + proc.bank.load() ) ) ); };
+    kitButton.setTooltip( "Built-in drum kits: put one on this bank (its beat comes along when the sequence is empty)" );
+    kitButton.onClick = [this] { kitMenu(); };
 
     // steps tab
     for( int b = 0; b < MaxBars; ++b )
@@ -884,6 +885,21 @@ void SplEditor::exportBeat()
             if( !tmp.copyFileTo( url.getLocalFile() ) ) { proc.setStatus( "Couldn't save there" ); return; }
         }
         proc.setStatus( "Saved the beat (4 loops, ready to loop)" );
+    } );
+}
+
+void SplEditor::kitMenu()
+{
+    const int b = proc.bank.load();
+    const auto bankName = juce::String::charToString( (juce::juce_wchar)( 'A' + b ) );
+    juce::PopupMenu m;
+    m.addSectionHeader( "Put a kit on bank " + bankName + " (replaces its 16 pads)" );
+    for( int k = 0; k < kits::count(); ++k ) m.addItem( k + 1, kits::name( k ), true, k == proc.lastKit.load() );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &kitButton ), [this, b, bankName]( int r ) {
+        if( r <= 0 ) return;
+        const bool beat = proc.loadKit( r - 1, b );
+        proc.setStatus( juce::String( kits::name( r - 1 ) ) + " kit on bank " + bankName
+                        + ( beat ? " with its beat in sequence " + juce::String( proc.engine.currentSequence() + 1 ) : juce::String() ) );
     } );
 }
 
