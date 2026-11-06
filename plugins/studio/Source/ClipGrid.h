@@ -1,4 +1,4 @@
-// OpenBeatz Studio's main screen, laid out like Ableton Live's Session view:
+// OpenBeatz Studio's main screen, the clip grid:
 //   top bar      transport (Play, Stop, Rec, Take), tempo, click, launch quantize, record length, menus
 //   tracks       one column per track: name, 8 clip slots, stop, then its mixer (input, monitor,
 //                arm, mute, solo, pan, volume + meter)
@@ -16,11 +16,11 @@ class TrackStrip;
 class SceneColumn;
 class DeviceBar;
 
-class SessionView : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
+class ClipGrid : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    explicit SessionView( StudioApp& app );
-    ~SessionView() override;
+    explicit ClipGrid( StudioApp& app );
+    ~ClipGrid() override;
 
     void paint( juce::Graphics& ) override;
     void resized() override;

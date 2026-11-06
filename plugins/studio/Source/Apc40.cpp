@@ -6,7 +6,8 @@ using namespace obzstudio;
 
 namespace
 {
-    // The APC40 MK2's 128 pad colours (velocity = colour), from Ableton's script.
+    // The APC40 MK2's 128 pad colours (velocity = colour), from the colour table in Akai's
+    // APC40 Mk2 Communications Protocol v1.2.
     const juce::uint32 palette[128] = {
         0x000000, 0x1e1e1e, 0x7f7f7f, 0xffffff, 0xff4c4c, 0xff0000, 0x590000, 0x190000, 0xffbd6c, 0xff5400, 0x591d00,
         0x271b00, 0xffff4c, 0xffff00, 0x595900, 0x191900, 0x88ff4c, 0x54ff00, 0x1d5900, 0x142b00, 0x4cff4c, 0x00ff00,
@@ -30,7 +31,7 @@ namespace
 
 juce::MidiMessage Apc40::introduction()
 {
-    // F0 47 7F 29 60 00 04 41 <version> F7: Akai, any device, APC40 MK2, "introduction", mode 0x41 = Ableton Live
+    // F0 47 7F 29 60 00 04 41 <version> F7: Akai, any device, APC40 MK2, "introduction", mode 0x41 (the protocol's clip-launch mode)
     const juce::uint8 data[] = { 0x47, 0x7f, 0x29, 0x60, 0x00, 0x04, 0x41, 0x01, 0x01, 0x00 };
     return juce::MidiMessage::createSysExMessage( data, (int)sizeof( data ) );
 }
@@ -145,7 +146,7 @@ void Apc40::press( int ch, int note )
     if( ch < 8 && note >= Arm && note <= ClipStop )
     {
         const int t = trackOff + ch;
-        if( note == Select && shift ) // launch quantize, like Live (Shift + the first five Track Selects)
+        if( note == Select && shift ) // launch quantize (Shift + the first five Track Selects)
         {
             static const Quantize q[] = { Quantize::None, Quantize::Beat, Quantize::Bar, Quantize::TwoBars, Quantize::FourBars };
             static const char* names[] = { "now", "1 beat", "1 bar", "2 bars", "4 bars" };

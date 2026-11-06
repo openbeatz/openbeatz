@@ -1,6 +1,7 @@
-// OpenBeatz Studio and the Akai APC40 MK2: the controller works like it does with Ableton Live.
+// OpenBeatz Studio and the Akai APC40 MK2: pads, buttons, knobs and lights.
+// Everything here follows Akai's own published "APC40 Mk2 Communications Protocol" (v1.2).
 //
-// The APC is switched to its "Ableton Live" mode (the same hello message Live sends), so every pad
+// The APC is switched to its clip-launch mode (mode 0x41 of the protocol's introduction message), so every pad
 // and button lights up the way Studio tells it to:
 //   - the 8 x 5 pad grid is a red box on the screen: tap a pad to launch / stop / record that clip;
 //     the arrows (or Shift + arrows, or Bank + arrows for a whole page) move the box
@@ -29,7 +30,7 @@ public:
     explicit Apc40( obzstudio::StudioEngine& e ) : engine( e ) {}
 
     static bool isApcName( const juce::String& portName ) { return portName.containsIgnoreCase( "APC40" ); }
-    static juce::MidiMessage introduction(); // switches the APC to Ableton Live mode
+    static juce::MidiMessage introduction(); // switches the APC to its clip-launch mode (0x41)
     static int paletteIndex( juce::Colour c ); // nearest pad colour
     static float faderToDb( int value );     // 0-127 to -70 (off) .. +6 dB, 0 dB at about 3/4
     static int dbToFader( float dB );
@@ -59,7 +60,7 @@ public:
     int deviceTrack() const;                    // the track the right knobs control (MasterTrack too)
     juce::AudioProcessor* device() const;
 
-    // MIDI numbers (Ableton's APC40 MK2 script)
+    // MIDI numbers (Akai's APC40 Mk2 Communications Protocol v1.2)
     enum Note { Arm = 48, Solo = 49, Activator = 50, Select = 51, ClipStop = 52, DeviceButton = 58, Crossfade = 66,
                 MasterSelect = 80, StopAll = 81, SceneLaunch = 82, Pan = 87, Sends = 88, User = 89, Metronome = 90,
                 Play = 91, Record = 93, Up = 94, Down = 95, Right = 96, Left = 97, Shift = 98, Tap = 99,

@@ -163,7 +163,7 @@ void StudioApp::connectApc()
             if( ( apcOut = juce::MidiOutput::openDevice( d.identifier ) ) != nullptr )
             {
                 apcOutId = d.identifier;
-                midiLog( "APC40 output opened: \"" + d.name + "\", sent the Ableton-mode hello" );
+                midiLog( "APC40 output opened: \"" + d.name + "\", sent the clip-launch-mode hello" );
                 apc.connected();
                 return;
             }

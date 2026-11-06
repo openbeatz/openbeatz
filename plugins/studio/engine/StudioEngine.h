@@ -1,6 +1,6 @@
 // OpenBeatz Studio engine: the heart of the recording app, with no screen (so it can be tested alone).
 //
-// Modelled on Ableton Live's Session view:
+// A clip grid:
 //   - Tracks (up to 16), each Audio or MIDI. Audio tracks record an input of your audio interface
 //     (guitar, keys, vocals ...); MIDI tracks record notes and play them on the track's instrument.
 //   - Each track has 8 clip slots (rows = scenes). A clip loops; one clip per track plays at a time.
@@ -107,7 +107,7 @@ public:
 
     // ---- clips ----
     ClipStatus clip( int t, int s ) const;
-    void launchClip( int t, int s );      // play / stop / record / finish recording, like clicking a slot in Live
+    void launchClip( int t, int s );      // play / stop / record / finish recording, like tapping a slot on screen
     void launchScene( int s );
     void stopTrack( int t );
     void stopAllClips();
@@ -298,6 +298,6 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR( StudioEngine )
 };
 
-// Track colours (Live-like soft palette that suits the OpenBeatz skins).
+// Track colours (a soft palette that suits the OpenBeatz skins).
 juce::Colour defaultTrackColour( int index );
 } // namespace obzstudio

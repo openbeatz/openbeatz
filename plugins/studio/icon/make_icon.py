@@ -1,4 +1,4 @@
-# Draws the OB Studio app icon: a clip grid (Session view) on a charcoal body, a few clips lit in the
+# Draws the OB Studio app icon: a clip grid on a charcoal body, a few clips lit in the
 # OpenBeatz track colours, one recording clip in red, and a thin level meter on the right.
 # No outside artwork.   python3 make_icon.py OBStudio.png
 import sys

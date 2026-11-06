@@ -1,6 +1,6 @@
 // OpenBeatz Studio: everything the app owns besides its screen. The audio device (your interface),
 // the engine, the plugin host, the session on disk, the take recorder and your MIDI controllers
-// (Akai APC40 MK2 like in Live, Arturia KeyLab Essential mk3 and Akai MPK Mini Plus transport buttons,
+// (Akai APC40 MK2, Arturia KeyLab Essential mk3 and Akai MPK Mini Plus transport buttons,
 // any keyboard for notes).
 // SPDX-License-Identifier: AGPL-3.0-or-later
 

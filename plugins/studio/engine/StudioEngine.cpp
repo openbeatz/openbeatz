@@ -429,7 +429,7 @@ void StudioEngine::launch( int t, int s, bool fromScene )
         case ClipState::Empty:
             if( !k->armed )
             {
-                // like Live: an empty slot on a track that isn't armed stops the track
+                // an empty slot on a track that isn't armed stops the track
                 const int ps = playingSlot( *k );
                 if( ps >= 0 && running.load() )
                 {

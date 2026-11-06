@@ -1,4 +1,4 @@
-# OpenBeatz Studio: the recording app (Ableton-style Session view). An app, not a plugin: it HOSTS
+# OpenBeatz Studio: the recording app (a clip grid). An app, not a plugin: it HOSTS
 # plugins (AUv3 on iPad; AU / AUv3 / VST3 on Mac; VST3 elsewhere) and every OpenBeatz instrument,
 # OB SPL3000, OB Stage (with its Looper) and OB FX, built from their own folders.
 #
@@ -162,7 +162,7 @@ set(OBZ_STUDIO_SOURCES
     Source/Main.cpp
     Source/StudioApp.cpp
     Source/PluginHost.cpp
-    Source/SessionView.cpp
+    Source/ClipGrid.cpp
     Source/Panels.cpp
     Source/SessionFile.cpp
     Source/Apc40.cpp)

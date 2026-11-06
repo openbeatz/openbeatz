@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-#include "SessionView.h"
+#include "ClipGrid.h"
 #include "Panels.h"
 #include "Exporter.h"
 #include "../../sampler/Source/PluginProcessor.h"
@@ -44,7 +44,7 @@ namespace
 class TrackStrip : public juce::Component
 {
 public:
-    TrackStrip( SessionView& v, int index ) : view( v ), t( index )
+    TrackStrip( ClipGrid& v, int index ) : view( v ), t( index )
     {
         auto& e = view.engine();
         const bool audio = e.trackType( t ) == TrackType::Audio;
@@ -130,13 +130,13 @@ public:
         repaint();
     }
 
-    juce::Rectangle<int> cellRect( int s ) const { return { 4, SessionView::HeaderH + s * SessionView::CellH, getWidth() - 8, SessionView::CellH - 4 }; }
-    juce::Rectangle<int> stopRect() const { return { 4, SessionView::HeaderH + NumScenes * SessionView::CellH, getWidth() - 8, SessionView::StopH - 4 }; }
-    juce::Rectangle<int> headerRect() const { return { 0, 0, getWidth(), SessionView::HeaderH - 4 }; }
+    juce::Rectangle<int> cellRect( int s ) const { return { 4, ClipGrid::HeaderH + s * ClipGrid::CellH, getWidth() - 8, ClipGrid::CellH - 4 }; }
+    juce::Rectangle<int> stopRect() const { return { 4, ClipGrid::HeaderH + NumScenes * ClipGrid::CellH, getWidth() - 8, ClipGrid::StopH - 4 }; }
+    juce::Rectangle<int> headerRect() const { return { 0, 0, getWidth(), ClipGrid::HeaderH - 4 }; }
 
     void resized() override
     {
-        auto r = getLocalBounds().withTop( SessionView::gridH() + 6 ).reduced( 6, 0 );
+        auto r = getLocalBounds().withTop( ClipGrid::gridH() + 6 ).reduced( 6, 0 );
         auto row = r.removeFromTop( 26 );
         if( input.isVisible() ) input.setBounds( row );
         else midiIn.setBounds( row );
@@ -256,7 +256,7 @@ public:
                 else e.launchClip( t, s );
                 return;
             }
-        if( p.y < SessionView::gridH() + 4 ) view.pickTrack( t );
+        if( p.y < ClipGrid::gridH() + 4 ) view.pickTrack( t );
     }
 
     int sceneAt( juce::Point<int> p ) const
@@ -266,7 +266,7 @@ public:
         return -1;
     }
 
-    SessionView& view;
+    ClipGrid& view;
     const int t;
 
 private:
@@ -285,7 +285,7 @@ private:
 class SceneColumn : public juce::Component
 {
 public:
-    explicit SceneColumn( SessionView& v ) : view( v )
+    explicit SceneColumn( ClipGrid& v ) : view( v )
     {
         addAndMakeVisible( vol );
         vol.textFromValueFunction = []( double x ) { return dbText( (float)x ); };
@@ -305,12 +305,12 @@ public:
     }
     void sync() { if( !vol.isMouseButtonDown() ) vol.setValue( view.engine().volume( MasterTrack ), juce::dontSendNotification ); repaint(); }
 
-    juce::Rectangle<int> sceneRect( int s ) const { return { 4, SessionView::HeaderH + s * SessionView::CellH, getWidth() - 8, SessionView::CellH - 4 }; }
-    juce::Rectangle<int> stopAllRect() const { return { 4, SessionView::HeaderH + NumScenes * SessionView::CellH, getWidth() - 8, SessionView::StopH - 4 }; }
+    juce::Rectangle<int> sceneRect( int s ) const { return { 4, ClipGrid::HeaderH + s * ClipGrid::CellH, getWidth() - 8, ClipGrid::CellH - 4 }; }
+    juce::Rectangle<int> stopAllRect() const { return { 4, ClipGrid::HeaderH + NumScenes * ClipGrid::CellH, getWidth() - 8, ClipGrid::StopH - 4 }; }
 
     void resized() override
     {
-        auto r = getLocalBounds().withTop( SessionView::gridH() + 6 ).reduced( 8, 0 );
+        auto r = getLocalBounds().withTop( ClipGrid::gridH() + 6 ).reduced( 8, 0 );
         fxB.setBounds( r.removeFromTop( 28 ) );
         r.removeFromTop( 6 );
         meterArea = r.removeFromRight( 12 ).withTrimmedBottom( 20 );
@@ -322,7 +322,7 @@ public:
         auto& e = view.engine();
         g.setColour( sk().bg.darker( 0.15f ) );
         g.fillRect( getLocalBounds() );
-        obz::heading( g, "Scenes", juce::Rectangle<int>( 0, 0, getWidth(), SessionView::HeaderH - 4 ), sk(), sk().muted, 11.f, juce::Justification::centred );
+        obz::heading( g, "Scenes", juce::Rectangle<int>( 0, 0, getWidth(), ClipGrid::HeaderH - 4 ), sk(), sk().muted, 11.f, juce::Justification::centred );
         for( int s = 0; s < NumScenes; ++s )
         {
             auto r = sceneRect( s ).toFloat();
@@ -356,7 +356,7 @@ public:
     }
 
 private:
-    SessionView& view;
+    ClipGrid& view;
     juce::Slider vol;
     juce::TextButton fxB;
     juce::Rectangle<int> meterArea;
@@ -368,7 +368,7 @@ private:
 class DeviceBar : public juce::Component
 {
 public:
-    explicit DeviceBar( SessionView& v ) : view( v )
+    explicit DeviceBar( ClipGrid& v ) : view( v )
     {
         for( int i = 0; i < 1 + MaxInserts; ++i )
         {
@@ -432,7 +432,7 @@ public:
     }
 
 private:
-    SessionView& view;
+    ClipGrid& view;
     juce::OwnedArray<juce::TextButton> slots;
     juce::String title, subtitle;
 };
@@ -440,7 +440,7 @@ private:
 // ================================================================================================
 // The view
 // ================================================================================================
-SessionView::SessionView( StudioApp& a )
+ClipGrid::ClipGrid( StudioApp& a )
     : app( a ), keyboard( a.engine.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard )
 {
     setLookAndFeel( &look );
@@ -503,7 +503,7 @@ SessionView::SessionView( StudioApp& a )
     app.onSessionChanged = [this] { rebuild(); };
     app.onSceneOrTrackPicked = [this] { masterPicked = false; app.apc.masterPicked = false; deviceBar->sync(); };
     app.apc.onPicked = [this]( bool master ) { masterPicked = master; deviceBar->sync(); };
-    // the APC40's red box: the 8 tracks x 5 scenes its pads play, like in Live
+    // the APC40's red box: the 8 tracks x 5 scenes its pads play
     content.over = [this]( juce::Graphics& g ) {
         if( !app.apc.isConnected() || engine().numTracks() == 0 ) return;
         const int t0 = app.apc.trackOffset(), w = juce::jmin( Apc40::Width, engine().numTracks() - t0 );
@@ -517,7 +517,7 @@ SessionView::SessionView( StudioApp& a )
     startTimerHz( 30 );
 }
 
-SessionView::~SessionView()
+ClipGrid::~ClipGrid()
 {
     app.onSessionChanged = nullptr;
     app.onSceneOrTrackPicked = nullptr;
@@ -526,7 +526,7 @@ SessionView::~SessionView()
     setLookAndFeel( nullptr );
 }
 
-juce::TextButton& SessionView::button( juce::TextButton& b, const juce::String& text, const juce::String& tip )
+juce::TextButton& ClipGrid::button( juce::TextButton& b, const juce::String& text, const juce::String& tip )
 {
     b.setButtonText( text );
     b.setTooltip( tip );
@@ -534,7 +534,7 @@ juce::TextButton& SessionView::button( juce::TextButton& b, const juce::String& 
     return b;
 }
 
-void SessionView::rebuild()
+void ClipGrid::rebuild()
 {
     strips.clear();
     for( int t = 0; t < engine().numTracks(); ++t ) content.addAndMakeVisible( strips.add( new TrackStrip( *this, t ) ) );
@@ -548,7 +548,7 @@ void SessionView::rebuild()
     repaint();
 }
 
-void SessionView::syncTop()
+void ClipGrid::syncTop()
 {
     auto& e = engine();
     playB.setToggleState( e.isPlaying(), juce::dontSendNotification );
@@ -568,7 +568,7 @@ void SessionView::syncTop()
     noteGrid.setSelectedId( (int)e.noteGrid_() + 1, juce::dontSendNotification );
 }
 
-void SessionView::timerCallback()
+void ClipGrid::timerCallback()
 {
     auto& e = engine();
     if( e.numTracks() != seenTracks ) { rebuild(); return; }
@@ -598,7 +598,7 @@ void SessionView::timerCallback()
     playB.setToggleState( e.isPlaying(), juce::dontSendNotification );
 }
 
-void SessionView::paint( juce::Graphics& g )
+void ClipGrid::paint( juce::Graphics& g )
 {
     obz::background( g, getLocalBounds(), sk() );
     auto top = topArea;
@@ -629,7 +629,7 @@ void SessionView::paint( juce::Graphics& g )
     }
 }
 
-void SessionView::resized()
+void ClipGrid::resized()
 {
     auto r = getLocalBounds();
     topArea = r.removeFromTop( 52 );
@@ -679,7 +679,7 @@ void SessionView::resized()
 
 // ---- actions --------------------------------------------------------------------------------------
 
-void SessionView::pickTrack( int t )
+void ClipGrid::pickTrack( int t )
 {
     masterPicked = false;
     app.apc.masterPicked = false;
@@ -687,7 +687,7 @@ void SessionView::pickTrack( int t )
     deviceBar->sync();
 }
 
-void SessionView::addTrack( TrackType type )
+void ClipGrid::addTrack( TrackType type )
 {
     const int t = engine().addTrack( type );
     if( t < 0 ) { app.say( "16 tracks is the limit for now" ); return; }
@@ -698,7 +698,7 @@ void SessionView::addTrack( TrackType type )
     viewport.setViewPosition( juce::jmax( 0, content.getWidth() - viewport.getWidth() ), 0 );
 }
 
-void SessionView::askName( const juce::String& title, const juce::String& start, std::function<void( juce::String )> done )
+void ClipGrid::askName( const juce::String& title, const juce::String& start, std::function<void( juce::String )> done )
 {
     auto* w = new juce::AlertWindow( title, {}, juce::MessageBoxIconType::NoIcon, this );
     w->addTextEditor( "name", start );
@@ -709,7 +709,7 @@ void SessionView::askName( const juce::String& title, const juce::String& start,
     } ), true );
 }
 
-void SessionView::trackMenu( int t )
+void ClipGrid::trackMenu( int t )
 {
     juce::PopupMenu m, colours;
     m.addSectionHeader( engine().trackName( t ) );
@@ -730,7 +730,7 @@ void SessionView::trackMenu( int t )
     } );
 }
 
-void SessionView::clipMenu( int t, int s )
+void ClipGrid::clipMenu( int t, int s )
 {
     auto& e = engine();
     const auto st = e.clip( t, s );
@@ -800,7 +800,7 @@ void SessionView::clipMenu( int t, int s )
     } );
 }
 
-void SessionView::importInto( int t, int s, const juce::File& f )
+void ClipGrid::importInto( int t, int s, const juce::File& f )
 {
     auto& e = engine();
     if( e.trackType( t ) != TrackType::Audio ) { app.say( "Audio files go on audio tracks" ); return; }
@@ -813,7 +813,7 @@ void SessionView::importInto( int t, int s, const juce::File& f )
     }
 }
 
-void SessionView::slotMenu( int track, int slot, juce::Component* near )
+void ClipGrid::slotMenu( int track, int slot, juce::Component* near )
 {
     auto& e = engine();
     const bool instrument = slot == InstrumentSlot;
@@ -851,7 +851,7 @@ void SessionView::slotMenu( int track, int slot, juce::Component* near )
     } );
 }
 
-void SessionView::sessionMenu()
+void ClipGrid::sessionMenu()
 {
     juce::PopupMenu m, recent;
     m.addSectionHeader( app.sessionName() + ( app.isDirty() ? " (changed)" : "" ) );
@@ -885,14 +885,14 @@ void SessionView::sessionMenu()
 
 // ---- drag and drop (Mac) --------------------------------------------------------------------------
 
-bool SessionView::isInterestedInFileDrag( const juce::StringArray& files )
+bool ClipGrid::isInterestedInFileDrag( const juce::StringArray& files )
 {
     for( const auto& f : files )
         if( juce::File( f ).hasFileExtension( "wav;aif;aiff;flac;mp3;ogg;m4a;caf" ) ) return true;
     return false;
 }
 
-void SessionView::filesDropped( const juce::StringArray& files, int x, int y )
+void ClipGrid::filesDropped( const juce::StringArray& files, int x, int y )
 {
     const auto p = juce::Point<int>( x, y );
     for( auto* s : strips )

@@ -1,8 +1,8 @@
-// OpenBeatz Studio: the app (one window with the Session view).
+// OpenBeatz Studio: the app (one window with the clip grid).
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "StudioApp.h"
-#include "SessionView.h"
+#include "ClipGrid.h"
 
 class StudioWindow : public juce::DocumentWindow
 {
@@ -14,10 +14,10 @@ public:
         setUsingNativeTitleBar( false );
         setTitleBarHeight( 0 );
         setFullScreen( true );
-        setContentOwned( new SessionView( app ), false );
+        setContentOwned( new ClipGrid( app ), false );
        #else
         setUsingNativeTitleBar( true );
-        setContentOwned( new SessionView( app ), true );
+        setContentOwned( new ClipGrid( app ), true );
         setResizable( true, true );
         setResizeLimits( 1000, 640, 10000, 10000 );
         centreWithSize( 1320, 860 );
