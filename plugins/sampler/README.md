@@ -13,8 +13,12 @@ sound in, trim it, put it on a pad, get a beat looping.
   mp4 / mov / m4v, through Apple's AVFoundation), pick a video straight **from Photos** on iPad,
   **record** from the mic / audio interface (starts when it hears sound), or **resample** the beat.
   Then **Crop** keeps just the trimmed part, **Chop** cuts it into 2-16 slices on the next pads.
-- **Starter kit:** 16 dusty drums made from scratch in code (nothing to license) and a starter beat,
-  so Play makes a beat the moment it opens.
+- **Built-in kits:** Starter, Boom Bap, Lofi, 808 and Neo-Soul Live, 16 pads each, every sound
+  synthesized in code (nothing to license, nothing to download). **Kits** (Sample tab) or **Kit** in
+  the KeyLab menu puts one on the current bank; if the current sequence is empty its two-bar beat
+  comes along, at the tempo and swing it was made for. Every kit keeps the same layout (1-2 kicks,
+  3-4 snares, 5-6 hats, 13 bass ...), so beats move between kits. The 808 Bass, Sub Stab and Sub
+  Warm are tuned to C, so they play basslines from the keys.
 - **Sequencer:** 16 sequences of 1-16 bars, 96 ticks a beat. Record live from the pads (overdub,
   quantize 1/8 to 1/32 with triplets, swing 50-75%), note repeat, erase while playing, undo / redo,
   x2 (double with a copy), step grid. Sequences switch at the end of the loop. Follows the host's
@@ -56,7 +60,7 @@ The screen buttons become Back, -, +, Exit. Lines that clear something ask for a
 - The picked pad: Reverse, Loop, Play (one shot / while held), Voicing, Choke, Pan, Fine, Velocity,
   Level, 16 levels, Copy pad (to the first empty pad), Clear pad
 - The beat: Bars, Quantize, Count-in, Double bars, Clear hits (picked pad), Clear seq, Character,
-  Keys, Starter kit, Save beat (WAV into Documents/OB SPL3000)
+  Keys, Kit (turn to pick, press to load), Save beat (WAV into Documents/OB SPL3000)
 
 Keys outside 36-51 play the picked pad up and down (C3 = as recorded).
 
