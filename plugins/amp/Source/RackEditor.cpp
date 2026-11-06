@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "RackEditor.h"
 
+#if JucePlugin_Build_Standalone
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 namespace
 {
     const char* noteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -121,6 +125,9 @@ RackEditor::RackEditor( RackProcessor& p )
         for( int i = 0; i < obzamp::NumCabinets; ++i ) cab.addItem( obzamp::cabName( i ), i + 1 );
         cab.setTooltip( "Speaker cabinet and mic. Picking an amp picks its own cabinet; choose another here. \"No cabinet\" for your own cabinet plugin." );
         cabAtt = std::make_unique<ComboAttachment>( proc.params, "cab", cab );
+        addAndMakeVisible( setLevel );
+        setLevel.setTooltip( "Tap, then play your hardest for 4 seconds: the amp sets your input level so it reacts like your guitar plugged into the real amp" );
+        setLevel.onClick = [this] { if( auto* a = dynamic_cast<ObAmpProcessor*>( &proc ) ) a->startLevelLearn(); };
         addAndMakeVisible( tunerB );
         tunerB.setClickingTogglesState( true );
         tunerB.setToggleState( true, juce::dontSendNotification );
@@ -144,6 +151,31 @@ RackEditor::RackEditor( RackProcessor& p )
     makePedal( *pedals.add( new Pedal ), "delayOn", "delay", "Delay", "time", "delayType" );
     makePedal( *pedals.add( new Pedal ), "reverbOn", "reverb", "Reverb", "space", "reverbType" );
 
+   #if JucePlugin_Build_Standalone
+    if( proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone )
+        if( auto* holder = juce::StandalonePluginHolder::getInstance() )
+        {
+            addAndMakeVisible( latencyB );
+            latencyB.setTooltip( "Delay from your strings to your ears. Tap to change it: lower feels tighter, too low can crackle." );
+            latencyB.onClick = [this] { pickBuffer(); };
+            // You play through it, so you must hear the input (the app mutes it by default against feedback).
+            holder->getMuteInputValue().setValue( false );
+            // First run: a low buffer, so playing feels connected. Remembered after that.
+            auto* props = holder->settings.get();
+            if( props != nullptr && !props->getBoolValue( "obzLowLatency", false ) )
+                if( auto* dev = holder->deviceManager.getCurrentAudioDevice() )
+                {
+                    int best = dev->getCurrentBufferSizeSamples();
+                    for( int b : dev->getAvailableBufferSizes() )
+                        if( b >= 64 ) { best = b; break; }
+                    auto setup = holder->deviceManager.getAudioDeviceSetup();
+                    setup.bufferSize = best;
+                    holder->deviceManager.setAudioDeviceSetup( setup, true );
+                    props->setValue( "obzLowLatency", true );
+                    props->saveIfNeeded();
+                }
+        }
+   #endif
     refreshTypes();
     refreshPresets();
     setResizable( true, true );
@@ -218,6 +250,45 @@ void RackEditor::refreshTypes()
                 p->type.setButtonText( prm->getCurrentChoiceName() );
 }
 
+void RackEditor::showLatency()
+{
+   #if JucePlugin_Build_Standalone
+    if( !latencyB.isVisible() ) return;
+    if( auto* holder = juce::StandalonePluginHolder::getInstance() )
+        if( auto* dev = holder->deviceManager.getCurrentAudioDevice() )
+        {
+            const double sr = dev->getCurrentSampleRate();
+            const int samples = 2 * dev->getCurrentBufferSizeSamples() + dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples()
+                              + obzamp::AmpEngine::latency();
+            latencyB.setButtonText( sr > 0 ? juce::String( 1000.0 * samples / sr, 1 ) + " ms" : "-" );
+        }
+   #endif
+}
+
+void RackEditor::pickBuffer()
+{
+   #if JucePlugin_Build_Standalone
+    auto* holder = juce::StandalonePluginHolder::getInstance();
+    auto* dev = holder != nullptr ? holder->deviceManager.getCurrentAudioDevice() : nullptr;
+    if( dev == nullptr ) return;
+    juce::PopupMenu m;
+    m.addSectionHeader( "Buffer size (lower = less delay)" );
+    const double sr = dev->getCurrentSampleRate();
+    for( int b : dev->getAvailableBufferSizes() )
+        if( b >= 16 && b <= 1024 )
+            m.addItem( b, juce::String( b ) + " samples  (" + juce::String( 1000.0 * b / sr, 1 ) + " ms)", true, b == dev->getCurrentBufferSizeSamples() );
+    m.addSeparator();
+    m.addItem( 1, "All audio settings..." );
+    m.showMenuAsync( juce::PopupMenu::Options().withTargetComponent( &latencyB ), [holder]( int r ) {
+        if( r == 1 ) { holder->showAudioSettingsDialog(); return; }
+        if( r < 16 ) return;
+        auto setup = holder->deviceManager.getAudioDeviceSetup();
+        setup.bufferSize = r;
+        holder->deviceManager.setAudioDeviceSetup( setup, true );
+    } );
+   #endif
+}
+
 void RackEditor::refreshPresets()
 {
     lastPreset = proc.presetChanged.load();
@@ -227,6 +298,8 @@ void RackEditor::refreshPresets()
 void RackEditor::timerCallback()
 {
     if( proc.presetChanged.load() != lastPreset ) refreshPresets();
+    showLatency();
+    if( isAmp ) showLevel();
     refreshTypes();
     inShown = std::max( proc.inPeak.load(), inShown * 0.85f );
     outShown = std::max( proc.outPeak.load(), outShown * 0.85f );
@@ -289,6 +362,21 @@ void RackEditor::paint( juce::Graphics& g )
     bar( m.reduced( 0, 3 ), outShown, "OUT" );
 }
 
+void RackEditor::showLevel()
+{
+    auto* a = dynamic_cast<ObAmpProcessor*>( &proc );
+    if( a == nullptr ) return;
+    juce::String t;
+    if( a->learningLevel() ) t = "Play hard...";
+    else
+    {
+        const float db = ObAmpProcessor::trimDb( proc.reader.get( "trim" ) );
+        t = "Set level (" + juce::String( db > 0.05f ? "+" : "" ) + juce::String( db, 0 ) + " dB)";
+    }
+    if( setLevel.getButtonText() != t ) setLevel.setButtonText( t );
+    setLevel.setToggleState( a->learningLevel(), juce::dontSendNotification );
+}
+
 void RackEditor::resized()
 {
     auto r = getLocalBounds().reduced( 16, 0 );
@@ -300,6 +388,7 @@ void RackEditor::resized()
         meterArea = h.removeFromRight( juce::jmin( 200, h.getWidth() / 4 ) ).reduced( 0, 12 );
         h.removeFromRight( 12 );
         if( isAmp ) { tunerB.setBounds( h.removeFromRight( 80 ).reduced( 0, 12 ) ); h.removeFromRight( 8 ); }
+        if( latencyB.isVisible() ) { latencyB.setBounds( h.removeFromRight( 84 ).reduced( 0, 12 ) ); h.removeFromRight( 8 ); }
         nextB.setBounds( h.removeFromRight( 40 ).reduced( 0, 12 ) );
         sounds.setBounds( h.removeFromRight( juce::jmin( 260, h.getWidth() - 50 ) ).reduced( 4, 12 ) );
         prevB.setBounds( h.removeFromRight( 40 ).reduced( 0, 12 ) );
@@ -322,7 +411,9 @@ void RackEditor::resized()
         if( isAmp )
         {
             cab.setBounds( side.removeFromTop( 34 ).reduced( 8, 0 ) );
-            side.removeFromTop( 10 );
+            side.removeFromTop( 8 );
+            setLevel.setBounds( side.removeFromTop( 34 ).reduced( 8, 0 ) );
+            side.removeFromTop( 8 );
             tuner.setBounds( side.removeFromTop( juce::jmin( side.getHeight() - 8, 130 ) ).reduced( 8, 0 ) );
         }
         else lowCut.setBounds( side.removeFromTop( 40 ).reduced( 8, 0 ) );
