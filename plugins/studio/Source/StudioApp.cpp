@@ -3,6 +3,7 @@
 #include "StudioApp.h"
 #include "ObFx.h"
 #include "SessionFile.h"
+#include "Stretch.h"
 #include "Panels.h"
 
 using namespace obzstudio;
@@ -89,6 +90,8 @@ StudioApp::StudioApp()
 StudioApp::~StudioApp()
 {
     stopTimer();
+    *alive = false;
+    stretchPool.removeAllJobs( true, 10000 );
     apc.lightsOff();
     apcOut.reset();
     {
@@ -323,6 +326,7 @@ void StudioApp::timerCallback()
 {
     if( ++tick % 50 == 0 ) { openAllMidiInputs(); connectApc(); } // controllers plugged in later
     if( tick % 1500 == 0 ) autosave(); // every minute
+    if( tick % 5 == 0 ) stretchNext();
     apc.refresh();
     showOnKeyLab();
     const auto msg = engine.takeMessage();
@@ -418,7 +422,7 @@ void StudioApp::clockTick( double seconds )
     }
     juce::MessageManager::callAsync( [this, bpm] {
         if( std::abs( engine.tempo() - bpm ) < 0.05 ) return;
-        if( !engine.setTempo( bpm ) ) say( "MIDI clock says " + juce::String( bpm, 1 ) + " BPM, but the tempo is locked while there are audio clips" );
+        engine.setTempo( bpm );
     } );
 }
 
@@ -432,6 +436,27 @@ void StudioApp::setClickTo( int where )
 {
     settings().setValue( "clickTo", where );
     engine.setClickTo( (obzstudio::StudioEngine::ClickTo)where );
+}
+
+// ---- time-stretching --------------------------------------------------------------------------------
+
+void StudioApp::stretchNext()
+{
+    if( stretching.load() ) return;
+    auto job = std::make_shared<obzstudio::StudioEngine::StretchJob>();
+    if( !engine.nextStretchJob( *job ) ) return;
+    stretching = true;
+    const double sr = engine.sampleRate();
+    stretchPool.addJob( [this, job, sr, alive = alive] {
+        auto out = std::make_shared<juce::AudioBuffer<float>>();
+        obzstudio::stretchLoop( job->source, *out, (int)job->outLength, sr );
+        juce::MessageManager::callAsync( [this, job, out, alive] {
+            if( !*alive ) return;
+            engine.stretchDone( *job, std::move( *out ) );
+            stretching = false;
+            stretchNext(); // the next clip straight away
+        } );
+    } );
 }
 
 // ---- undo -----------------------------------------------------------------------------------------

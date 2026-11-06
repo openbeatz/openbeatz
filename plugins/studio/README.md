@@ -5,7 +5,7 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ![OB Studio](icon/OBStudio.png)
 
-## What it does (version 2.0)
+## What it does (version 2.1)
 
 - **Audio and MIDI tracks** (up to 16). Audio tracks record an input of your audio interface: guitar,
   keys, vocals, a mic. Pick a mono input or a stereo pair per track, and hear it while armed (Hear: Auto),
@@ -38,6 +38,9 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
   to change their effects (any effect, yours too) and how loud they come back.
 - **Master limiter** (on by default): nothing goes over -0.3 dB, live or in a take. The Limiter
   button gets an amber edge while it works.
+- **Change the tempo any time**, with audio clips too: they are time-stretched to the new tempo
+  (same pitch, Signalsmith Stretch). The stretched copy is made in the background in a second or two;
+  until then the clip plays slowed down / sped up like a record, so it never falls out of time.
 - **MIDI clock** (Settings > Live): send Studio's tempo, Start and Stop to a drum machine, synth or
   another app; or follow the MIDI clock coming in (tempo, Start, Stop).
 - **Headphones (cue)**: pick a second pair of outputs of your interface (turn them on in the audio
@@ -89,12 +92,11 @@ OB Stage stays the live-performance app; OB Studio is where songs get recorded.
 
 ## Not yet (next steps)
 
-- Arrangement view (timeline), clip editing (piano roll, audio trim / warp), undo.
-- Time-stretching: the tempo is locked while there are audio clips; imported files play at their own speed.
-- Sends / return tracks, automation, plugin latency compensation.
+- Arrangement view (timeline), clip editing (piano roll, audio trim / fades), automation.
+- Plugin latency compensation.
 - MP3 uses the small shine encoder, which needs headroom: MP3s come out about 3 dB quieter than the WAV.
   (A LAME-based encoder would fix that.)
-- Hosting VST2 (needs Steinberg's old SDK) and LV2.
+- Hosting VST2 (Steinberg no longer licenses its SDK).
 
 ## Build
 

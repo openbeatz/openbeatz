@@ -635,7 +635,7 @@ ClipGrid::ClipGrid( StudioApp& a )
     takeB.setColour( juce::TextButton::buttonOnColourId, recRed );
     button( clickB, "Click", "Metronome" ).onClick = [this] { engine().setMetronome( !engine().metronome() ); syncTop(); };
     button( countB, "Count-in", "One bar of click before recording starts (when the clock is stopped)" ).onClick = [this] { engine().setCountIn( !engine().countInOn() ); syncTop(); };
-    button( tapB, "Tap", "Tap tempo (only while there are no audio clips)" ).onClick = [this] { engine().tapTempo(); };
+    button( tapB, "Tap", "Tap tempo (audio clips stretch to it)" ).onClick = [this] { engine().tapTempo(); };
     button( sessionB, "Session", "New, open, save as" ).onClick = [this] { sessionMenu(); };
     button( saveB, "Save", "Save this session (clips, recordings, instruments, mixer)" ).onClick = [this] { saveSession(); };
     saveB.setColour( juce::TextButton::buttonColourId, sk().accent.withAlpha( 0.35f ) );
@@ -775,8 +775,8 @@ void ClipGrid::syncTop()
         for( int s = 0; s < NumScenes; ++s ) recording |= e.clip( t, s ).state == ClipState::Recording || e.clip( t, s ).pending == Pending::Record;
     recB.setToggleState( recording, juce::dontSendNotification );
     if( !tempo.isMouseButtonDown() && !tempo.isMouseOverOrDragging() ) tempo.setValue( e.tempo(), juce::dontSendNotification );
-    tempo.setEnabled( !e.hasAudioClips() );
-    tapB.setEnabled( !e.hasAudioClips() );
+    tempo.setEnabled( true ); // audio clips stretch to the tempo
+    tapB.setEnabled( true );
     quantize.setSelectedId( (int)e.quantize() + 1, juce::dontSendNotification );
     recLen.setSelectedId( e.recordLength() + 1, juce::dontSendNotification );
     noteGrid.setSelectedId( (int)e.noteGrid_() + 1, juce::dontSendNotification );

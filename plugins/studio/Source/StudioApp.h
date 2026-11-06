@@ -111,6 +111,11 @@ private:
     int tickCount = 0;
     double followedBpm = 0;
     void clockTick( double seconds );         // MIDI thread
+    // time-stretching audio clips in the background
+    juce::ThreadPool stretchPool{ 1 };
+    std::atomic<bool> stretching{ false };
+    std::shared_ptr<bool> alive = std::make_shared<bool>( true );
+    void stretchNext();
     int autosavedAt = 0;
 
     mutable juce::ApplicationProperties props;

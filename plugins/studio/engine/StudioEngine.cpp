@@ -410,6 +410,67 @@ void StudioEngine::startClock( bool withCountIn )
     clickEnv = 0.f;
 }
 
+float StudioEngine::sourceSample( const Clip& c, juce::int64 at, int ch ) const
+{
+    if( at < 0 || at >= c.length || at / BlockLen >= (juce::int64)c.blocks.size() ) return 0.f;
+    return blockData( c.blocks[(size_t)( at / BlockLen )], ch )[(size_t)( at % BlockLen )];
+}
+
+bool StudioEngine::nextStretchJob( StretchJob& job )
+{
+    std::vector<std::unique_ptr<Clip::Stretched>> unused;
+    bool found = false;
+    {
+        const juce::ScopedLock sl( lock );
+        for( int t = 0; t < trackCount.load() && !found; ++t )
+            for( int s = 0; s < NumScenes && !found; ++s )
+            {
+                auto& c = tracks[(size_t)t]->clips[(size_t)s];
+                if( c.midi || c.state == ClipState::Empty || c.state == ClipState::Recording || c.tail > 0 ) continue;
+                const auto loop = loopLength( c );
+                if( std::abs( loop - c.length ) <= 1 ) { if( c.stretched != nullptr ) unused.push_back( std::move( c.stretched ) ); continue; }
+                if( c.stretched != nullptr && c.stretched->beatLen == beatLen ) continue;
+                job.t = t;
+                job.s = s;
+                job.version = c.version;
+                job.beatLen = beatLen;
+                job.outLength = loop;
+                found = true;
+            }
+    }
+    unused.clear(); // freed here, not on the audio thread
+    if( !found ) return false;
+    double beats = 0;
+    return clipAudio( job.t, job.s, job.source, beats );
+}
+
+void StudioEngine::stretchDone( const StretchJob& job, juce::AudioBuffer<float>&& audio )
+{
+    auto fresh = std::make_unique<Clip::Stretched>();
+    fresh->beatLen = job.beatLen;
+    fresh->audio = std::move( audio );
+    {
+        const juce::ScopedLock sl( lock );
+        auto* k = tr( job.t );
+        if( k == nullptr || !juce::isPositiveAndBelow( job.s, NumScenes ) ) return;
+        auto& c = k->clips[(size_t)job.s];
+        if( c.version != job.version || job.beatLen != beatLen || fresh->audio.getNumSamples() < loopLength( c ) ) return; // changed meanwhile
+        std::swap( c.stretched, fresh );
+    }
+    bump();
+    // the old copy (in fresh now) is freed here, on the message thread
+}
+
+bool StudioEngine::isStretched( int t, int s ) const
+{
+    auto* k = tr( t );
+    if( k == nullptr || !juce::isPositiveAndBelow( s, NumScenes ) ) return true;
+    const juce::ScopedLock sl( lock );
+    const auto& c = k->clips[(size_t)s];
+    if( c.midi || c.state == ClipState::Empty ) return true;
+    return std::abs( loopLength( c ) - c.length ) <= 1 || ( c.stretched != nullptr && c.stretched->beatLen == beatLen );
+}
+
 bool StudioEngine::hasAudioClips() const
 {
     for( int t = 0; t < trackCount.load(); ++t )
@@ -421,11 +482,13 @@ bool StudioEngine::hasAudioClips() const
 bool StudioEngine::setTempo( double wanted )
 {
     const juce::ScopedLock sl( lock );
-    if( hasAudioClips() )
-    {
-        say( "Tempo is locked while there are audio clips (no time-stretching yet)" );
-        return false;
-    }
+    for( int t = 0; t < trackCount.load(); ++t )
+        for( auto& c : tracks[(size_t)t]->clips )
+            if( !c.midi && ( c.state == ClipState::Recording || c.tail > 0 ) )
+            {
+                say( "Change the tempo after the audio recording" );
+                return false;
+            }
     const auto oldBeat = (double)beatLen;
     setBarLength( wanted );
     const double ratio = (double)beatLen / oldBeat;
@@ -437,7 +500,8 @@ bool StudioEngine::setTempo( double wanted )
             c.anchor = scale( c.anchor );
             c.recStart = scale( c.recStart );
             c.pendingAt = scale( c.pendingAt );
-            c.length = c.state == ClipState::Recording ? 0 : (juce::int64)std::llround( c.beats * (double)beatLen );
+            if( c.midi ) c.length = c.state == ClipState::Recording ? 0 : (juce::int64)std::llround( c.beats * (double)beatLen );
+            // audio keeps its own length: it is stretched to the tempo as it plays
         }
     bump();
     return true;
@@ -487,8 +551,8 @@ ClipStatus StudioEngine::clip( int t, int s ) const
     st.midi = c.midi;
     st.overdub = c.overdub;
     st.beats = c.beats;
-    if( c.state == ClipState::Playing && c.length > 0 )
-        st.progress = (float)wrap( pos - c.anchor, c.length ) / (float)c.length;
+    if( c.state == ClipState::Playing && loopLength( c ) > 0 )
+        st.progress = (float)wrap( pos - c.anchor, loopLength( c ) ) / (float)loopLength( c );
     else if( c.state == ClipState::Recording )
     {
         const auto unit = (double)barLen;
@@ -687,6 +751,7 @@ void StudioEngine::clearClip( Clip& c )
     for( auto& ch : c.held ) ch.fill( false );
     c.midi = midi;
     c.name.clear();
+    c.stretched.reset(); // (message thread in practice: audio-thread clears only meet clips that never had one)
     c.version = ++stamps;
     juce::ignoreUnused( name );
 }
@@ -1256,6 +1321,11 @@ void StudioEngine::renderSegment( Track& k, int from, int to, const float* inL, 
             if( ( c.state == ClipState::Playing || c.fade > 0 ) && c.length > 0 && !c.blocks.empty() )
             {
                 const auto covered = juce::jmin<juce::int64>( c.length, (juce::int64)c.blocks.size() * BlockLen );
+                const auto loop = juce::jmax<juce::int64>( 1, loopLength( c ) );
+                const bool native = std::abs( loop - c.length ) <= 1;
+                const auto* st = !native && c.stretched != nullptr && c.stretched->beatLen == beatLen
+                                         && c.stretched->audio.getNumSamples() >= loop ? c.stretched.get() : nullptr;
+                const double speed = (double)c.length / (double)loop; // until the stretched copy is ready
                 for( int i = from; i < to; ++i )
                 {
                     float g = 1.f;
@@ -1265,12 +1335,31 @@ void StudioEngine::renderSegment( Track& k, int from, int to, const float* inL, 
                         g = (float)c.fade / (float)FadeLen;
                         --c.fade;
                     }
-                    const auto off = wrap( pos + i - c.anchor, c.length );
-                    if( off >= covered ) continue;
-                    const auto b = c.blocks[(size_t)( off / BlockLen )];
-                    const auto o = (size_t)( off % BlockLen );
-                    outL[i] += blockData( b, 0 )[o] * g;
-                    outR[i] += blockData( b, 1 )[o] * g;
+                    const auto off = wrap( pos + i - c.anchor, loop );
+                    if( native )
+                    {
+                        if( off >= covered ) continue;
+                        const auto b = c.blocks[(size_t)( off / BlockLen )];
+                        const auto o = (size_t)( off % BlockLen );
+                        outL[i] += blockData( b, 0 )[o] * g;
+                        outR[i] += blockData( b, 1 )[o] * g;
+                    }
+                    else if( st != nullptr )
+                    {
+                        outL[i] += st->audio.getSample( 0, (int)off ) * g;
+                        outR[i] += st->audio.getSample( 1, (int)off ) * g;
+                    }
+                    else
+                    {
+                        const double sp = (double)off * speed;
+                        const auto i0 = (juce::int64)sp;
+                        const float f = (float)( sp - (double)i0 );
+                        for( int ch = 0; ch < 2; ++ch )
+                        {
+                            const float a = sourceSample( c, i0, ch ), b2 = sourceSample( c, i0 + 1 < c.length ? i0 + 1 : 0, ch );
+                            ( ch == 0 ? outL : outR )[i] += ( a + ( b2 - a ) * f ) * g;
+                        }
+                    }
                 }
             }
         }

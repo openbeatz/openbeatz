@@ -185,6 +185,15 @@ public:
     double beatPosition() const { return beatPos.load(); }
     float memoryUsed() const { return memUsed.load(); }  // 0-1 of the recording memory
     bool hasAudioClips() const;
+
+    // ---- time-stretching audio clips to the tempo ----
+    // Audio clips keep the sound they were made with; at another tempo they play a stretched copy
+    // (same pitch), made in the background: the app asks for a job, stretches it (Stretch.h) and hands
+    // it back. Until it's back, the clip plays sped up / slowed down (like a record) so it stays in time.
+    struct StretchJob { int t = 0, s = 0; juce::uint32 version = 0; juce::int64 beatLen = 0, outLength = 0; juce::AudioBuffer<float> source; };
+    bool nextStretchJob( StretchJob& job );                                 // message thread
+    void stretchDone( const StretchJob& job, juce::AudioBuffer<float>&& stretched ); // message thread
+    bool isStretched( int t, int s ) const; // playing a finished stretched copy (or needing none)
     juce::String takeMessage(); // latest event worth telling the user ("Track 2: memory full") or empty
 
     // ---- take recorder: everything you hear, to a 32-bit float WAV (plus stems if asked) ----
@@ -224,7 +233,14 @@ private:
         bool anySounding = false;
         juce::String name;
         juce::uint32 version = 0;   // ++ on every change of content or name (saving skips unchanged audio)
+        struct Stretched { juce::int64 beatLen = 0; juce::AudioBuffer<float> audio; };
+        std::unique_ptr<Stretched> stretched; // audio at the current tempo, when that isn't the one it was made in
     };
+    juce::int64 loopLength( const Clip& c ) const // on the timeline, at the current tempo
+    {
+        return c.midi || c.state == ClipState::Recording ? c.length : (juce::int64)std::llround( c.beats * (double)beatLen );
+    }
+    float sourceSample( const Clip& c, juce::int64 at, int ch ) const;
     struct Hosted
     {
         std::unique_ptr<juce::AudioProcessor> proc;
