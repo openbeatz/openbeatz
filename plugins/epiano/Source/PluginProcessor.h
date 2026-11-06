@@ -56,7 +56,7 @@ public:
 
     // Studio / Studio Reed models: recorded sample banks (.obzbank) shipped inside the app/plugin
     // bundle on local builds only. Without them, they play the modelled Tine / Reed.
-    bool hasStudioBank( int Slot = 0 ) const { return juce::isPositiveAndBelow( Slot, 2 ) && banksLoaded[(size_t)Slot]; }
+    bool hasStudioBank( int Slot = 0 ) const { return juce::isPositiveAndBelow( Slot, 4 ) && banksLoaded[(size_t)Slot]; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -68,7 +68,7 @@ private:
     int currentPreset = 0;
     void assignCC( int Id, int Cc );
     void loadStudioBanks();
-    std::array<bool, 2> banksLoaded{};
+    std::array<bool, 4> banksLoaded{};
 
     std::array<std::atomic<int>, openbeat::epiano::NumParams> ccForParam{};
     std::atomic<int> learnTarget{ -1 };

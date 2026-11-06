@@ -16,7 +16,7 @@ endif()
 
 # Test builds are numbered 1.1, 1.2, 1.3 ... Bump this for every build Mike tests; the number shows
 # in the app name on the iPad, in the plugin list of music apps, and on the plugin screen.
-project(OpenBeatzEPiano VERSION 2.12.0 LANGUAGES C CXX)
+project(OpenBeatzEPiano VERSION 3.0.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -91,7 +91,9 @@ endif()
 # Each is copied into the bundle under a fixed name so the plugin knows which slot it fills.
 set(OBZ_STUDIO_BANK "" CACHE FILEPATH "Private Studio sample bank to bundle (local builds only)")
 set(OBZ_STUDIO_REED_BANK "" CACHE FILEPATH "Private Studio Reed sample bank to bundle (local builds only)")
-foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank")
+set(OBZ_TINE3_BANK "" CACHE FILEPATH "Private Tine 3.0 sample bank to bundle (local builds only)")
+set(OBZ_REED3_BANK "" CACHE FILEPATH "Private Reed 3.0 sample bank to bundle (local builds only)")
+foreach(pair "OBZ_STUDIO_BANK;studio.obzbank" "OBZ_STUDIO_REED_BANK;studio_reed.obzbank" "OBZ_TINE3_BANK;tine3.obzbank" "OBZ_REED3_BANK;reed3.obzbank")
     list(GET pair 0 var)
     list(GET pair 1 bundled)
     if(${var})
