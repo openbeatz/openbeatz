@@ -10,7 +10,7 @@
 #include "PreampEngine.h"
 
 #ifndef OBZ_AMP_VERSION
-#define OBZ_AMP_VERSION "1.0"
+#define OBZ_AMP_VERSION "1.1"
 #endif
 
 class RackProcessor : public juce::AudioProcessor
@@ -69,6 +69,12 @@ public:
     const std::vector<obzrack::Preset>& presets() const override;
     float gateOpen() const { return engine.gateOpen(); }
 
+    // "Set level": listen to your playing for a few seconds and set the input level from it
+    void startLevelLearn() { learnPeak = 0, levelLearn = (int)( 4.0 * getSampleRate() ); }
+    bool learningLevel() const { return levelLearn.load() > 0; }
+    static float trimDb( float v ) { return -12.f + 36.f * v; }
+    static constexpr float kPickupPeak = 0.7f; // hard playing from typical pickups, in the engine's volts
+
 protected:
     void prepareMain( double sr, int block ) override;
     void processMain( juce::AudioBuffer<float>& b, int numIn ) override;
@@ -76,6 +82,8 @@ protected:
 
 private:
     obzamp::AmpEngine engine;
+    std::atomic<int> levelLearn{ 0 };
+    float learnPeak = 0;
 };
 
 class ObPreampProcessor : public RackProcessor

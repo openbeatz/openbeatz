@@ -104,8 +104,11 @@ namespace obzrack
 
     inline void applyPreset( juce::AudioProcessorValueTreeState& s, const Preset& p )
     {
+        // everything back to its default first, except the input level: that belongs to your guitar
+        // and interface, not to the sound
         for( auto* prm : s.processor.getParameters() )
-            if( auto* r = dynamic_cast<juce::RangedAudioParameter*>( prm ) ) r->setValueNotifyingHost( r->getDefaultValue() );
+            if( auto* r = dynamic_cast<juce::RangedAudioParameter*>( prm ); r != nullptr && r->getParameterID() != "trim" )
+                r->setValueNotifyingHost( r->getDefaultValue() );
         for( const auto& [id, v] : p.values )
             if( auto* r = s.getParameter( id ) ) r->setValueNotifyingHost( r->convertTo0to1( v ) );
     }

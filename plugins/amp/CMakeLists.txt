@@ -16,7 +16,7 @@ elseif(APPLE)
 endif()
 
 # Every test build gets the next number (1.0, 1.1, ...); it shows in the app's name.
-project(OpenBeatzAmp VERSION 1.0.0 LANGUAGES C CXX)
+project(OpenBeatzAmp VERSION 1.1.0 LANGUAGES C CXX)
 set(OBZ_AMP_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)

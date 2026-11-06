@@ -142,6 +142,47 @@ int main( int argc, char** argv )
         return 0;
     }
 
+    if( mode == "curve" )
+    {
+        // how the amp answers playing harder: output level (dB) for a note at -42 .. -6 dBFS, Gain 0.5
+        for( int m = 0; m < NumAmpModels; ++m )
+        {
+            std::printf( "%-7s", ampName( m ) );
+            float prev = 0;
+            for( float lv = -42.f; lv <= -6.f; lv += 6.f )
+            {
+                std::vector<float> in( (size_t)( kSr / 2 ) );
+                for( size_t i = 0; i < in.size(); ++i ) in[i] = std::pow( 10.f, lv / 20.f ) * (float)std::sin( 2 * kPi * 196 * i / kSr );
+                AmpSettings s; s.model = m; s.cab = defaultCab( m ); s.gain = argc > 2 ? (float)std::atof( argv[2] ) : 0.5f;
+                const float o = rmsDb( runAmp( in, s ), in.size() / 2 );
+                std::printf( " %6.1f%s", o, lv > -42.f ? ( o - prev > 5.f ? " " : "*" ) : " " );
+                prev = o;
+            }
+            std::printf( "\n" );
+        }
+        std::printf( "(* = less than 6 dB louder for 6 dB harder: compressing)\n" );
+        return 0;
+    }
+
+    if( mode == "touch" )
+    {
+        // how the breakup follows your picking: THD % of a note from soft (-36 dBFS) to hard (-6 dBFS)
+        const float g = argc > 2 ? (float)std::atof( argv[2] ) : 0.5f;
+        for( int m = 0; m < NumAmpModels; ++m )
+        {
+            std::printf( "%-7s", ampName( m ) );
+            for( float lv = -36.f; lv <= -6.f; lv += 6.f )
+            {
+                AmpSettings s; s.model = m; s.gain = g;
+                float h[4], thd;
+                harmonics( s, m == BassAmp ? 82.4f : 196.f, lv, h, &thd );
+                std::printf( " %6.1f%%", thd );
+            }
+            std::printf( "\n" );
+        }
+        return 0;
+    }
+
     if( mode == "harm" )
     {
         // THD % of a note at a typical DI level (-18 dBFS) across the Gain knob, and h2/h3 at Gain 0.5
@@ -174,11 +215,14 @@ int main( int argc, char** argv )
             { "1_Clean_neo_soul.wav", &chords, mk( Clean, 0.3f, 0.55f, 0.5f, true ) },
             { "2_Clean_pushed.wav", &chords, mk( Clean, 0.8f, 0.5f, 0.5f ) },
             { "3_Chime.wav", &chords, mk( Chime, 0.55f, 0.55f, 0.45f ) },
-            { "4_Crunch.wav", &chords, mk( Crunch, 0.6f, 0.5f, 0.5f ) },
+            { "4_Drive_plexi.wav", &chords, mk( Drive, 0.65f, 0.5f, 0.5f ) },
+            { "4b_Warm_tweed.wav", &chords, mk( Warm, 0.55f, 0.5f, 0.5f ) },
             { "5_Lead_solo.wav", &leadIn, mk( Lead, 0.7f, 0.5f, 0.5f ) },
             { "6_Jazz.wav", &leadIn, mk( Jazz, 0.3f, 0.4f, 0.55f ) },
             { "7_Funk_autowah.wav", &leadIn, mk( Clean, 0.35f, 0.6f, 0.45f, true, true ) },
-            { "8_Crunch_plus_drive_pedal.wav", &leadIn, mk( Crunch, 0.45f, 0.5f, 0.5f, false, false, true, 0.6f ) },
+            { "8_Drive_plus_drive_pedal.wav", &leadIn, mk( Drive, 0.45f, 0.5f, 0.5f, false, false, true, 0.6f ) },
+            { "5b_Lead_chords.wav", &chords, mk( Lead, 0.6f, 0.5f, 0.5f ) },
+            { "4c_Warm_lead_cranked.wav", &leadIn, mk( Warm, 0.85f, 0.55f, 0.5f ) },
             { "9_Bass_amp.wav", &bass, mk( BassAmp, 0.4f, 0.5f, 0.6f ) },
         };
         for( const auto& d : demos )

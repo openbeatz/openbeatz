@@ -54,6 +54,8 @@ private:
     void pickType( int index );
     void refreshTypes();
     void refreshPresets();
+    void showLatency();      // app only: the round-trip delay, tap to change the buffer
+    void pickBuffer();
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -84,13 +86,14 @@ private:
     RackLook look;
 
     juce::ComboBox sounds;
-    juce::TextButton prevB{ "<" }, nextB{ ">" }, tunerB{ "Tuner" };
+    juce::TextButton prevB{ "<" }, nextB{ ">" }, tunerB{ "Tuner" }, latencyB;
     juce::OwnedArray<juce::TextButton> types;
     juce::String typeParam;
     std::array<Knob, 4> knobs;
     juce::ComboBox cab;
     std::unique_ptr<ComboAttachment> cabAtt;
-    juce::TextButton lowCut{ "Low cut" };
+    juce::TextButton lowCut{ "Low cut" }, setLevel{ "Set level" };
+    void showLevel();        // amp: the input level, or the countdown while it listens
     std::unique_ptr<ButtonAttachment> lowCutAtt;
     juce::OwnedArray<Pedal> pedals;
     TunerView tuner;
