@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "../../common/OBZTube.h"
+
 namespace stagefx
 {
     enum Param
@@ -140,7 +142,9 @@ namespace stagefx
         bool first = true;
         std::vector<float> monoScratch;
 
-        // drive
+        // drive: the OpenBeatz tube amp (shared with the e-piano's Tine 3.0 / Reed 3.0)
+        obz::TubeAmp driveAmp;
+        std::vector<float> wetL, wetR;
         OnePole driveTone[2], driveDc[2];
         // mod
         double lfo = 0;

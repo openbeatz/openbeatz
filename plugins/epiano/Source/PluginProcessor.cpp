@@ -17,7 +17,8 @@ EPianoProcessor::EPianoProcessor()
 
 // Looks for the recorded banks next to the plugin's code: in the bundle's Resources folder (Mac AU and
 // app), at the bundle's top level (iPad plugin), or inside the embedded iPad plugin (iPad app).
-// The build names them by slot: studio.obzbank (Studio) and studio_reed.obzbank (Studio Reed).
+// The build names them by slot: studio.obzbank (Studio, Tine 2.0), studio_reed.obzbank (Studio Reed,
+// Reed 2.0), tine3.obzbank (Tine 3.0) and reed3.obzbank (Reed 3.0).
 void EPianoProcessor::loadStudioBanks()
 {
     const auto exe = juce::File::getSpecialLocation( juce::File::currentExecutableFile ).getParentDirectory();
@@ -25,8 +26,8 @@ void EPianoProcessor::loadStudioBanks()
     for( const auto& appex : exe.getChildFile( "PlugIns" ).findChildFiles( juce::File::findDirectories, false, "*.appex" ) )
         dirs.add( appex );
 
-    const char* names[] = { "studio.obzbank", "studio_reed.obzbank" };
-    for( int slot = 0; slot < 2; ++slot )
+    const char* names[] = { "studio.obzbank", "studio_reed.obzbank", "tine3.obzbank", "reed3.obzbank" };
+    for( int slot = 0; slot < ep::Engine::kBankSlots; ++slot )
         for( const auto& dir : dirs )
         {
             const auto f = dir.getChildFile( names[slot] );

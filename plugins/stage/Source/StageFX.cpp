@@ -47,7 +47,6 @@ namespace stagefx
         const char* lofiNames[] = { "Tape", "Vinyl", "Sampler" };
 
         // knob -> real units
-        float driveGain( float v ) { return juce::Decibels::decibelsToGain( 36.f * v ); }
         float driveToneHz( float v ) { return 1000.f * std::pow( 12.f, v ); }
         float driveLevelGain( float v ) { return juce::Decibels::decibelsToGain( -18.f + 24.f * v ); }
         float modRateHz( float v ) { return 0.05f * std::pow( 160.f, v ); }
@@ -57,13 +56,6 @@ namespace stagefx
         float lofiToneHz( float v ) { return 1800.f * std::pow( 12.f, v ); } // 1.8 kHz .. 21.6 kHz (open)
 
         int choice( float v, int n ) { return juce::jlimit( 0, n - 1, (int)std::lround( v * (float)( n - 1 ) ) ); }
-
-        // tube-ish: asymmetric soft clip (even harmonics), the DC it makes is removed afterwards
-        inline float tube( float x )
-        {
-            constexpr float bias = 0.25f;
-            return std::tanh( x + bias ) - 0.244918662f; // tanh(bias)
-        }
 
         // first-order all-pass
         inline float allpass( float x, float a, float& z )
@@ -109,7 +101,7 @@ namespace stagefx
         if( numChoices( p ) > 0 ) return choiceName( p, choice( v, numChoices( p ) ) );
         switch( p )
         {
-            case DriveAmount: return "+" + juce::String( juce::roundToInt( 36.f * v ) ) + " dB";
+            case DriveAmount: return pct();
             case DriveTone: return hz( driveToneHz( v ) );
             case DriveLevel: { const int db = juce::roundToInt( -18.f + 24.f * v ); return ( db > 0 ? "+" : "" ) + juce::String( db ) + " dB"; }
             case ModRate: { const float r = modRateHz( v ); return juce::String( r, r < 1.f ? 2 : 1 ) + " Hz"; }
@@ -154,6 +146,8 @@ namespace stagefx
         sr = (float)sampleRate;
         juce::ignoreUnused( maxBlock );
         monoScratch.assign( 256, 0.f );
+        driveAmp.prepare( sr );
+        wetL.assign( (size_t)juce::jmax( 256, maxBlock ), 0.f ), wetR.assign( (size_t)juce::jmax( 256, maxBlock ), 0.f );
         const float k = sr / 44100.f;
         for( int c = 0; c < 2; ++c )
         {
@@ -174,6 +168,7 @@ namespace stagefx
         for( int c = 0; c < 2; ++c )
         {
             driveTone[c].z = driveDc[c].z = 0;
+        driveAmp.reset();
             std::fill( std::begin( apState[c] ), std::end( apState[c] ), 0.f );
             phaserFb[c] = 0;
             modLine[c].clear();
@@ -268,28 +263,29 @@ namespace stagefx
     };
 
     // ---- Drive: tube overdrive ----------------------------------------------------------------
+    // The OpenBeatz tube amp (plugins/common/OBZTube.h): two 12AX7 stages, push-pull power stage
+    // with sag, 4x oversampled. Drive is its Drive (clean and warm at the bottom, real crunch past
+    // ~70%, level kept even), Tone is bright-and-tight to warm-and-round (the amp's Warmth, plus a
+    // gentle top roll-off after it), Level trims the output.
     void Effects::drive( float* l, float* r, int n, const Settings& from )
     {
+        if( (size_t)n > wetL.size() ) { wetL.resize( (size_t)n ), wetR.resize( (size_t)n ); } // only if a host breaks its promise
         Ramp on( from[DriveOn], cur[DriveOn], n );
-        Ramp gain( driveGain( from[DriveAmount] ), driveGain( cur[DriveAmount] ), n );
         Ramp level( driveLevelGain( from[DriveLevel] ), driveLevelGain( cur[DriveLevel] ), n );
-        for( int c = 0; c < 2; ++c )
-        {
-            driveTone[c].set( driveToneHz( cur[DriveTone] ), sr );
-            driveDc[c].set( 12.f, sr );
-        }
+        driveAmp.setDrive( cur[DriveAmount] );
+        driveAmp.setWarmth( 1.f - cur[DriveTone] );
+        for( int c = 0; c < 2; ++c ) driveTone[c].set( driveToneHz( 0.35f + 0.65f * cur[DriveTone] ), sr );
+        std::copy( l, l + n, wetL.data() ), std::copy( r, r + n, wetR.data() );
+        driveAmp.process( wetL.data(), r == l ? nullptr : wetR.data(), n );
+        float* wet[2] = { wetL.data(), r == l ? wetL.data() : wetR.data() };
         for( int i = 0; i < n; ++i )
         {
-            const float w = on.next(), g = gain.next(), lv = level.next();
-            // keep the loudness about the same as the knob turns: a 0.25 peak comes out at 0.25
-            const float comp = 0.25f / std::tanh( 0.25f * g );
+            const float w = on.next(), lv = level.next();
             float* ch[2] = { l, r };
-            for( int c = 0; c < 2; ++c )
+            for( int c = 0; c < ( r == l ? 1 : 2 ); ++c )
             {
                 const float x = ch[c][i];
-                float y = tube( x * g ) * comp;
-                y = y - driveDc[c].lp( y ); // DC block
-                y = driveTone[c].lp( y ) * lv;
+                const float y = driveTone[c].lp( wet[c][i] ) * lv;
                 ch[c][i] = x + w * ( y - x );
             }
         }
