@@ -36,6 +36,8 @@ enum Param
     Split, SplitPoint, WheelMode, PedalMode, BendRange,
     // Added in 1.1 (sound settings)
     AmpModel,
+    // Added in 2.0
+    MicDistance,
     NumParams
 };
 
@@ -128,6 +130,7 @@ inline const ParamInfo& paramInfo( int p )
         { "pedalmode", "Pedal", "Rotary Toggle|Rotary Hold|Off", PedalToggle },
         { "bendrange", "Bend", "Off|+/-1|+/-2|+/-3|+/-5|+/-12", 2 },
         { "amp", "Cabinet", "122|145", Cab122 },
+        { "micdist", "Mic Distance", nullptr, 0.5f },
     };
     return info[( p >= 0 && p < NumParams ) ? p : 0];
 }
@@ -152,6 +155,7 @@ inline double hornFastHz( float n ) { return 6.7 * std::exp2( ( n - 0.5 ) * 0.8 
 inline double drumSlowHz( float n ) { return 0.70 * std::exp2( ( n - 0.5 ) * 1.4 ); } // ~42 rpm
 inline double drumFastHz( float n ) { return 5.7 * std::exp2( ( n - 0.5 ) * 0.8 ); }  // ~342 rpm
 inline double rampScale( float n ) { return std::exp2( ( n - 0.5 ) * 2.6 ); }        // x0.4 .. x2.5 the classic times
+inline double micDistanceM( float n ) { return 0.9 * std::exp2( ( n - 0.5 ) * 2.4 ); } // 0.4 .. 2 m, 0.9 m in the middle
 inline double pedalSustainSec( float n ) { return n < 0.01f ? 0.0 : 0.05 + 2.5 * n * n; }
 
 inline std::string valueText( int p, float v )
@@ -184,6 +188,7 @@ inline std::string valueText( int p, float v )
             else std::snprintf( buf, sizeof buf, "drum +%d", 50 - h );
             break;
         }
+        case MicDistance: std::snprintf( buf, sizeof buf, "%d cm", (int)std::lround( micDistanceM( v ) * 100.0 ) ); break;
         case MicSpread: std::snprintf( buf, sizeof buf, "%d deg", (int)std::lround( 30.0 + v * 150.0 ) ); break;
         default: std::snprintf( buf, sizeof buf, "%d", (int)std::lround( v * 100.0f ) ); break;
     }

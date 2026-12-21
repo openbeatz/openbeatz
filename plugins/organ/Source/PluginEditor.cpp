@@ -25,6 +25,7 @@ namespace
             case organ::Ramp: return "glide";
             case organ::HornDrum: return "mix";
             case organ::MicSpread: return "spread";
+            case organ::MicDistance: return "spread";
             case organ::Room: return "room";
             case organ::Tone: return "tone";
             case organ::Split: case organ::SplitPoint: return "keytrack";
@@ -236,7 +237,7 @@ OrganEditor::OrganEditor( OrganProcessor& p )
     // ---- knobs and drop-downs
     for( int i : { organ::Click, organ::Drive, organ::Swell, organ::Volume, organ::Leakage, organ::Age, organ::ClickTone,
                    organ::PedalSustain, organ::Tone, organ::HornSlow, organ::HornFast, organ::DrumSlow, organ::DrumFast,
-                   organ::Ramp, organ::HornDrum, organ::MicSpread, organ::Room, organ::Split, organ::SplitPoint,
+                   organ::Ramp, organ::HornDrum, organ::MicSpread, organ::MicDistance, organ::Room, organ::Split, organ::SplitPoint,
                    organ::WheelMode, organ::PedalMode, organ::BendRange, organ::AmpModel } )
         addControl( i );
 
@@ -688,7 +689,7 @@ void OrganEditor::resized()
         layoutControls( gen.reduced( 4, 0 ), { organ::Leakage, organ::Age, organ::ClickTone, organ::PedalSustain }, "Tonewheels" );
         layoutControls( r1.reduced( 4, 0 ), { organ::AmpModel, organ::Tone }, "Amp & tone" );
         layoutControls( r2.reduced( 4, 0 ),
-                        { organ::HornSlow, organ::HornFast, organ::DrumSlow, organ::DrumFast, organ::Ramp, organ::HornDrum, organ::MicSpread, organ::Room },
+                        { organ::HornSlow, organ::HornFast, organ::DrumSlow, organ::DrumFast, organ::Ramp, organ::HornDrum, organ::MicSpread, organ::MicDistance, organ::Room },
                         "Rotary cabinet" );
         layoutControls( r3.reduced( 4, 0 ), { organ::Split, organ::SplitPoint, organ::WheelMode, organ::PedalMode, organ::BendRange }, "Playing" );
     }
