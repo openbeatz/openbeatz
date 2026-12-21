@@ -1,0 +1,47 @@
+{
+  "name": "OB Palette Texture",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObPX",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OBP Texture",
+  "knobs": [
+    {
+      "parameter": 1,
+      "label": "Type"
+    },
+    {
+      "parameter": 2,
+      "label": "Amount"
+    },
+    {
+      "parameter": 3,
+      "label": "Style"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 4,
+      "label": "Tone"
+    },
+    {
+      "parameter": 0,
+      "label": "Level"
+    },
+    {
+      "parameter": 5,
+      "label": "Mix"
+    }
+  ],
+  "file32": "VST/ob-palette-texture-arm32.so",
+  "file64": "VST/ob-palette-texture-arm64.so",
+  "description": "OB Palette Texture: Filter, Squash, Cassette, Warp and Static.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}
