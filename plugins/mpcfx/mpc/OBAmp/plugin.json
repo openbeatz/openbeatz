@@ -1,0 +1,47 @@
+{
+  "name": "OB Amp",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObAm",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Amp",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Dial 1"
+    },
+    {
+      "parameter": 3,
+      "label": "Dial 2"
+    },
+    {
+      "parameter": 4,
+      "label": "Dial 3"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Row"
+    },
+    {
+      "parameter": 5,
+      "label": "Preset"
+    },
+    {
+      "parameter": 0,
+      "label": "Output"
+    }
+  ],
+  "file32": "VST/ob-amp-arm32.so",
+  "file64": "VST/ob-amp-arm64.so",
+  "description": "Tube guitar and bass amps (Clean, Warm, Drive, Bass) with spring reverb, trem, pedals (gate, comp, drive, auto-wah) and speaker cabinets. Best on Input FX. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

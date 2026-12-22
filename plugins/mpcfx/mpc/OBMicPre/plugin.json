@@ -1,0 +1,47 @@
+{
+  "name": "OB Mic Pre",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObMp",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Mic Pre",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Dial 1"
+    },
+    {
+      "parameter": 3,
+      "label": "Dial 2"
+    },
+    {
+      "parameter": 4,
+      "label": "Dial 3"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Row"
+    },
+    {
+      "parameter": 5,
+      "label": "Preset"
+    },
+    {
+      "parameter": 0,
+      "label": "Output"
+    }
+  ],
+  "file32": "VST/ob-mic-pre-arm32.so",
+  "file64": "VST/ob-mic-pre-arm64.so",
+  "description": "Mic preamps (Valve, British, American, Clean) with opto comp, de-esser, reverb and echo. Best on Input FX. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

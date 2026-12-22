@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+# Writes plugins/mpcfx/mpc/<Plugin>/{plugin.json, src/main.cpp} for every OB effect.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The knob layout is the same for all of them (see mpc/common/RowPlugin.h):
+#   K1-K3 = Dial 1-3 (params 2-4), SHIFT+K1 = Row (1), SHIFT+K2 = Preset (5), SHIFT+K3 = Output (0).
+import json, os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+MPC = os.path.join(HERE, '..', 'mpc')
+VERSION = "1.0.0"
+
+SLOT = [  # class, FxType, name, fourcc, what it is
+    ("OBFilter", "Filter", "OB Filter", "ObFl", "DJ-style filter: left = low-pass, middle = open, right = high-pass. Resonance, drive, 12/24 dB slope, tempo LFO and envelope."),
+    ("OBDelay", "Delay", "OB Delay", "ObDl", "Tempo delay: ping-pong, stereo or mono, low/high cut, tape wobble and drive in the repeats."),
+    ("OBReverb", "Reverb", "OB Reverb", "ObRv", "Room to hall to cloud reverb: size, tone, pre-delay, low cut, width, motion, diffusion, ducking."),
+    ("OBLofi", "Lofi", "OB Lofi", "ObLf", "Old sampler and vinyl: bit depth, sample rate, cutoff, noise, crackle, wow, drive, mono."),
+    ("OBDrive", "Drive", "OB Drive", "ObDr", "Tube, tape, fuzz or wave-fold drive with tone, level, low cut, mix, bias and EQ."),
+    ("OBCompressor", "Glue", "OB Compressor", "ObCm", "Bus / vocal / drum compressor: amount, speed, make-up, ratio, knee, parallel mix, sidechain low cut, peak/RMS."),
+    ("OBDuck", "Duck", "OB Duck", "ObDk", "Tempo pump (sidechain feel): depth, release, rate 1/2 to 1/16 or Kick in (follows kicks in the sound), curve, attack, band."),
+    ("OBLimit", "Limit", "OB Limit", "ObLm", "Peak limiter: push, release, ceiling, soft clip, stereo link."),
+    ("OBEnvFilter", "EnvFilter", "OB Env Filter", "ObEf", "Funk auto-wah: the harder you play, the more it opens."),
+    ("OBPunch", "Punch", "OB Punch", "ObPn", "Drum punch: smack, body and grit, level-matched."),
+    ("OBTape", "Tape", "OB Tape", "ObTp", "Warm tape: saturation, wow, head bump, hiss."),
+    ("OBEQ", "EQ", "OB EQ", "ObEq", "3-band EQ with frequencies, mid Q, low and high cut."),
+    ("OBKillEQ", "KillEQ", "OB Kill EQ", "ObKq", "DJ kill EQ: low, mid, high all the way down to silent."),
+    ("OBWidth", "Width", "OB Width", "ObWd", "Stereo width 0-200%, mono bass, Haas spread."),
+    ("OBPitch", "Pitch", "OB Pitch", "ObPi", "Pitch shifter: +/-12 semitones, fine, grain size, a second voice for harmonies."),
+    ("OBChorus", "Chorus", "OB Chorus", "ObCh", "1-3 voice chorus with delay, width, tone and feedback."),
+    ("OBFlanger", "Flanger", "OB Flanger", "ObFg", "Flanger with +/- feedback, manual, width, mix."),
+    ("OBPhaser", "Phaser", "OB Phaser", "ObPh", "4 to 12 stage phaser with feedback, centre and stereo width."),
+    ("OBTremolo", "Tremolo", "OB Tremolo", "ObTr", "Tempo tremolo and auto-pan: sine, triangle, square, ramp."),
+]
+OTHER = [  # class, header, name, shortName, fourcc, what it is
+    ("OBAmp", "AmpPlugins.h", "AmpPlugin", "OB Amp", "ObAm", "Tube guitar and bass amps (Clean, Warm, Drive, Bass) with spring reverb, trem, pedals (gate, comp, drive, auto-wah) and speaker cabinets. Best on Input FX."),
+    ("OBMicPre", "AmpPlugins.h", "MicPrePlugin", "OB Mic Pre", "ObMp", "Mic preamps (Valve, British, American, Clean) with opto comp, de-esser, reverb and echo. Best on Input FX."),
+    ("OBBeatFX", "MorePlugins.h", "BeatFxPlugin", "OB Beat FX", "ObBx", "Beat tricks from the knobs: stop/spin-up, repeat (1/4 to 1/32, triplets, pitch fall/rise), reverse, gate and a sweep filter, in time."),
+    ("OBRack", "MorePlugins.h", "RackPlugin", "OB Rack", "ObRk", "Four OB effects in a chain: pick the effect in each slot, then reach all of its settings row by row. Presets are whole chains."),
+]
+
+def knobs():
+    return ([{"parameter": 2, "label": "Dial 1"}, {"parameter": 3, "label": "Dial 2"}, {"parameter": 4, "label": "Dial 3"}],
+            [{"parameter": 1, "label": "Row"}, {"parameter": 5, "label": "Preset"}, {"parameter": 0, "label": "Output"}])
+
+def write(cls, name, fourcc, desc, cpp):
+    slug = name.lower().replace(' ', '-')
+    d = os.path.join(MPC, cls)
+    os.makedirs(os.path.join(d, 'src'), exist_ok=True)
+    k, sk = knobs()
+    j = {"name": name, "manufacturer": "OpenBeatz", "version": VERSION, "sdk-version": "1.2", "format": "vst2", "kind": "effect",
+         "uid": fourcc, "numInputs": 2, "numOutputs": 2, "category": "Effect", "shortName": name[:12], "knobs": k, "shiftKnobs": sk,
+         "file32": f"VST/{slug}-arm32.so", "file64": f"VST/{slug}-arm64.so",
+         "description": desc + " K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+         "author": "OpenBeatz", "url": "", "license": "AGPL-3.0-or-later"}
+    assert len(j["shortName"]) <= 12, name
+    open(os.path.join(d, 'plugin.json'), 'w').write(json.dumps(j, indent=2) + "\n")
+    open(os.path.join(d, 'src', 'main.cpp'), 'w').write(
+        f"// {name} for MPC hardware. Generated by tools/gen_plugins.py.\n// SPDX-License-Identifier: AGPL-3.0-or-later\n{cpp}")
+
+for cls, typ, name, fc, desc in SLOT:
+    write(cls, name, fc, desc, f'#include "../../common/FxSlotPlugin.h"\n\nOBFX_SLOT_PLUGIN( {cls}, {typ}, "{name}", \'{fc[0]}\', \'{fc[1]}\', \'{fc[2]}\', \'{fc[3]}\', 1000 )\n')
+for cls, hdr, klass, name, fc, desc in OTHER:
+    write(cls, name, fc, desc, f'#include "../../common/{hdr}"\n\nusing {cls} = obfx::{klass};\nMPC_PLUGIN_ENTRY( {cls} )\n')
+print("\n".join([s[0] for s in SLOT] + [o[0] for o in OTHER]))
