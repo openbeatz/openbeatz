@@ -1,0 +1,29 @@
+{
+  "name": "OB Note Test",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObNt",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB NoteTest",
+  "knobs": [
+    { "parameter": 1, "label": "Volume" },
+    { "parameter": 2, "label": "Tone" },
+    { "parameter": 3, "label": "Decay" }
+  ],
+  "shiftKnobs": [
+    { "parameter": 4, "label": "Thru" },
+    { "parameter": 5, "label": "Octave" },
+    { "parameter": 6, "label": "Status" }
+  ],
+  "file32": "VST/ob-note-test-arm32.so",
+  "file64": "VST/ob-note-test-arm64.so",
+  "description": "Test: can an effect inside the stock MPC Sample app hear your MIDI keyboard? Plays a simple e-piano from any notes it can reach and writes 'OB Note Test report.txt' to the SD card. Knobs: Volume, Tone, Decay; with SHIFT: Thru (input level), Octave, Status (route + notes heard).",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}
