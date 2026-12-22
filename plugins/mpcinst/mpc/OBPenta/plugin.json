@@ -40,7 +40,7 @@
   ],
   "file32": "VST/ob-penta-arm32.so",
   "file64": "VST/ob-penta-arm64.so",
-  "description": "Classic 2-oscillator poly synth. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Cutoff, Reso, Filt Env; with SHIFT: Sound, Space, Volume.",
+  "description": "Classic 2-oscillator poly synth. An OpenBeatz instrument for the MPC Sample: load it in Knob FX and play it from a MIDI keyboard. To record it into a pad: Input Configuration (SHIFT + SAMPLE) Monitor On, Rec Input Effects On. Knobs: Cutoff, Reso, Filt Env; with SHIFT: Sound, Space, Volume.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

@@ -327,14 +327,30 @@ namespace obinst
 
         void build( double rate )
         {
-            auto k = std::make_unique<Keys>( rate );
+            auto k = std::make_unique<Keys>( rate, int( inst ) );
+            const std::string root = cardRoot();
+            auto find = [&]( std::initializer_list<const char*> rels ) -> std::string {
+                for( const char* rel : rels )
+                    if( !root.empty() && access( ( root + rel ).c_str(), R_OK ) == 0 ) return root + rel;
+                return {};
+            };
+            // The recorded pianos live on the card (they are big, and some may only be used on your own MPC).
+            if( inst == Instrument::Wurly )
+            {
+                const std::string b = find( { "/OB Instruments/reed3_worlitzer.obzbank", "/OB Instruments/OB Wurly.obzbank" } );
+                if( !b.empty() ) k->load_ep_bank( b, 3 );
+            }
+            if( inst == Instrument::EPiano )
+            {
+                const std::string b = find( { "/OB Instruments/tine3_wonder.obzbank", "/OB Instruments/OB E-Piano.obzbank" } );
+                if( !b.empty() ) k->load_ep_bank( b, 2 );
+            }
             { KeyEvent e; e.kind = KeyEvent::Kind::Select; e.a = int( inst ); k->handle( e ); }
             if( inst == Instrument::Piano )
             {
-                const std::string root = cardRoot();
-                for( const char* rel : { "/OB Loops/Instruments/piano.obzpiano", "/OB Sampler/Instruments/piano.obzpiano",
-                                         "/VST2 Plugins/OpenBeatz - VST - OB Piano/piano.obzpiano" } )
-                    if( !root.empty() && access( ( root + rel ).c_str(), R_OK ) == 0 ) { k->load_piano( root + rel ); break; }
+                const std::string b = find( { "/OB Instruments/piano.obzpiano", "/OB Loops/Instruments/piano.obzpiano", "/OB Sampler/Instruments/piano.obzpiano",
+                                              "/VST2 Plugins/OpenBeatz - VST - OB Piano/piano.obzpiano" } );
+                if( !b.empty() ) k->load_piano( b );
             }
             std::lock_guard<std::mutex> g( lock );
             keys = std::move( k );

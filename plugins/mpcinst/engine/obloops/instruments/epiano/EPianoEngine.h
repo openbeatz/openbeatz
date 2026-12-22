@@ -131,7 +131,12 @@ namespace openbeat::epiano
         // Tine Model 2's physics as a reed piano: the reed and its electrostatic pickup, fitted to a
         // 200-series reed piano. Next to Reed Model for A/B.
         ModelReedModel2 = 16,
-        NumModels = 17
+        // The recordings themselves, played as they are: the Tine 3.0 / Reed 3.0 banks (every key,
+        // four touches, the instrument's own key-up), with no modelled pickup, compressor, amp or
+        // speaker in the way. Drive switches the OpenBeatz tube amp in.
+        ModelTinePure = 17,
+        ModelReedPure = 18,
+        NumModels = 19
     };
 
     // Models offered in the menus. The older ones that newer models replaced stay in the engine,
@@ -148,7 +153,7 @@ namespace openbeat::epiano
 
     inline const char* modelName( int M )
     {
-        static const char* names[NumModels] = { "Tine", "Reed", "Grand", "Studio", "Studio Reed", "Tine 2.0", "Reed 2.0", "Tine Model", "Reed Model", "Grand Model", "Tine 3.0", "Reed 3.0", "Tine Model 2", "Tine MK1", "Clav Model", "Tine MK2", "Reed Model 2" };
+        static const char* names[NumModels] = { "Tine", "Reed", "Grand", "Studio", "Studio Reed", "Tine 2.0", "Reed 2.0", "Tine Model", "Reed Model", "Grand Model", "Tine 3.0", "Reed 3.0", "Tine Model 2", "Tine MK1", "Clav Model", "Tine MK2", "Reed Model 2", "Tine Pure", "Reed Pure" };
         return ( M >= 0 && M < NumModels ) ? names[M] : "";
     }
     inline float modelToParam( int M )
@@ -156,17 +161,19 @@ namespace openbeat::epiano
         return M == ModelReed ? 1.f : M == ModelGrand ? 0.5f : M == ModelStudio ? 0.25f : M == ModelStudioReed ? 0.75f
              : M == ModelTine2 ? 0.125f : M == ModelReed2 ? 0.875f : M == ModelTineModel ? 0.375f : M == ModelReedModel ? 0.625f : M == ModelGrandModel ? 0.5625f
              : M == ModelTine3 ? 0.46875f : M == ModelReed3 ? 0.6875f : M == ModelTineModel2 ? 0.40625f
-             : M == ModelTineMK1 ? 0.4296875f : M == ModelTineMK2 ? 0.4453125f : M == ModelClavModel ? 0.515625f : M == ModelReedModel2 ? 0.640625f : 0.f;
+             : M == ModelTineMK1 ? 0.4296875f : M == ModelTineMK2 ? 0.4453125f : M == ModelClavModel ? 0.515625f : M == ModelReedModel2 ? 0.640625f
+             : M == ModelTinePure ? 0.28125f : M == ModelReedPure ? 0.78125f : 0.f;
     }
     inline int paramToModel( float V )
     {
-        return V < 0.0625f ? ModelTine : V < 0.1875f ? ModelTine2 : V < 0.3125f ? ModelStudio : V < 0.390625f ? ModelTineModel : V < 0.421875f ? ModelTineModel2 : V < 0.4375f ? ModelTineMK1 : V < 0.453125f ? ModelTineMK2 : V < 0.484375f ? ModelTine3
-             : V < 0.5078125f ? ModelGrand : V < 0.53125f ? ModelClavModel : V < 0.59375f ? ModelGrandModel : V < 0.6328125f ? ModelReedModel : V < 0.65625f ? ModelReedModel2 : V < 0.71875f ? ModelReed3 : V < 0.8125f ? ModelStudioReed
+        return V < 0.0625f ? ModelTine : V < 0.1875f ? ModelTine2 : V < 0.265625f ? ModelStudio : V < 0.3125f ? ModelTinePure : V < 0.390625f ? ModelTineModel : V < 0.421875f ? ModelTineModel2 : V < 0.4375f ? ModelTineMK1 : V < 0.453125f ? ModelTineMK2 : V < 0.484375f ? ModelTine3
+             : V < 0.5078125f ? ModelGrand : V < 0.53125f ? ModelClavModel : V < 0.59375f ? ModelGrandModel : V < 0.6328125f ? ModelReedModel : V < 0.65625f ? ModelReedModel2 : V < 0.71875f ? ModelReed3 : V < 0.765625f ? ModelStudioReed : V < 0.8125f ? ModelReedPure
              : V < 0.9375f ? ModelReed2 : ModelReed;
     }
     // Reed-type models share the reed's amp, cabinet and volume tremolo.
-    inline bool isReedModel( int M ) { return M == ModelReed || M == ModelStudioReed || M == ModelReed2 || M == ModelReedModel || M == ModelReed3 || M == ModelReedModel2; }
+    inline bool isReedModel( int M ) { return M == ModelReed || M == ModelStudioReed || M == ModelReed2 || M == ModelReedModel || M == ModelReed3 || M == ModelReedModel2 || M == ModelReedPure; }
     inline bool isGen3Model( int M ) { return M == ModelTine3 || M == ModelReed3; }
+    inline bool isPureModel( int M ) { return M == ModelTinePure || M == ModelReedPure; }
     inline bool isHybridModel( int M ) { return M == ModelTine2 || M == ModelReed2 || isGen3Model( M ); }
     // The fully modelled pianos: Tine Model, Tine Model 2, Reed Model and Grand Model.
     inline bool isTineModel2( int M ) { return M == ModelTineModel2 || M == ModelTineMK1 || M == ModelTineMK2 || M == ModelReedModel2; }
@@ -318,14 +325,14 @@ namespace openbeat::epiano
     inline const std::array<Preset, 18>& factoryPresets()
     {
         static const std::array<Preset, 18> p = { {
-            { "Neo Soul", { 0.25f, 0.36f, 0.25f, 0.65f, 0.15f, 0.18f, 0.28f, 0.70f, 0.40f, 0.55f, 0.78f, 0.12f, 0.45f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Velvet R&B", { 0.25f, 0.28f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Dirty Neo", { 0.25f, 0.50f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Classic Tines", { 0.25f, 0.50f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Suitcase Trem", { 0.25f, 0.50f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Lofi Dusty", { 0.25f, 0.22f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.72f, 0.15f, 0.30f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Bell Ballad", { 0.25f, 0.60f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
-            { "Funky Bark", { 0.25f, 0.60f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.86f, 0.10f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Neo Soul", { 0.28125f, 0.50f, 0.35f, 0.60f, 0.00f, 0.00f, 0.28f, 0.70f, 0.40f, 0.35f, 0.78f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.00f } },
+            { "Velvet R&B", { 0.28125f, 0.33f, 0.15f, 0.72f, 0.10f, 0.35f, 0.25f, 0.60f, 0.45f, 0.65f, 0.80f, 0.08f, 0.60f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Dirty Neo", { 0.28125f, 0.58f, 0.55f, 0.55f, 0.20f, 0.10f, 0.40f, 0.85f, 0.30f, 0.40f, 0.68f, 0.50f, 0.25f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Classic Tines", { 0.28125f, 0.58f, 0.35f, 0.55f, 0.35f, 0.00f, 0.35f, 0.70f, 0.30f, 0.40f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Suitcase Trem", { 0.28125f, 0.58f, 0.40f, 0.60f, 0.35f, 0.55f, 0.40f, 0.70f, 0.30f, 0.50f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Lofi Dusty", { 0.28125f, 0.26f, 0.20f, 0.45f, 0.15f, 0.30f, 0.22f, 0.50f, 0.45f, 0.30f, 0.72f, 0.15f, 0.30f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Bell Ballad", { 0.28125f, 0.70f, 0.15f, 0.75f, 0.70f, 0.15f, 0.30f, 0.60f, 0.25f, 0.55f, 0.78f, 0.00f, 0.35f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
+            { "Funky Bark", { 0.28125f, 0.70f, 0.90f, 0.40f, 0.30f, 0.00f, 0.35f, 0.90f, 0.20f, 0.30f, 0.86f, 0.10f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
             { "Reed Classic", { 0.75f, 0.50f, 0.45f, 0.45f, 0.25f, 0.00f, 0.45f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
             { "Reed Vibrato", { 0.75f, 0.45f, 0.40f, 0.45f, 0.25f, 0.50f, 0.50f, 0.70f, 0.25f, 0.30f, 0.75f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
             { "Reed Grit", { 0.75f, 0.65f, 0.95f, 0.35f, 0.30f, 0.00f, 0.45f, 0.90f, 0.20f, 0.25f, 0.75f, 0.30f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f } },
@@ -614,6 +621,7 @@ namespace openbeat::epiano
             const bool studio = usesStudioCab( model );
             const bool hybrid = hasCharacter( model );
             const bool gen3   = isGen3Model( model );
+            const bool pure   = isPureModel( model ); // the recording as it is: no compressor, amp (unless Drive) or speaker
             if( model == ModelClavModel )
             { // the clav's switches act on held notes too
                 const ClavControls cc = clavControls( p );
@@ -631,7 +639,7 @@ namespace openbeat::epiano
             const float trDepthTarget = std::min( 1.f, p[TremDepth] + modWheel.load( std::memory_order_relaxed ) );
             const float trRate        = 0.6f + p[TremRate] * p[TremRate] * 9.f; // 0.6 .. 9.6 Hz
             // Filter adds or removes overtones; this keeps the overall loudness about the same.
-            const float levelTarget   = p[Level] * p[Level] * 0.38f * ( 1.2f - 0.5f * p[Tone] );
+            const float levelTarget   = p[Level] * p[Level] * 0.38f * ( pure ? 1.26f : 1.2f - 0.5f * p[Tone] );
 
             // Amp: an uneven soft clipper (2nd + 3rd harmonics, like a tube preamp), with the output
             // level kept about the same. It is always slightly on, as in a real instrument's
@@ -656,7 +664,7 @@ namespace openbeat::epiano
             const float tubeSagA = 1.f - std::exp( -1.f / ( 0.025f * fs ) ), tubeSagR = 1.f - std::exp( -1.f / ( 0.25f * fs ) );
             float       drvLp    = 1.f - std::exp( -6.2831853f * ( ( mkAmp || studio ? 15000.f : 9000.f ) - 4000.f * drv ) / fs );
             float       warmGain = 1.f;
-            if( gen3 )
+            if( gen3 || pure )
             { // Tine 3.0 / Reed 3.0: the OpenBeatz tube amp. Drive and Warmth go straight to it.
                 tube3.setDrive( p[Drive] );
                 tube3.setWarmth( p[Warmth] );
@@ -712,10 +720,11 @@ namespace openbeat::epiano
                 n.peak( fs, 800.f, 0.7f, ( p[Mid] - 0.5f ) * 24.f ), Cabinet::copyCoefs( eqMidL, n ), Cabinet::copyCoefs( eqMidR, n );
                 n.highShelf( fs, 2500.f, ( p[Treble] - 0.5f ) * 30.f ), Cabinet::copyCoefs( eqHighL, n ), Cabinet::copyCoefs( eqHighR, n );
             }
-            if( std::fabs( p[Tone] - trebleTone ) > 0.004f )
+            if( std::fabs( p[Tone] - trebleTone ) > 0.004f || pure != tonePure )
             {
-                trebleTone = p[Tone];
-                const float db = -9.f + 21.f * trebleTone;
+                trebleTone = p[Tone], tonePure = pure;
+                // Pure: flat at the middle, +-9 dB at the ends (the recording is already the real tone).
+                const float db = pure ? ( trebleTone - 0.5f ) * 18.f : -9.f + 21.f * trebleTone;
                 Biquad nl, nr;
                 nl.highShelf( fs, 1800.f, db ), nr.highShelf( fs, 1800.f, db );
                 trebleL.b0 = nl.b0, trebleL.b1 = nl.b1, trebleL.b2 = nl.b2, trebleL.a1 = nl.a1, trebleL.a2 = nl.a2;
@@ -769,10 +778,10 @@ namespace openbeat::epiano
 
                     const float peakNow = std::max( std::fabs( l ), std::fabs( r ) );
                     compEnv += ( peakNow - compEnv ) * ( peakNow > compEnv ? compAtt : compRel );
-                    const float squeeze = compEnv > 0.22f ? std::pow( 0.22f / compEnv, 0.33f ) : 1.f;
+                    const float squeeze = ( compEnv > 0.22f && !pure ) ? std::pow( 0.22f / compEnv, 0.33f ) : 1.f;
                     l *= squeeze, r *= squeeze;
 
-                    if( !gen3 )
+                    if( !gen3 && !pure )
                     {
                         if( hybrid ) l = preL.process( l ), r = preR.process( r );
                         l = tubeL.process( l, drvGain, drvBias, drvDyn, drvSag, tubeEnvA, tubeEnvR, tubeSagA, tubeSagR, drvComp );
@@ -785,7 +794,7 @@ namespace openbeat::epiano
                     ampL[i] = l, ampR[i] = r, trL[i] = gl, trR[i] = gr;
                 }
                 // Tine 3.0 / Reed 3.0: the tube amp works on the whole chunk (it runs oversampled).
-                if( gen3 ) tube3.process( ampL, ampR, n );
+                if( gen3 || ( pure && p[Drive] > 0.01f ) ) tube3.process( ampL, ampR, n ); // Pure: the amp only when Drive is up
                 for( int i = 0; i < n; ++i )
                 {
                     const int   k  = done + i;
@@ -814,8 +823,8 @@ namespace openbeat::epiano
                         l                 = l * dry + wl * wet;
                         r                 = r * dry + wr * wet;
                     }
-                    l = cabL.process( trebleL.process( l * gl ) );
-                    r = cabR.process( trebleR.process( r * gr ) );
+                    l = trebleL.process( l * gl ), r = trebleR.process( r * gr );
+                    if( !pure ) l = cabL.process( l ), r = cabR.process( r ); // Pure: no speaker voicing
                     l = eqHighL.process( eqMidL.process( eqLowL.process( l ) ) );
                     r = eqHighR.process( eqMidR.process( eqLowR.process( r ) ) );
 
@@ -911,6 +920,7 @@ namespace openbeat::epiano
             float          sInc{ 1 }, sGain{ 0 };
             // Tine 3.0 / Reed 3.0: tone between two recorded touches, and the key's own release noise.
             bool           gen3{ false };
+            bool           pure{ false };       // Tine Pure / Reed Pure: the take as recorded (no touch shading, no bell)
             Biquad         tilt, tilt2;           // brightness shelves: the touch between two recorded ones
             const int16_t* rData{ nullptr };      // release noise, started at key-up
             uint32_t       rLen{ 0 };
@@ -1220,7 +1230,7 @@ namespace openbeat::epiano
         bool startReleaseNoise( Voice& v )
         {
             const int   model = paramToModel( getParam( Model ) );
-            const auto& bk    = banks[model == ModelReed3 ? 3 : 2];
+            const auto& bk    = banks[( model == ModelReed3 || model == ModelReedPure ) ? 3 : 2];
             if( !bk || bk->noises.empty() ) return false;
             const SampleBank::Zone* best = nullptr;
             for( const auto& z : bk->noises )
@@ -1231,6 +1241,9 @@ namespace openbeat::epiano
             v.rData = best->data, v.rLen = best->length, v.rPos = 0.0;
             v.rInc  = std::exp2( (float)( v.note - best->root ) / 12.f ) * bk->sampleRate / fs;
             v.rGain = 3.2f * best->scale * std::pow( d / 0.5f, 1.5f ) * ( 0.45f + 0.55f * still ) * ( 0.6f + 0.4f * v.vel );
+            // MPC: Pure plays the recording dry, so its key-up stood out above soft notes' tails. Softer, and
+            // more so after a soft note (a light touch lets the key up gently).
+            if( v.pure ) v.rGain *= 0.55f * ( 0.35f + 0.65f * v.vel ) / ( 0.6f + 0.4f * v.vel );
             return v.rGain > 1e-4f;
         }
 
@@ -1399,24 +1412,26 @@ namespace openbeat::epiano
             v.grand = model == ModelGrand;
             if( v.grand ) setupGrand( v, p, Note, vel, f0, kh );
             const int slot = ( model == ModelStudio || model == ModelTine2 ) ? 0 : ( model == ModelStudioReed || model == ModelReed2 ) ? 1
-                           : model == ModelTine3 ? 2 : model == ModelReed3 ? 3 : -1;
+                           : ( model == ModelTine3 || model == ModelTinePure ) ? 2 : ( model == ModelReed3 || model == ModelReedPure ) ? 3 : -1;
             v.studio = slot >= 0 && banks[(size_t)slot];
-            v.gen3   = v.studio && isGen3Model( model );
+            v.pure   = v.studio && isPureModel( model );
+            v.gen3   = v.studio && ( isGen3Model( model ) || v.pure ); // Pure shares 3.0's long tail and recorded key-up
             if( v.studio ) setupStudio( v, p, *banks[(size_t)slot], Note, vel );
             // Tine 3.0 / Reed 3.0 without their recordings: the fully modelled tine / reed.
-            v.tmodel = isFullModel( model ) || ( isGen3Model( model ) && !v.studio );
+            const bool pureFallback = isPureModel( model ) && !v.studio; // without its recordings: Tine MK1 / Reed Model 2
+            v.tmodel = isFullModel( model ) || ( isGen3Model( model ) && !v.studio ) || pureFallback;
             v.rmodel = model == ModelReedModel || ( model == ModelReed3 && !v.studio );
             v.gmodel = model == ModelGrandModel;
-            v.t2model = isTineModel2( model );
+            v.t2model = isTineModel2( model ) || pureFallback;
             v.cmodel  = model == ModelClavModel;
-            if( hasCharacter( model ) ) setupHybrid( v, p, Note, vel, f0, reed );
+            if( hasCharacter( model ) || pureFallback ) setupHybrid( v, p, Note, vel, f0, reed );
             if( v.cmodel ) v.hybrid = false; // the clav has its own controls, no tine pickup or key-up thock
             if( v.tmodel )
             {
                 const ModelFeel feel = modelFeel( p, v.rmodel );
                 if( v.rmodel ) v.rm.start( Note, vel, fs, feel );
                 else if( v.gmodel ) v.gm.start( Note, vel, fs );
-                else if( v.t2model ) v.tm2.start( Note, vel, fs, feel, model == ModelTineMK1 ? 1 : model == ModelTineMK2 ? 2 : model == ModelReedModel2 ? 3 : 0 );
+                else if( v.t2model ) v.tm2.start( Note, vel, fs, feel, ( model == ModelTineMK1 || model == ModelTinePure ) ? 1 : model == ModelTineMK2 ? 2 : ( model == ModelReedModel2 || model == ModelReedPure ) ? 3 : 0 );
                 else if( v.cmodel ) { auto cf = feel; cf.noise = 1.f; cf.bell = cf.bell * cf.bell * cf.bell; v.cm.start( Note, vel, fs, cf, clavControls( p ) ); } // clav: Damper is mute (not noise); Bell gets a wider click range, default unchanged
                 else v.tm.start( Note, vel, fs, feel );
                 if( !v.gmodel ) v.mGain = modelVelGain( p, v.rmodel, vel );
@@ -1513,6 +1528,18 @@ namespace openbeat::epiano
                     if( cost < shortBy ) shortBy = cost, root = r, best = bi;
                 }
             }
+            // Tine Pure / Reed Pure: the key's takes in recorded order (softest first), switched at
+            // fixed touches the way the SK1 organ voice does: up to 60, 92, 115, then the hardest.
+            // Bark moves the switch points (up = harder takes sooner).
+            if( v.pure )
+            {
+                int lo = -1, hi = -1;
+                for( int i = 0; i < (int)b.zones.size(); ++i )
+                    if( b.zones[(size_t)i].root == root ) { if( lo < 0 ) lo = i; hi = i; }
+                const float touch = std::clamp( vel * 127.f + ( p[Bark] - 0.35f ) * 60.f, 1.f, 127.f );
+                const int   layer = touch <= 60.f ? 0 : touch <= 92.f ? 1 : touch <= 115.f ? 2 : 3;
+                best = lo + std::min( layer * ( hi - lo + 1 ) / 4, hi - lo );
+            }
             // Tine 3.0 / Reed 3.0: a recording only exists for a few touches per key, so between them
             // the tone is filled in. Your touch is placed between the two recorded touches either side
             // of it, and the harder of the two plays (from a quarter of the way up), darkened by a
@@ -1522,7 +1549,7 @@ namespace openbeat::epiano
             // you play is a small change in tone, with no steps.
             float tiltDb = 0.f;
             v.tilt = Biquad{}, v.tilt2 = Biquad{};
-            if( v.gen3 )
+            if( v.gen3 && !v.pure )
             {
                 int lo = -1, hi = -1;
                 for( int i = 0; i < (int)b.zones.size(); ++i )
@@ -1580,7 +1607,7 @@ namespace openbeat::epiano
             // octave and a fifth up (reed), none at Bell 0. (The recording has no such knob of its
             // own; the older recorded models stay as they were.)
             const bool reed = &b == banks[1].get() || &b == banks[3].get();
-            v.bellAmp   = v.gen3 ? v.bellAmp * ( reed ? 1.f : 3.f ) : 0.f;
+            v.bellAmp   = ( v.gen3 && !v.pure ) ? v.bellAmp * ( reed ? 1.f : 3.f ) : 0.f;
             v.barAmp    = 0.f, v.modeAmp = 0.f, v.pitchBend = 0.f;
             v.noise     = 0.f;
             v.envFast   = 0.f, v.envSlow = 1.f;
@@ -2121,6 +2148,7 @@ namespace openbeat::epiano
         float  eqSet[3]{ -1, -1, -1 };
         Cabinet cabL, cabR;
         bool    cabReed{ false }, cabStudio{ false };
+        bool    tonePure{ false }; // Filter's shelf is set for a Pure model
         int     cabMk{ 0 }; // Tine MK1 / MK2 speaker voicing (0 = none)
         static int mkCab( int M ) { return M == ModelTineMK1 ? 1 : M == ModelTineMK2 ? 2 : 0; }
     public:

@@ -50,8 +50,8 @@
 namespace obloops {
 
 // Saved in projects by number: new instruments only ever go at the end.
-enum class Instrument : uint8_t { Mono, Poly, FM, EPiano, Clav, Organ, Piano, Penta, Duo, Reel, Boom, Mallets, Bass, Drums, Strings, Talker, Count };
-constexpr const char* instrument_names[] = {"Mono", "Poly", "FM", "E-Piano", "Clav", "Organ", "Piano", "Penta", "Duo", "Reel", "Boom", "Mallets", "Bass", "Drums", "Strings", "Talker"};
+enum class Instrument : uint8_t { Mono, Poly, FM, EPiano, Clav, Organ, Piano, Penta, Duo, Reel, Boom, Mallets, Bass, Drums, Strings, Talker, Wurly, Count };
+constexpr const char* instrument_names[] = {"Mono", "Poly", "FM", "E-Piano", "Clav", "Organ", "Piano", "Penta", "Duo", "Reel", "Boom", "Mallets", "Bass", "Drums", "Strings", "Talker", "Wurly"};
 // The order B3 steps through: keys first, then the synths.
 constexpr Instrument instrument_order[] = {Instrument::EPiano, Instrument::Clav, Instrument::Piano, Instrument::Organ, Instrument::Reel,
                                            Instrument::Mallets, Instrument::Strings, Instrument::Bass, Instrument::Boom,
@@ -85,10 +85,13 @@ struct Setting {
 
 class Keys {
 public:
-    explicit Keys(double rate) : rate_(rate) {
+    // only: the one instrument this Keys will play (the MPC plugins); the others are made but not
+    // prepared where that takes long (the tape and e-piano tables). -1: all of them.
+    explicit Keys(double rate, int only = -1) : rate_(rate) {
+        auto need = [only](Instrument i) { return only < 0 || only == int(i) || (i == Instrument::EPiano && (only == int(Instrument::Clav) || only == int(Instrument::Wurly))); };
         mono_ = std::make_unique<openbeat::mono::Engine>(); mono_->prepare(rate);
         duo_ = std::make_unique<openbeat::duo::Engine>(); duo_->prepare(rate);
-        reel_ = std::make_unique<openbeat::reel::Engine>(); reel_->prepare(rate); // builds its tape tables (about 7 MB) here, not on the audio thread
+        reel_ = std::make_unique<openbeat::reel::Engine>(); if (need(Instrument::Reel)) reel_->prepare(rate); // builds its tape tables (about 7 MB) here, not on the audio thread
         reel_->setMaxVoices(12); // the MPC: twelve notes at once
         boom_ = std::make_unique<openbeat::boom::Engine>(); boom_->prepare(rate);
         mallets_ = std::make_unique<openbeat::mallets::Engine>(); mallets_->prepare(rate);
@@ -98,8 +101,8 @@ public:
         talker_ = std::make_unique<openbeat::talker::Engine>(); talker_->prepare(rate);
         poly_ = std::make_unique<openbeat::poly::Engine>(); poly_->prepare(rate);
         fm_ = std::make_unique<openbeat::fm::Engine>(); fm_->prepare(rate);
-        ep_ = std::make_unique<openbeat::epiano::Engine>(); ep_->prepare(rate);
-        clav_ = std::make_unique<openbeat::epiano::Engine>(); clav_->prepare(rate);
+        ep_ = std::make_unique<openbeat::epiano::Engine>(); if (need(Instrument::EPiano)) ep_->prepare(rate);
+        clav_ = std::make_unique<openbeat::epiano::Engine>(); if (need(Instrument::Clav)) clav_->prepare(rate);
         organ_ = std::make_unique<openbeat::organ::Engine>(); organ_->prepare(rate);
         piano_ = std::make_unique<obz::piano::Engine>(); piano_->prepare(rate);
         penta_ = std::make_unique<openbeat::penta::Engine>(); penta_->prepare(rate);
@@ -112,6 +115,22 @@ public:
     ~Keys() { if (piano_loader_.joinable()) piano_loader_.join(); }
 
     // ---------- what there is (any thread) ----------
+    // The reed piano on its own (the MPC plugin OB Wurly): the recorded reed piano played as it is
+    // (Reed Pure, bank 3), else Reed Model 2. Model value 0.78125 = Reed Pure.
+    //                                  model     filt  bark  decay bell  trDep trRat vel   rel   sprd  level drive chorus bass  mid   treble voic  tine  damp  warm  room
+    static const std::vector<openbeat::epiano::Preset>& wurly_presets() {
+        static const std::vector<openbeat::epiano::Preset> p = {
+            {"Pure Wurly",   {0.78125f, 0.50f, 0.35f, 0.60f, 0.00f, 0.00f, 0.45f, 0.70f, 0.40f, 0.35f, 0.78f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.00f}},
+            {"Soul Trem",    {0.78125f, 0.50f, 0.40f, 0.60f, 0.00f, 0.45f, 0.50f, 0.70f, 0.40f, 0.40f, 0.78f, 0.00f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.25f}},
+            {"Gritty Reed",  {0.78125f, 0.60f, 0.75f, 0.55f, 0.00f, 0.00f, 0.45f, 0.85f, 0.35f, 0.35f, 0.74f, 0.35f, 0.00f, 0.50f, 0.55f, 0.50f, 0.50f, 0.50f, 0.50f, 0.55f, 0.15f}},
+            {"Mellow Reed",  {0.78125f, 0.36f, 0.20f, 0.65f, 0.00f, 0.00f, 0.45f, 0.60f, 0.45f, 0.40f, 0.80f, 0.00f, 0.00f, 0.55f, 0.50f, 0.45f, 0.50f, 0.50f, 0.50f, 0.50f, 0.15f}},
+            {"Bright Keys",  {0.78125f, 0.66f, 0.45f, 0.55f, 0.00f, 0.00f, 0.45f, 0.75f, 0.35f, 0.35f, 0.76f, 0.05f, 0.00f, 0.50f, 0.50f, 0.58f, 0.50f, 0.50f, 0.50f, 0.50f, 0.10f}},
+            {"Chorus Reed",  {0.78125f, 0.50f, 0.35f, 0.60f, 0.00f, 0.00f, 0.45f, 0.70f, 0.40f, 0.50f, 0.78f, 0.00f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.20f}},
+            {"Lofi Reed",    {0.78125f, 0.30f, 0.30f, 0.50f, 0.00f, 0.20f, 0.35f, 0.55f, 0.45f, 0.30f, 0.76f, 0.15f, 0.30f, 0.55f, 0.50f, 0.40f, 0.50f, 0.50f, 0.50f, 0.60f, 0.30f}},
+            {"Room Vibes",   {0.78125f, 0.48f, 0.35f, 0.65f, 0.00f, 0.30f, 0.40f, 0.70f, 0.45f, 0.45f, 0.78f, 0.00f, 0.10f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.45f}},
+        };
+        return p;
+    }
     // The e-piano's presets split in two: the Clav Model ones are the Clav's.
     static const std::vector<int>& ep_presets(bool clav) {
         static const std::vector<int> ep = split(false), cl = split(true);
@@ -132,6 +151,7 @@ public:
         case Instrument::FM: return int(openbeat::fm::factoryPresets().size());
         case Instrument::EPiano: return int(ep_presets(false).size());
         case Instrument::Clav: return int(ep_presets(true).size());
+        case Instrument::Wurly: return int(wurly_presets().size());
         case Instrument::Organ: return int(openbeat::organ::factoryPresets().size());
         case Instrument::Piano: return int(obz::piano::presets().size());
         case Instrument::Penta: return int(openbeat::penta::factoryPresets().size());
@@ -154,6 +174,7 @@ public:
         case Instrument::FM: return openbeat::fm::factoryPresets()[size_t(p)].name;
         case Instrument::EPiano: return openbeat::epiano::factoryPresets()[size_t(ep_presets(false)[size_t(p)])].name;
         case Instrument::Clav: return openbeat::epiano::factoryPresets()[size_t(ep_presets(true)[size_t(p)])].name;
+        case Instrument::Wurly: return wurly_presets()[size_t(p)].name;
         case Instrument::Organ: return openbeat::organ::factoryPresets()[size_t(p)].name;
         case Instrument::Piano: return obz::piano::presets()[size_t(p)].name;
         case Instrument::Penta: return openbeat::penta::factoryPresets()[size_t(p)].name;
@@ -328,6 +349,18 @@ public:
             piano_state_.store(PianoReady, std::memory_order_release);
         });
     }
+    // A recorded e-piano bank (.obzbank) for the e-piano engine: slot 2 tine (Tine Pure), 3 reed (Reed Pure).
+    // Before audio starts (the MPC plugins build their Keys off the audio thread).
+    bool load_ep_bank(const std::string& path, int slot) {
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in) return false;
+        const auto size = in.tellg();
+        if (size <= 0) return false;
+        std::vector<char> bytes(static_cast<size_t>(size));
+        in.seekg(0);
+        if (!in.read(bytes.data(), size)) return false;
+        return ep_->loadBank(bytes.data(), bytes.size(), slot);
+    }
     enum PianoState { PianoNone, PianoLoading, PianoReady, PianoMissing };
     PianoState piano_state() const { return PianoState(piano_state_.load()); }
 
@@ -434,7 +467,7 @@ private:
     }
     static int position(const Setting& s, float v) { return std::clamp(int(std::lround(v * float(s.steps - 1))), 0, s.steps - 1); }
 
-    void wake(Instrument i) { awake_[size_t(i)] = true; quiet_of_[size_t(i)] = 0; asleep_ = false; }
+    void wake(Instrument i) { if (i == Instrument::Wurly) i = Instrument::EPiano; /* the same engine: rendered once */ awake_[size_t(i)] = true; quiet_of_[size_t(i)] = 0; asleep_ = false; }
     // inst < 0: the keys you play (the selected instrument; its release goes to
     // the instrument the key started). Otherwise a sequence's note.
     void note_on(int note, int vel, int inst) {
@@ -621,10 +654,18 @@ private:
             ep_->loadPreset(ep_presets(false)[size_t(p)]);
             const int m = ep::paramToModel(ep_->getParam(ep::Model));
             if (m == ep::ModelStudio || m == ep::ModelTine || m == ep::ModelTine2) ep_->setParam(ep::Model, ep::modelToParam(ep::ModelTineMK1));
+            else if (m == ep::ModelTinePure && !ep_->hasBank(2)) ep_->setParam(ep::Model, ep::modelToParam(ep::ModelTineMK1));
             else if (m == ep::ModelStudioReed || m == ep::ModelReed || m == ep::ModelReed2) ep_->setParam(ep::Model, ep::modelToParam(ep::ModelReedModel2));
             break;
         }
         case Instrument::Clav: clav_->loadPreset(ep_presets(true)[size_t(p)]); break;
+        case Instrument::Wurly: {
+            namespace ep = openbeat::epiano;
+            const auto& v = wurly_presets()[size_t(p)].values;
+            for (int k = 0; k < ep::NumParams; ++k) ep_->setParam(k, v[size_t(k)]);
+            if (!ep_->hasBank(3)) ep_->setParam(ep::Model, ep::modelToParam(ep::ModelReedModel2));
+            break;
+        }
         case Instrument::Organ: {
             // A sound leaves the player's own settings (split, wheel, pedal) and the rotary speed alone.
             const auto& v = openbeat::organ::factoryPresets()[size_t(p)].values;

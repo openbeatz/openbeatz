@@ -14,6 +14,7 @@ VERSION = '1.3.0'
 # enum name, plugin name, uid, [K1, K2, K3, SHIFT K2, SHIFT K3] settings, labels for them, what it is
 INSTRUMENTS = [
     ('EPiano',  'OB E-Piano', 'OiEp', [0, 1, 4, 6, 11],  ['Tone', 'Bark', 'Trem', 'Drive', 'Volume'], 'Electric piano (tine, reed and grand models).'),
+    ('Wurly',   'OB Wurly',   'OiWu', [0, 1, 4, 6, 11],  ['Tone', 'Bark', 'Trem', 'Drive', 'Volume'], 'Reed electric piano: the recorded reed piano (OB Instruments/reed3_worlitzer.obzbank on the card), else the reed model.'),
     ('Clav',    'OB Clav',    'OiCl', [0, 1, 2, 3, 11],  ['Pickup', 'Tip', 'Mute', 'Bright', 'Volume'], 'Funk clav model.'),
     ('Piano',   'OB Piano',   'OiPn', [0, 1, 3, 4, 5],   ['Tone', 'Felt', 'Room', 'Lofi', 'Volume'], 'Acoustic grand. Needs piano.obzpiano in "OB Loops/Instruments" on the card.'),
     ('Organ',   'OB Organ',   'OiOr', [0, 2, 3, 9, 10],  ["16'", "8'", "4'", 'Perc', 'Drive'], 'Tonewheel organ with rotary speaker (mod wheel or pedal: slow/fast).'),
@@ -51,8 +52,8 @@ def main():
             'knobs': [k(0), k(1), k(2)],
             'shiftKnobs': [{'parameter': 1, 'label': 'Sound'}, k(3), k(4)],
             'file32': f'VST/{slug}-arm32.so', 'file64': f'VST/{slug}-arm64.so',
-            'description': desc + ' An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX '
-                           'and play it from a MIDI keyboard. Knobs: ' + ', '.join(labels[:3]) + '; with SHIFT: Sound, '
+            'description': desc + ' An OpenBeatz instrument for the MPC Sample: load it in Knob FX and play it from a MIDI '
+                           'keyboard. To record it into a pad: Input Configuration (SHIFT + SAMPLE) Monitor On, Rec Input Effects On. Knobs: ' + ', '.join(labels[:3]) + '; with SHIFT: Sound, '
                            + ', '.join(labels[3:]) + '.',
             'author': 'OpenBeatz', 'url': '', 'license': 'AGPL-3.0-or-later',
         }

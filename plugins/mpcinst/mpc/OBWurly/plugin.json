@@ -1,0 +1,47 @@
+{
+  "name": "OB Wurly",
+  "manufacturer": "OpenBeatz",
+  "version": "1.3.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiWu",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Wurly",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Tone"
+    },
+    {
+      "parameter": 3,
+      "label": "Bark"
+    },
+    {
+      "parameter": 6,
+      "label": "Trem"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 8,
+      "label": "Drive"
+    },
+    {
+      "parameter": 13,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-wurly-arm32.so",
+  "file64": "VST/ob-wurly-arm64.so",
+  "description": "Reed electric piano: the recorded reed piano (OB Instruments/reed3_worlitzer.obzbank on the card), else the reed model. An OpenBeatz instrument for the MPC Sample: load it in Knob FX and play it from a MIDI keyboard. To record it into a pad: Input Configuration (SHIFT + SAMPLE) Monitor On, Rec Input Effects On. Knobs: Tone, Bark, Trem; with SHIFT: Sound, Drive, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

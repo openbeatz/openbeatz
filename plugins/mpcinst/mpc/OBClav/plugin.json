@@ -40,7 +40,7 @@
   ],
   "file32": "VST/ob-clav-arm32.so",
   "file64": "VST/ob-clav-arm64.so",
-  "description": "Funk clav model. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Pickup, Tip, Mute; with SHIFT: Sound, Bright, Volume.",
+  "description": "Funk clav model. An OpenBeatz instrument for the MPC Sample: load it in Knob FX and play it from a MIDI keyboard. To record it into a pad: Input Configuration (SHIFT + SAMPLE) Monitor On, Rec Input Effects On. Knobs: Pickup, Tip, Mute; with SHIFT: Sound, Bright, Volume.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

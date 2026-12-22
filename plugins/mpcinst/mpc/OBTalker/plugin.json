@@ -40,7 +40,7 @@
   ],
   "file32": "VST/ob-talker-arm32.so",
   "file64": "VST/ob-talker-arm64.so",
-  "description": "Talk box / vocoder: use in Input FX, sing into the mic and play the keys. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Buzz, Formant, Dry Vox; with SHIFT: Sound, Mode, Volume.",
+  "description": "Talk box / vocoder: use in Input FX, sing into the mic and play the keys. An OpenBeatz instrument for the MPC Sample: load it in Knob FX and play it from a MIDI keyboard. To record it into a pad: Input Configuration (SHIFT + SAMPLE) Monitor On, Rec Input Effects On. Knobs: Buzz, Formant, Dry Vox; with SHIFT: Sound, Mode, Volume.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

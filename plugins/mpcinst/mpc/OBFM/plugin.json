@@ -40,7 +40,7 @@
   ],
   "file32": "VST/ob-fm-arm32.so",
   "file64": "VST/ob-fm-arm64.so",
-  "description": "6-operator FM synth. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Tone, Decay, Warmth; with SHIFT: Sound, Chorus, Release.",
+  "description": "6-operator FM synth. An OpenBeatz instrument for the MPC Sample: load it in Knob FX and play it from a MIDI keyboard. To record it into a pad: Input Configuration (SHIFT + SAMPLE) Monitor On, Rec Input Effects On. Knobs: Tone, Decay, Warmth; with SHIFT: Sound, Chorus, Release.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"
