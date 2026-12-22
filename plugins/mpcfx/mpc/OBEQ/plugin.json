@@ -1,7 +1,7 @@
 {
   "name": "OB EQ",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Low"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Mid"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "High"
     }
   ],
   "shiftKnobs": [
     {
+      "parameter": 6,
+      "label": "Mid Frq"
+    },
+    {
+      "parameter": 9,
+      "label": "Low Cut"
+    },
+    {
       "parameter": 1,
-      "label": "Row"
-    },
-    {
-      "parameter": 5,
       "label": "Preset"
-    },
-    {
-      "parameter": 0,
-      "label": "Output"
     }
   ],
   "file32": "VST/ob-eq-arm32.so",
   "file64": "VST/ob-eq-arm64.so",
-  "description": "3-band EQ with frequencies, mid Q, low and high cut. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "3-band EQ with frequencies, mid Q, low and high cut. Knobs: Low, Mid, High; with SHIFT: Mid Frq, Low Cut, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

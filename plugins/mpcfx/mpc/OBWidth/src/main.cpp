@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/FxSlotPlugin.h"
 
-OBFX_SLOT_PLUGIN( OBWidth, Width, "OB Width", 'O', 'b', 'W', 'd', 1000 )
+OBFX_SLOT_PLUGIN( OBWidth, Width, "OB Width", 'O', 'b', 'W', 'd', 1100 )

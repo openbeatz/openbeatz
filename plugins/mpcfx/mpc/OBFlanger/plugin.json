@@ -1,7 +1,7 @@
 {
   "name": "OB Flanger",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Rate"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Depth"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Feedback"
     }
   ],
   "shiftKnobs": [
     {
-      "parameter": 1,
-      "label": "Row"
-    },
-    {
       "parameter": 5,
-      "label": "Preset"
+      "label": "Manual"
     },
     {
-      "parameter": 0,
-      "label": "Output"
+      "parameter": 7,
+      "label": "Mix"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
     }
   ],
   "file32": "VST/ob-flanger-arm32.so",
   "file64": "VST/ob-flanger-arm64.so",
-  "description": "Flanger with +/- feedback, manual, width, mix. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "Flanger with +/- feedback, manual, width, mix. Knobs: Rate, Depth, Feedback; with SHIFT: Manual, Mix, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

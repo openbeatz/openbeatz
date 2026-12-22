@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/FxSlotPlugin.h"
 
-OBFX_SLOT_PLUGIN( OBPitch, Pitch, "OB Pitch", 'O', 'b', 'P', 'i', 1000 )
+OBFX_SLOT_PLUGIN( OBPitch, Pitch, "OB Pitch", 'O', 'b', 'P', 'i', 1100 )

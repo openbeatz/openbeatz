@@ -11,12 +11,12 @@ namespace obfx
     // ---------------------------------------------------------------- OB Beat FX
     // The effects get no MIDI on the MPC Sample, so the hold buttons are knobs: turn Stop past half way and
     // the beat stops, turn it back and it spins up; Repeat picks its size as you turn it up (Off at the bottom).
-    class BeatFxPlugin : public RowPlugin
+    class BeatFxPlugin : public KnobPlugin
     {
     public:
         enum S { Stop = 0, Repeat, Reverse, Gate, Sweep, Reso, StopLen, LetGo, RepPitch, RevSize, Mix };
 
-        BeatFxPlugin() : RowPlugin( ampInfo2() )
+        BeatFxPlugin() : KnobPlugin( ampInfo2() )
         {
             using namespace mpc;
             namespace bf = openbeat::beatfx;
@@ -26,28 +26,24 @@ namespace obfx
                                 { { StopLen, p.values[bf::StopLength] }, { LetGo, p.values[bf::StopRelease] },
                                   { RepPitch, p.values[bf::RepeatPitch] }, { RevSize, p.values[bf::ReverseSize] },
                                   { Reso, p.values[bf::Resonance] * 100.f } } } );
-            addFixed( { { "Play", { Stop, Repeat, Reverse } },
-                        { "Gate + sweep", { Gate, Sweep, Reso } },
-                        { "Setup", { StopLen, LetGo, RepPitch } },
-                        { "Reverse + mix", { RevSize, Mix, -1 } } },
-                      pr );
-            addStored( choiceParam( "stop", "Stop", { "Off", "STOP" }, 0 ), "Stop" );
-            addStored( choiceParam( "repeat", "Repeat", { "Off", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T" }, 0 ), "Rep" );
-            addStored( choiceParam( "reverse", "Reverse", { "Off", "REV" }, 0 ), "Rev" );
-            addStored( choiceParam( "gate", "Gate", { "Off", "1/8", "1/16", "1/32", "1/16T" }, 0 ), "Gate" );
-            addStored( floatParam( "sweep", "Sweep", 0, 100, 50, "", 0 ), "Swp" );
-            addStored( floatParam( "reso", "Resonance", 0, 100, 30, "", 0 ), "Reso" );
-            addStored( choiceParam( "stoplen", "Stop Length", { "1/4", "1/2", "1 beat", "2 beats", "1 bar" }, 2 ), "Len" );
-            addStored( choiceParam( "letgo", "Let Go", { "Spin up", "Instant" }, 0 ), "LetGo" );
-            addStored( choiceParam( "reppitch", "Repeat Pitch", { "Flat", "Fall", "Rise" }, 0 ), "Pitch" );
-            addStored( choiceParam( "revsize", "Reverse Size", { "1/2 beat", "1 beat", "2 beats", "1 bar" }, 1 ), "RevSz" );
-            addStored( floatParam( "mix", "Mix", 0, 100, 100, "%", 0 ), "Mix" );
+            addFixed( pr, "Setup" );
+            addStored( choiceParam( "stop", "Stop", { "Off", "STOP" }, 0 ) );
+            addStored( choiceParam( "repeat", "Repeat", { "Off", "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T" }, 0 ) );
+            addStored( choiceParam( "reverse", "Reverse", { "Off", "REV" }, 0 ) );
+            addStored( choiceParam( "gate", "Gate", { "Off", "1/8", "1/16", "1/32", "1/16T" }, 0 ) );
+            addStored( floatParam( "sweep", "Sweep", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "reso", "Resonance", 0, 100, 30, "", 0 ) );
+            addStored( choiceParam( "stoplen", "Stop Length", { "1/4", "1/2", "1 beat", "2 beats", "1 bar" }, 2 ) );
+            addStored( choiceParam( "letgo", "Let Go", { "Spin up", "Instant" }, 0 ) );
+            addStored( choiceParam( "reppitch", "Repeat Pitch", { "Flat", "Fall", "Rise" }, 0 ) );
+            addStored( choiceParam( "revsize", "Reverse Size", { "1/2 beat", "1 beat", "2 beats", "1 bar" }, 1 ) );
+            addStored( floatParam( "mix", "Mix", 0, 100, 100, "%", 0 ) );
             finish();
         }
         static mpc::PluginInfo ampInfo2()
         {
             mpc::PluginInfo i;
-            i.name = "OB Beat FX", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'B', 'x' ), i.version = 1000;
+            i.name = "OB Beat FX", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'B', 'x' ), i.version = 1100;
             i.isInstrument = false, i.numInputs = 2, i.numOutputs = 2, i.tailSamples = 48000;
             return i;
         }
@@ -62,7 +58,7 @@ namespace obfx
                 std::snprintf( b, sizeof b, d < 0 ? "Low %d" : "High %d", (int)std::lround( std::fabs( d ) * 2.f ) );
                 return b;
             }
-            return RowPlugin::storedText( s, plain );
+            return KnobPlugin::storedText( s, plain );
         }
 
         void prepare( double sampleRate, int ) override
@@ -115,9 +111,9 @@ namespace obfx
     };
 
     // ---------------------------------------------------------------- OB Rack
-    // Four effect slots in a chain. The first rows pick the effect in each slot; then three rows per slot
-    // reach all of its settings (the same rows as the single plugins). Presets are whole chains.
-    class RackPlugin : public RowPlugin
+    // Four effect slots in a chain. K1-K3 and SHIFT+K2 pick the effect in each slot (it comes in with its first
+    // preset), SHIFT+K3 is the chain's dry/wet, SHIFT+K1 a ready-made Chain (which also sets each effect up).
+    class RackPlugin : public KnobPlugin
     {
     public:
         static constexpr int Slots = 4, Knobs = obloops::FxKnobs;
@@ -141,29 +137,24 @@ namespace obfx
             return 0;
         }
 
-        RackPlugin() : RowPlugin( info() )
+        RackPlugin() : KnobPlugin( info() )
         {
             using namespace mpc;
-            std::vector<Row> rows = { { "Chain 1-3", { Type1, Type2, Type3 } }, { "Slot 4 + mix", { Type4, Mix, -1 } } };
-            static const char* rn[] = { "Main", "Row 2", "Row 3" };
-            for( int s = 0; s < Slots; ++s )
-                for( int r = 0; r < 3; ++r )
-                    rows.push_back( { "Slot " + std::to_string( s + 1 ) + " " + rn[r], { knobIdx( s, r * 3 ), knobIdx( s, r * 3 + 1 ), knobIdx( s, r * 3 + 2 ) } } );
-            addFixed( rows, presetList() );
+            addFixed( presetList(), "Chain" );
             std::vector<std::string> names;
             for( auto t : list() ) names.push_back( obloops::fx_names[(size_t)t] );
             for( int s = 0; s < Slots; ++s )
             {
                 const std::string id = "type" + std::to_string( s + 1 ), nm = "Slot " + std::to_string( s + 1 );
-                addStored( choiceParam( id.c_str(), nm.c_str(), names, 0 ), "" );
+                addStored( choiceParam( id.c_str(), nm.c_str(), names, 0 ) );
             }
-            addStored( floatParam( "mix", "Mix", 0, 100, 100, "%", 0 ), "Mix" );
+            addStored( floatParam( "mix", "Mix", 0, 100, 100, "%", 0 ) );
             for( int s = 0; s < Slots; ++s )
                 for( int k = 0; k < Knobs; ++k )
                 {
                     const std::string id = "s" + std::to_string( s + 1 ) + "k" + std::to_string( k + 1 );
                     const std::string nm = std::to_string( s + 1 ) + " Knob " + std::to_string( k + 1 );
-                    addStored( floatParam( id.c_str(), nm.c_str(), 0.f, 1.f, 0.f, "", 3 ), "" );
+                    addStored( floatParam( id.c_str(), nm.c_str(), 0.f, 1.f, 0.f, "", 3 ) );
                 }
             finish();
         }
@@ -171,7 +162,7 @@ namespace obfx
         static mpc::PluginInfo info()
         {
             mpc::PluginInfo i;
-            i.name = "OB Rack", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'R', 'k' ), i.version = 1000;
+            i.name = "OB Rack", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'R', 'k' ), i.version = 1100;
             i.isInstrument = false, i.numInputs = 2, i.numOutputs = 2, i.tailSamples = 48000 * 12;
             return i;
         }
@@ -186,7 +177,6 @@ namespace obfx
         {
             using T = FxType;
             const std::vector<Chain> chains = {
-                { "Empty", { T::None, T::None, T::None, T::None }, {} },
                 { "Lofi Keys", { T::Tape, T::Lofi, T::Chorus, T::Reverb }, { { 1, 0, 14 }, { 1, 3, 8000 }, { 1, 5, 25 }, { 2, 2, 35 }, { 3, 2, 25 } } },
                 { "Vocal Chain", { T::EQ, T::Glue, T::Delay, T::Reverb }, { { 0, 7, 100 }, { 0, 2, 2 }, { 1, 0, 60 }, { 1, 3, 4 }, { 2, 2, 18 }, { 3, 0, 55 }, { 3, 2, 22 } } },
                 { "Drum Bus", { T::Punch, T::Glue, T::Tape, T::Limit }, { { 0, 0, 60 }, { 1, 0, 45 }, { 1, 3, 3 }, { 2, 0, 30 }, { 3, 0, 4 } } },
@@ -198,6 +188,7 @@ namespace obfx
                 { "Space Pad", { T::Phaser, T::Delay, T::Reverb, T::Width }, { { 0, 0, 0.15f }, { 1, 0, 9 }, { 1, 1, 55 }, { 1, 2, 25 }, { 2, 0, 95 }, { 2, 2, 45 }, { 3, 0, 160 } } },
                 { "Master Polish", { T::EQ, T::Glue, T::Width, T::Limit }, { { 0, 0, 1.5f }, { 0, 2, 1.5f }, { 1, 0, 30 }, { 1, 3, 2 }, { 2, 0, 120 }, { 2, 1, 100 }, { 3, 0, 3 } } },
                 { "Old Radio", { T::EQ, T::Drive, T::Lofi, T::None }, { { 0, 7, 400 }, { 0, 8, 3500 }, { 1, 0, 45 }, { 2, 3, 4000 }, { 2, 8, 100 }, { 2, 4, 10 } } },
+                { "Empty", { T::None, T::None, T::None, T::None }, {} },
             };
             std::vector<Preset> out;
             for( auto& c : chains )
@@ -230,23 +221,16 @@ namespace obfx
                 if( t != lastType[(size_t)slot] )
                 {
                     lastType[(size_t)slot] = t;
-                    for( int k = 0; k < Knobs; ++k ) set( kFirst + knobIdx( slot, k ), obloops::fx_default( typeOf( slot ), k ) );
+                    // a new effect in a slot starts from its first preset (its best-known sound)
+                    const FxType ft = typeOf( slot );
+                    for( int k = 0; k < Knobs; ++k ) set( kFirst + knobIdx( slot, k ), obloops::fx_default( ft, k ) );
+                    const auto pr = presetsFor( ft );
+                    if( !pr.empty() )
+                        for( auto& [k, v] : pr[0].values ) set( kFirst + knobIdx( slot, k ), v );
                 }
             }
         }
 
-        std::string dialName( int s ) override
-        {
-            if( s >= Type1 && s <= Type4 ) return std::to_string( s - Type1 + 1 ) + ":";
-            if( s >= FirstKnob )
-            {
-                const int slot = ( s - FirstKnob ) / Knobs, k = ( s - FirstKnob ) % Knobs;
-                const FxType t = typeOf( slot );
-                if( t == FxType::None || !obloops::fx_param( t, k ).name[0] ) return "";
-                return shortName( obloops::fx_param( t, k ).name );
-            }
-            return RowPlugin::dialName( s );
-        }
         std::string storedText( int s, float plain ) override
         {
             if( s >= FirstKnob )
@@ -257,7 +241,7 @@ namespace obfx
                 if( !obloops::fx_param( t, k ).name[0] ) return "-";
                 return obloops::fx_value_text( t, k, plain );
             }
-            return RowPlugin::storedText( s, plain );
+            return KnobPlugin::storedText( s, plain );
         }
 
         void prepare( double sampleRate, int ) override

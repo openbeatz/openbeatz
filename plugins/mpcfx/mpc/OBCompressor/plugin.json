@@ -1,7 +1,7 @@
 {
   "name": "OB Compressor",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Amount"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Speed"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Makeup"
     }
   ],
   "shiftKnobs": [
     {
-      "parameter": 1,
-      "label": "Row"
-    },
-    {
       "parameter": 5,
-      "label": "Preset"
+      "label": "Ratio"
     },
     {
-      "parameter": 0,
-      "label": "Output"
+      "parameter": 7,
+      "label": "Mix"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
     }
   ],
   "file32": "VST/ob-compressor-arm32.so",
   "file64": "VST/ob-compressor-arm64.so",
-  "description": "Bus / vocal / drum compressor: amount, speed, make-up, ratio, knee, parallel mix, sidechain low cut, peak/RMS. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "Bus / vocal / drum compressor: amount, speed, make-up, ratio, knee, parallel mix, sidechain low cut, peak/RMS. Knobs: Amount, Speed, Makeup; with SHIFT: Ratio, Mix, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

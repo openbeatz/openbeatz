@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # Writes plugins/mpcfx/mpc/<Plugin>/{plugin.json, src/main.cpp} for every OB effect.
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# The knob layout is the same for all of them (see mpc/common/RowPlugin.h):
-#   K1-K3 = Dial 1-3 (params 2-4), SHIFT+K1 = Row (1), SHIFT+K2 = Preset (5), SHIFT+K3 = Output (0).
+# Six fixed, named knobs per effect (see mpc/common/KnobPlugin.h): parameter 0 = Output, 1 = Preset/Sound,
+# the effect's settings from 2 on. The MPC shows the label written here, so it must be the setting's real name.
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MPC = os.path.join(HERE, '..', 'mpc')
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 SLOT = [  # class, FxType, name, fourcc, what it is
     ("OBFilter", "Filter", "OB Filter", "ObFl", "DJ-style filter: left = low-pass, middle = open, right = high-pass. Resonance, drive, 12/24 dB slope, tempo LFO and envelope."),
@@ -36,19 +36,54 @@ OTHER = [  # class, header, name, shortName, fourcc, what it is
     ("OBRack", "MorePlugins.h", "RackPlugin", "OB Rack", "ObRk", "Four OB effects in a chain: pick the effect in each slot, then reach all of its settings row by row. Presets are whole chains."),
 ]
 
-def knobs():
-    return ([{"parameter": 2, "label": "Dial 1"}, {"parameter": 3, "label": "Dial 2"}, {"parameter": 4, "label": "Dial 3"}],
-            [{"parameter": 1, "label": "Row"}, {"parameter": 5, "label": "Preset"}, {"parameter": 0, "label": "Output"}])
+# per single effect: the labels of its settings 0..8 (as on the knobs) and which two go on SHIFT+K1/K2
+# (None = Output there). K1-K3 are always settings 0-2, SHIFT+K3 the Preset.
+SLOT_KNOBS = {
+    "Filter":    (["Sweep", "Reso", "Drive", "Slope", "LFO", "LFO Dep", "Env Amt", "Env Spd", "Mix"], 4, 5),
+    "Delay":     (["Time", "Feedback", "Mix", "Mode", "Low Cut", "High Cut", "Wobble", "Drive", "Width"], 5, 6),
+    "Reverb":    (["Size", "Tone", "Mix", "Pre-dly", "Low Cut", "Width", "Motion", "Diffuse", "Duck"], 3, 4),
+    "Lofi":      (["Bits", "Rate", "Mix", "Cutoff", "Noise", "Crackle", "Wow", "Drive", "Mono"], 3, 5),
+    "Drive":     (["Drive", "Tone", "Level", "Type", "Low Cut", "Mix", "Bias", "Low", "High"], 3, 5),
+    "Glue":      (["Amount", "Speed", "Makeup", "Ratio", "Knee", "Mix", "SC Cut", "Detect", ""], 3, 5),
+    "Duck":      (["Depth", "Release", "Rate", "Curve", "Attack", "Band", "", "", ""], 3, 5),
+    "Limit":     (["Push", "Release", "Ceiling", "Clip", "Link", "", "", "", ""], 3, 4),
+    "EnvFilter": (["Sense", "Reso", "Mix", "Range", "Speed", "Mode", "", "", ""], 3, 4),
+    "Punch":     (["Punch", "Body", "Mix", "Grit", "", "", "", "", ""], 3, None),
+    "Tape":      (["Drive", "Wow", "Mix", "Warmth", "Hiss", "", "", "", ""], 3, 4),
+    "EQ":        (["Low", "Mid", "High", "Low Frq", "Mid Frq", "High Frq", "Mid Q", "Low Cut", "High Cut"], 4, 7),
+    "KillEQ":    (["Low", "Mid", "High", "Lo Split", "Hi Split", "", "", "", ""], 3, 4),
+    "Width":     (["Width", "BassMono", "Mix", "Mono <", "Spread", "", "", "", ""], 3, 4),
+    "Pitch":     (["Semis", "Fine", "Mix", "Grain", "Voice 2", "V2 Level", "", "", ""], 4, 5),
+    "Chorus":    (["Rate", "Depth", "Mix", "Voices", "Delay", "Width", "Tone", "Feedback", ""], 3, 6),
+    "Flanger":   (["Rate", "Depth", "Feedback", "Manual", "Width", "Mix", "", "", ""], 3, 5),
+    "Phaser":    (["Rate", "Depth", "Mix", "Stages", "Feedback", "Centre", "Width", "", ""], 3, 4),
+    "Tremolo":   (["Rate", "Depth", "Shape", "Pan", "Smooth", "", "", "", ""], 3, 4),
+}
+OUT = {"parameter": 0, "label": "Output"}
+def slot_knobs(typ):
+    names, a, b = SLOT_KNOBS[typ]
+    k = lambda i: {"parameter": 2 + i, "label": names[i]} if i is not None else OUT
+    return [k(0), k(1), k(2)], [k(a), k(b), {"parameter": 1, "label": "Preset"}]
+OTHER_KNOBS = {  # (K1-K3, SHIFT+K1-K3) as (parameter, label)
+    "OBAmp":    ([(3, "Gain"), (6, "Treble"), (7, "Level")], [(1, "Sound"), (8, "Spring"), (5, "Mid")]),
+    "OBMicPre": ([(3, "Drive"), (4, "Comp"), (5, "Level")], [(1, "Sound"), (9, "Reverb"), (11, "Echo")]),
+    "OBBeatFX": ([(2, "Stop"), (3, "Repeat"), (4, "Reverse")], [(5, "Gate"), (6, "Sweep"), (1, "Setup")]),
+    "OBRack":   ([(2, "Slot 1"), (3, "Slot 2"), (4, "Slot 3")], [(1, "Chain"), (5, "Slot 4"), (6, "Mix")]),
+}
+def other_knobs(cls):
+    a, b = OTHER_KNOBS[cls]
+    return [{"parameter": p, "label": l} for p, l in a], [{"parameter": p, "label": l} for p, l in b]
 
-def write(cls, name, fourcc, desc, cpp):
+def write(cls, name, fourcc, desc, cpp, kn):
     slug = name.lower().replace(' ', '-')
     d = os.path.join(MPC, cls)
     os.makedirs(os.path.join(d, 'src'), exist_ok=True)
-    k, sk = knobs()
+    k, sk = kn
+    for e in k + sk: assert len(e["label"]) <= 8, e
     j = {"name": name, "manufacturer": "OpenBeatz", "version": VERSION, "sdk-version": "1.2", "format": "vst2", "kind": "effect",
          "uid": fourcc, "numInputs": 2, "numOutputs": 2, "category": "Effect", "shortName": name[:12], "knobs": k, "shiftKnobs": sk,
          "file32": f"VST/{slug}-arm32.so", "file64": f"VST/{slug}-arm64.so",
-         "description": desc + " K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+         "description": desc + " Knobs: " + ", ".join(e["label"] for e in k) + "; with SHIFT: " + ", ".join(e["label"] for e in sk) + ".",
          "author": "OpenBeatz", "url": "", "license": "AGPL-3.0-or-later"}
     assert len(j["shortName"]) <= 12, name
     open(os.path.join(d, 'plugin.json'), 'w').write(json.dumps(j, indent=2) + "\n")
@@ -56,7 +91,7 @@ def write(cls, name, fourcc, desc, cpp):
         f"// {name} for MPC hardware. Generated by tools/gen_plugins.py.\n// SPDX-License-Identifier: AGPL-3.0-or-later\n{cpp}")
 
 for cls, typ, name, fc, desc in SLOT:
-    write(cls, name, fc, desc, f'#include "../../common/FxSlotPlugin.h"\n\nOBFX_SLOT_PLUGIN( {cls}, {typ}, "{name}", \'{fc[0]}\', \'{fc[1]}\', \'{fc[2]}\', \'{fc[3]}\', 1000 )\n')
+    write(cls, name, fc, desc, f'#include "../../common/FxSlotPlugin.h"\n\nOBFX_SLOT_PLUGIN( {cls}, {typ}, "{name}", \'{fc[0]}\', \'{fc[1]}\', \'{fc[2]}\', \'{fc[3]}\', 1100 )\n', slot_knobs(typ))
 for cls, hdr, klass, name, fc, desc in OTHER:
-    write(cls, name, fc, desc, f'#include "../../common/{hdr}"\n\nusing {cls} = obfx::{klass};\nMPC_PLUGIN_ENTRY( {cls} )\n')
+    write(cls, name, fc, desc, f'#include "../../common/{hdr}"\n\nusing {cls} = obfx::{klass};\nMPC_PLUGIN_ENTRY( {cls} )\n', other_knobs(cls))
 print("\n".join([s[0] for s in SLOT] + [o[0] for o in OTHER]))

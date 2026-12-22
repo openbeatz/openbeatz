@@ -1,7 +1,7 @@
 {
   "name": "OB Delay",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Time"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Feedback"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Mix"
     }
   ],
   "shiftKnobs": [
     {
+      "parameter": 7,
+      "label": "High Cut"
+    },
+    {
+      "parameter": 8,
+      "label": "Wobble"
+    },
+    {
       "parameter": 1,
-      "label": "Row"
-    },
-    {
-      "parameter": 5,
       "label": "Preset"
-    },
-    {
-      "parameter": 0,
-      "label": "Output"
     }
   ],
   "file32": "VST/ob-delay-arm32.so",
   "file64": "VST/ob-delay-arm64.so",
-  "description": "Tempo delay: ping-pong, stereo or mono, low/high cut, tape wobble and drive in the repeats. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "Tempo delay: ping-pong, stereo or mono, low/high cut, tape wobble and drive in the repeats. Knobs: Time, Feedback, Mix; with SHIFT: High Cut, Wobble, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

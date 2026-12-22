@@ -1,13 +1,14 @@
 // One OB effect (the OB Loops / OB Sampler effect set, engine/obloops/effects.h) as an MPC plugin.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Each effect has up to nine settings in three rows of three (the same rows OB Sampler shows), plus the
-// fixed RowPlugin knobs: SHIFT+K1 Row, SHIFT+K2 Preset, SHIFT+K3 Output. A plugin is one line:
+// Each effect has up to nine settings (the same ones OB Sampler shows). K1-K3 are its main three, SHIFT+K1/K2
+// the next two most useful (chosen per effect in tools/gen_plugins.py, which writes plugin.json), SHIFT+K3 the
+// Preset; the rest keep the preset's values. A plugin is one line:
 //
 //     OBFX_SLOT_PLUGIN( OBDelay, Delay, "OB Delay", 'O', 'b', 'D', 'l' )
 #pragma once
 
-#include "RowPlugin.h"
+#include "KnobPlugin.h"
 
 #include "obloops/effects.h"
 
@@ -209,23 +210,6 @@ namespace obfx
         return out;
     }
 
-    inline std::vector<Row> rowsFor( FxType t )
-    {
-        std::vector<Row> r;
-        const int n = obloops::fx_param_count( t );
-        for( int row = 0; row * 3 < n; ++row )
-        {
-            Row x{ obloops::fx_row_names[(size_t)t][(size_t)row], { -1, -1, -1 } };
-            for( int d = 0; d < 3; ++d )
-            {
-                const int k = row * 3 + d;
-                if( k < n && obloops::fx_param( t, k ).name[0] ) x.st[d] = k;
-            }
-            r.push_back( x );
-        }
-        return r;
-    }
-
     // Finds a kick in the input (low band onset) for Duck's "Kick" rate: the MPC gives effects no pad hits.
     struct KickFinder
     {
@@ -249,19 +233,19 @@ namespace obfx
         int   wait = 0, gap = 4000;
     };
 
-    class SlotPlugin : public RowPlugin
+    class SlotPlugin : public KnobPlugin
     {
     public:
         SlotPlugin( FxType t, const char* name, int32_t uid, int version )
-            : RowPlugin( makeInfo( name, uid, version, t ) ), type( t )
+            : KnobPlugin( makeInfo( name, uid, version, t ) ), type( t )
         {
-            addFixed( rowsFor( t ), presetsFor( t ) );
+            addFixed( presetsFor( t ) );
             const int n = obloops::fx_param_count( t );
             for( int k = 0; k < n; ++k )
             {
                 const FxParam& p = obloops::fx_param( t, k );
                 const std::string id = "k" + std::to_string( k );
-                addStored( mpc::floatParam( id.c_str(), p.name[0] ? p.name : "-", 0.f, 1.f, p.def, "", 3 ), shortName( p.name ) );
+                addStored( mpc::floatParam( id.c_str(), p.name[0] ? p.name : "-", 0.f, 1.f, p.def, "", 3 ) );
             }
             finish();
         }

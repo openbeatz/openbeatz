@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/FxSlotPlugin.h"
 
-OBFX_SLOT_PLUGIN( OBLimit, Limit, "OB Limit", 'O', 'b', 'L', 'm', 1000 )
+OBFX_SLOT_PLUGIN( OBLimit, Limit, "OB Limit", 'O', 'b', 'L', 'm', 1100 )

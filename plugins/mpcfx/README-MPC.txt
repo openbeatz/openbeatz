@@ -1,4 +1,4 @@
-OPENBEATZ EFFECTS 1.0 for MPC  (OpenBeatz)
+OPENBEATZ EFFECTS 1.1 for MPC  (OpenBeatz)
 23 effects in Akai/inMusic's official MPC plugin format ("VST2 Plugins" folder):
   OB Amp, OB Mic Pre, OB Rack, OB Beat FX, and 19 single effects:
   OB Filter, OB Delay, OB Reverb, OB Lofi, OB Drive, OB Compressor, OB Duck, OB Limit,
@@ -17,11 +17,11 @@ INSTALL (MPC Sample)
  6. The effects are at the bottom of the FX Select list (and in the Input FX list).
 
 EVERY OB EFFECT PLAYS THE SAME WAY
- K1 K2 K3      the three dials of the current row. Each value says what it is ("Fdbk 40%").
- SHIFT+K1      Row: moves the dials to the next set of settings (Main, Tone, ...).
- SHIFT+K2      Preset: a ready-made sound for the whole effect. Turn away and back to reload one.
- SHIFT+K3      Output level.
- The first row is always the main three. Every setting is saved with the project.
+ Six knobs with their real names: K1 K2 K3, and K1 K2 K3 while holding SHIFT.
+ One of them is Preset (Sound on OB Amp and OB Mic Pre, Setup on Beat FX, Chain on Rack): it sets up the
+ whole effect, including the settings that have no knob. Pick a preset first, then dial in with the others.
+ Turn Preset away and back to reload one. Every setting is saved with the project.
+ 1.1: knobs keep their names (1.0's rows are gone). Projects saved with a 1.0 OB effect load it fresh.
 
 PLAY THROUGH IT LIVE AND RECORD IT INTO A PAD (guitar, keys, mic in the MPC's inputs)
  1. Input Config: Source = your input, Monitor = On, Rec Input Effects = On.
@@ -30,155 +30,80 @@ PLAY THROUGH IT LIVE AND RECORD IT INTO A PAD (guitar, keys, mic in the MPC's in
     Rec Input Effects Off = you hear the effect but the pad gets the dry sound (re-amp later).
  ON A SAMPLE: put the effect on Knob FX, then Sample Record with Source = Resample to print the pad
  with the effect into a new sample.
- Guitar: OB Amp's Setup row has In (input level, +6 dB = a guitar in one jack). Turn it down if it
- breaks up too early, up if it sounds weak. One jack or both, it works out the guitar's signal.
 
 OB RACK: STACKING
- Four slots in a chain, 1 > 2 > 3 > 4. Row "Chain 1-3": K1/K2/K3 pick the effect in slots 1-3;
- row "Slot 4 + mix": slot 4 and the dry/wet of the whole chain. Then three rows per slot reach every
- setting of that slot's effect (same rows as the single effects). Presets are whole chains.
- A new effect in a slot starts from its own defaults. Long chains with reverb + pitch cost the most CPU:
- check Usage Monitor on the MPC.
+ Four effects in a chain, 1 > 2 > 3 > 4. K1/K2/K3 = the effect in slots 1-3, SHIFT+K2 = slot 4,
+ SHIFT+K3 = Mix (dry/wet of the whole chain), SHIFT+K1 = Chain (12 ready-made chains, each effect set up).
+ An effect you pick comes in with its first preset. To fine-tune one effect, use its own plugin instead.
 
-OB BEAT FX: PERFORM FROM THE KNOBS (effects get no pads/MIDI on the MPC Sample)
- Row "Play": K1 Stop (turn up = the beat stops, down = spin up), K2 Repeat (turn up through
- 1/4, 1/8, 1/16, 1/32, triplets; all the way down = off), K3 Reverse. Row "Gate + sweep": gate in time,
- a filter sweep (left low-pass, right high-pass) and its resonance. Follows the project tempo.
+OB BEAT FX: PERFORM FROM THE KNOBS                 K1 / K2 / K3                SHIFT + K1 / K2 / K3
+ OB Amp            Gain / Treble / Level       Sound / Spring / Mid
+   Sounds: Clean, Clean Neo Soul, Clean Pushed, Surf Spring, Vintage Trem, Funk Wah, Warm, Warm Cranked, Blues Lead, Drive, Drive Lead, Rock Rhythm, Bass, Bass Growl, Bass Round
 
-THE ROWS
-OB AMP
-   Amp            K1 Gain       K2 Verb       K3 Lvl
-   Tone           K1 Bass       K2 Mid        K3 Treb
-   Trem + gate    K1 Trem       K2 Speed      K3 Gate
-   Pedals         K1 Comp       K2 Pedal      K3 Wah
-   Setup          K1 Amp        K2 Cab        K3 In
-   Mix            K1 Mix        K2 -          K3 -
-   Presets: Clean, Clean Neo Soul, Clean Pushed, Surf Spring, Vintage Trem, Funk Wah, Warm, Warm Cranked, Blues Lead, Drive, Drive Lead, Rock Rhythm, Bass, Bass Growl, Bass Round
+ OB Mic Pre        Drive / Comp / Level        Sound / Reverb / Echo
+   Sounds: Valve Vocal, Silky Console, Punchy Rap, Clean and Open, Soul Vocal + Plate, Slap Echo, Dub Vocal, Acoustic Guitar, Gritty Mic
 
-OB MIC PRE
-   Main           K1 Drive      K2 Comp       K3 Lvl
-   Tone           K1 Body       K2 Tone       K3 DeEss
-   Space          K1 Verb       K2 Size       K3 Echo
-   Setup          K1 Pre        K2 LoCut      K3 Time
-   Input          K1 In         K2 -          K3 -
-   Presets: Valve Vocal, Silky Console, Punchy Rap, Clean and Open, Soul Vocal + Plate, Slap Echo, Dub Vocal, Acoustic Guitar, Gritty Mic
+ OB Rack           Slot 1 / Slot 2 / Slot 3    Chain / Slot 4 / Mix
+   Chains: Lofi Keys, Vocal Chain, Drum Bus, Guitar Ambience, Dub Siren, Boom Bap Grit, Neo Soul Keys, Bass Funk, Space Pad, Master Polish, Old Radio, Empty
 
-OB RACK
-   Chain 1-3      K1 1:         K2 2:         K3 3:
-   Slot 4 + mix   K1 4:         K2 Mix        K3 -
-   Slot 1 rows  Main / Row 2 / Row 3: all settings of the effect in slot 1
-   Slot 2 rows  Main / Row 2 / Row 3: all settings of the effect in slot 2
-   Slot 3 rows  Main / Row 2 / Row 3: all settings of the effect in slot 3
-   Slot 4 rows  Main / Row 2 / Row 3: all settings of the effect in slot 4
-   Presets: Empty, Lofi Keys, Vocal Chain, Drum Bus, Guitar Ambience, Dub Siren, Boom Bap Grit, Neo Soul Keys, Bass Funk, Space Pad, Master Polish, Old Radio
+ OB Beat FX        Stop / Repeat / Reverse     Gate / Sweep / Setup
+   Setups: Beat Tricks, Trap Rolls, Falling Stutter, Triplet Chops, Long Stop, Quick Stop, Squelch Sweep
 
-OB BEAT FX
-   Play           K1 Stop       K2 Rep        K3 Rev
-   Gate + sweep   K1 Gate       K2 Swp        K3 Reso
-   Setup          K1 Len        K2 LetGo      K3 Pitch
-   Reverse + mix  K1 RevSz      K2 Mix        K3 -
-   Presets: Beat Tricks, Trap Rolls, Falling Stutter, Triplet Chops, Long Stop, Quick Stop, Squelch Sweep
-
-OB FILTER
-   Main           K1 Sweep      K2 Reso       K3 Drive
-   Slope + LFO    K1 Slope      K2 LFO        K3 LFOdep
-   Envelope       K1 EnvAmt     K2 EnvSpd     K3 Mix
+ OB Filter         Sweep / Reso / Drive        LFO / LFO Dep / Preset
    Presets: Warm Low-pass, Dark and Dirty, Thin High-pass, Acid Squelch, Wobble 1/4, Wobble 1/8, Touch Wah, Riser High-pass, Default
 
-OB DELAY
-   Main           K1 Time       K2 Fdbk       K3 Mix
-   Mode + tone    K1 Mode       K2 LoCut      K3 HiCut
-   Character      K1 Wobl       K2 Drive      K3 Width
+ OB Delay          Time / Feedback / Mix       High Cut / Wobble / Preset
    Presets: Dotted 1/8, Slapback, Ping-pong 1/4, Dub Echo, Tape Echo, Wide 1/8, Triplet Bounce, Long Wash 1/2, Default
 
-OB REVERB
-   Main           K1 Size       K2 Tone       K3 Mix
-   Space          K1 Pre        K2 LoCut      K3 Width
-   Motion         K1 Motn       K2 Diff       K3 Duck
+ OB Reverb         Size / Tone / Mix           Pre-dly / Low Cut / Preset
    Presets: Plate, Room, Hall, Dark Chamber, Big Cloud, Vocal (ducked), Drum Space, Default
 
-OB LOFI
-   Main           K1 Bits       K2 Rate       K3 Mix
-   Tone + noise   K1 Cut        K2 Noise      K3 Crkl
-   Wear           K1 Wow        K2 Drive      K3 Mono
+ OB Lofi           Bits / Rate / Mix           Cutoff / Crackle / Preset
    Presets: SP Grit, Dusty Vinyl, Cassette, Crushed, Old Radio, Worn Sampler, Default
 
-OB DRIVE
-   Main           K1 Drive      K2 Tone       K3 Level
-   Type           K1 Type       K2 LoCut      K3 Mix
-   Bias + EQ      K1 Bias       K2 Low        K3 High
+ OB Drive          Drive / Tone / Level        Type / Mix / Preset
    Presets: Tube Warm, Tape Saturation, Fuzz, Fold Synth, Parallel Crunch, Bass Grit, Warm Keys, Default
 
-OB COMPRESSOR
-   Main           K1 Amt        K2 Speed      K3 Gain
-   Ratio + knee   K1 Ratio      K2 Knee       K3 Mix
-   Detector       K1 SCcut      K2 Det        K3 -
+ OB Compressor     Amount / Speed / Makeup     Ratio / Mix / Preset
    Presets: Glue Bus, Vocal, Drum Smash, Gentle, Bass Even, Keys Smooth, Default
 
-OB DUCK
-   Main           K1 Depth      K2 Rel        K3 Rate
-   Shape          K1 Curve      K2 Atk        K3 Band
+ OB Duck           Depth / Release / Rate      Curve / Band / Preset
    Presets: Pump 1/4, Pump 1/8, Half-time Pump, Kick Duck, Lows Only 1/4, Gate 1/16, Default
 
-OB LIMIT
-   Main           K1 Push       K2 Rel        K3 Ceil
-   Character      K1 Clip       K2 Link       K3 -
+ OB Limit          Push / Release / Ceiling    Clip / Link / Preset
    Presets: Loud, Gentle, Brick Wall, Safety, Default
 
-OB ENV FILTER
-   Main           K1 Sense      K2 Reso       K3 Mix
-   Range          K1 Range      K2 Speed      K3 Mode
+ OB Env Filter     Sense / Reso / Mix          Range / Speed / Preset
    Presets: Funk Quack, Slow Bloom, Bass Envelope, Clav Wah, Subtle Touch, Default
 
-OB PUNCH
-   Main           K1 Punch      K2 Body       K3 Mix
-   Grit           K1 Grit       K2 -          K3 -
+ OB Punch          Punch / Body / Mix          Grit / Output / Preset
    Presets: Smack, Fat, Crunch, Subtle, Default
 
-OB TAPE
-   Main           K1 Drive      K2 Wow        K3 Mix
-   Colour         K1 Warm       K2 Hiss       K3 -
+ OB Tape           Drive / Wow / Mix           Warmth / Hiss / Preset
    Presets: Warm Tape, Hot Tape, Wobbly, Old Reel, Clean Glue, Default
 
-OB EQ
-   Gain           K1 Low        K2 Mid        K3 High
-   Frequency      K1 LoF        K2 MidF       K3 HiF
-   Q + cuts       K1 Q          K2 LoCut      K3 HiCut
+ OB EQ             Low / Mid / High            Mid Frq / Low Cut / Preset
    Presets: Flat, Warm, Bright Vocal, Scoop, Telephone, Kick Weight, Air, Mud Cut, Default
 
-OB KILL EQ
-   Bands          K1 Low        K2 Mid        K3 High
-   Splits         K1 LoSpl      K2 HiSpl      K3 -
+ OB Kill EQ        Low / Mid / High            Lo Split / Hi Split / Preset
    Presets: Flat, Kill Lows, Kill Mids, Kill Highs, Mids Only, Default
 
-OB WIDTH
-   Main           K1 Width      K2 BasMono    K3 Mix
-   Bass + spread  K1 Mono<      K2 Sprd       K3 -
+ OB Width          Width / BassMono / Mix      Mono < / Spread / Preset
    Presets: Wide, Extra Wide, Mono, Mono Bass, Spread, Default
 
-OB PITCH
-   Main           K1 Semi       K2 Fine       K3 Mix
+ OB Pitch          Semis / Fine / Mix          Voice 2 / V2 Level / Preset
    Presets: Octave Up, Octave Down, Fifth Harmony, Detune Double, Sub Octave Blend, Octaves Stack, Default
 
-OB CHORUS
-   Main           K1 Rate       K2 Depth      K3 Mix
-   Voices         K1 Voices     K2 Dly        K3 Width
+ OB Chorus         Rate / Depth / Mix          Voices / Tone / Preset
    Presets: Classic, Lush 3 Voice, Slow Wide, Vibrato, Thick 80s, Dark Chorus, Default
 
-OB FLANGER
-   Main           K1 Rate       K2 Depth      K3 Fdbk
-   Manual         K1 Man        K2 Width      K3 Mix
+ OB Flanger        Rate / Depth / Feedback     Manual / Mix / Preset
    Presets: Jet, Slow Sweep, Metallic, Negative, Subtle, Default
 
-OB PHASER
-   Main           K1 Rate       K2 Depth      K3 Mix
-   Stages         K1 Stage      K2 Fdbk       K3 Centre
-   Stereo         K1 Width      K2 -          K3 -
+ OB Phaser         Rate / Depth / Mix          Stages / Feedback / Preset
    Presets: Classic 4, Deep 8, Slow Swirl, Funk Phase, 12 Stage, Wide Phase, Default
 
-OB TREMOLO
-   Main           K1 Rate       K2 Depth      K3 Shape
-   Pan            K1 Pan        K2 Smth       K3 -
+ OB Tremolo        Rate / Depth / Shape        Pan / Smooth / Preset
    Presets: Soul Trem, Chop 1/16, Auto-pan, Slow Swell, Helicopter, Vintage Amp, Default
 
 NOTES

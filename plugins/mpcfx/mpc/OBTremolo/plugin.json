@@ -1,7 +1,7 @@
 {
   "name": "OB Tremolo",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Rate"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Depth"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Shape"
     }
   ],
   "shiftKnobs": [
     {
-      "parameter": 1,
-      "label": "Row"
-    },
-    {
       "parameter": 5,
-      "label": "Preset"
+      "label": "Pan"
     },
     {
-      "parameter": 0,
-      "label": "Output"
+      "parameter": 6,
+      "label": "Smooth"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
     }
   ],
   "file32": "VST/ob-tremolo-arm32.so",
   "file64": "VST/ob-tremolo-arm64.so",
-  "description": "Tempo tremolo and auto-pan: sine, triangle, square, ramp. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "Tempo tremolo and auto-pan: sine, triangle, square, ramp. Knobs: Rate, Depth, Shape; with SHIFT: Pan, Smooth, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

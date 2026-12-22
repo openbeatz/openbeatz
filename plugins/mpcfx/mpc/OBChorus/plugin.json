@@ -1,7 +1,7 @@
 {
   "name": "OB Chorus",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Rate"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Depth"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Mix"
     }
   ],
   "shiftKnobs": [
     {
-      "parameter": 1,
-      "label": "Row"
-    },
-    {
       "parameter": 5,
-      "label": "Preset"
+      "label": "Voices"
     },
     {
-      "parameter": 0,
-      "label": "Output"
+      "parameter": 8,
+      "label": "Tone"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
     }
   ],
   "file32": "VST/ob-chorus-arm32.so",
   "file64": "VST/ob-chorus-arm64.so",
-  "description": "1-3 voice chorus with delay, width, tone and feedback. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "1-3 voice chorus with delay, width, tone and feedback. Knobs: Rate, Depth, Mix; with SHIFT: Voices, Tone, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

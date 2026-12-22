@@ -5,7 +5,7 @@
 // what you hear is what goes into the pad. Also fine as Knob FX on a sample (a dry DI take re-amped).
 #pragma once
 
-#include "RowPlugin.h"
+#include "KnobPlugin.h"
 
 #include "obloops/amp/AmpEngine.h"
 #include "obloops/amp/PreampEngine.h"
@@ -52,41 +52,35 @@ namespace obfx
     }
 
     // ---------------------------------------------------------------- OB Amp
-    class AmpPlugin : public RowPlugin
+    class AmpPlugin : public KnobPlugin
     {
     public:
         enum S { Type = 0, Gain, Bass, Mid, Treble, Level, Reverb, Trem, Speed, Input, Cab, Gate, Comp, Drive, Wah, Mix };
         static constexpr int Chunk = 256;
 
-        AmpPlugin() : RowPlugin( ampInfo( "OB Amp", MPC_FOURCC( 'O', 'b', 'A', 'm' ), 1000, 0 ) )
+        AmpPlugin() : KnobPlugin( ampInfo( "OB Amp", MPC_FOURCC( 'O', 'b', 'A', 'm' ), 1100, 0 ) )
         {
             using namespace mpc;
-            addFixed( { { "Amp", { Gain, Reverb, Level } },
-                        { "Tone", { Bass, Mid, Treble } },
-                        { "Trem + gate", { Trem, Speed, Gate } },
-                        { "Pedals", { Comp, Drive, Wah } },
-                        { "Setup", { Type, Cab, Input } },
-                        { "Mix", { Mix, -1, -1 } } },
-                      presetList() );
+            addFixed( presetList(), "Sound" );
             std::vector<std::string> types, cabs;
             for( int m = 0; m < obzamp::NumAmpModels; ++m ) types.push_back( obzamp::ampName( m ) );
             for( int c = 0; c < obzamp::NumCabinets; ++c ) cabs.push_back( obzamp::cabName( c ) );
-            addStored( choiceParam( "type", "Amp", types, 0 ), "Amp" );
-            addStored( floatParam( "gain", "Gain", 0, 100, 35, "", 0 ), "Gain" );
-            addStored( floatParam( "bass", "Bass", 0, 100, 50, "", 0 ), "Bass" );
-            addStored( floatParam( "mid", "Mid", 0, 100, 50, "", 0 ), "Mid" );
-            addStored( floatParam( "treble", "Treble", 0, 100, 50, "", 0 ), "Treb" );
-            addStored( floatParam( "level", "Level", 0, 100, 50, "", 0 ), "Lvl" );
-            addStored( floatParam( "reverb", "Spring", 0, 100, 25, "", 0 ), "Verb" );
-            addStored( floatParam( "trem", "Trem", 0, 100, 0, "", 0 ), "Trem" );
-            addStored( floatParam( "speed", "Trem Speed", 0, 100, 40, "", 0 ), "Speed" );
-            addStored( floatParam( "input", "Input", -12, 24, 6, "dB", 0 ), "In" );
-            addStored( choiceParam( "cab", "Cabinet", cabs, obzamp::defaultCab( 0 ) ), "Cab" );
-            addStored( floatParam( "gate", "Gate", 0, 100, 0, "", 0 ), "Gate" );
-            addStored( floatParam( "comp", "Comp", 0, 100, 0, "", 0 ), "Comp" );
-            addStored( floatParam( "drive", "Drive Pedal", 0, 100, 0, "", 0 ), "Pedal" );
-            addStored( floatParam( "wah", "Auto-wah", 0, 100, 0, "", 0 ), "Wah" );
-            addStored( floatParam( "mix", "Mix", 0, 100, 100, "%", 0 ), "Mix" );
+            addStored( choiceParam( "type", "Amp", types, 0 ) );
+            addStored( floatParam( "gain", "Gain", 0, 100, 35, "", 0 ) );
+            addStored( floatParam( "bass", "Bass", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "mid", "Mid", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "treble", "Treble", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "level", "Level", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "reverb", "Spring", 0, 100, 25, "", 0 ) );
+            addStored( floatParam( "trem", "Trem", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "speed", "Trem Speed", 0, 100, 40, "", 0 ) );
+            addStored( floatParam( "input", "Input", -12, 24, 6, "dB", 0 ) );
+            addStored( choiceParam( "cab", "Cabinet", cabs, obzamp::defaultCab( 0 ) ) );
+            addStored( floatParam( "gate", "Gate", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "comp", "Comp", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "drive", "Drive Pedal", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "wah", "Auto-wah", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "mix", "Mix", 0, 100, 100, "%", 0 ) );
             finish();
         }
 
@@ -213,37 +207,32 @@ namespace obfx
     };
 
     // ---------------------------------------------------------------- OB Mic Pre
-    class MicPrePlugin : public RowPlugin
+    class MicPrePlugin : public KnobPlugin
     {
     public:
         enum S { Type = 0, Drive, Comp, Level, Body, Tone, Deess, Reverb, Size, Echo, EchoTime, LowCut, Input };
         static constexpr int Chunk = 256;
 
-        MicPrePlugin() : RowPlugin( ampInfo( "OB Mic Pre", MPC_FOURCC( 'O', 'b', 'M', 'p' ), 1000, 0 ) )
+        MicPrePlugin() : KnobPlugin( ampInfo( "OB Mic Pre", MPC_FOURCC( 'O', 'b', 'M', 'p' ), 1100, 0 ) )
         {
             using namespace mpc;
-            addFixed( { { "Main", { Drive, Comp, Level } },
-                        { "Tone", { Body, Tone, Deess } },
-                        { "Space", { Reverb, Size, Echo } },
-                        { "Setup", { Type, LowCut, EchoTime } },
-                        { "Input", { Input, -1, -1 } } },
-                      presetList() );
+            addFixed( presetList(), "Sound" );
             std::vector<std::string> types = { "Valve", "British", "American", "Clean" };
             std::vector<std::string> times;
             for( auto* t : obloops::delay_list ) times.push_back( t );
-            addStored( choiceParam( "type", "Preamp", types, 0 ), "Pre" );
-            addStored( floatParam( "drive", "Drive", 0, 100, 30, "", 0 ), "Drive" );
-            addStored( floatParam( "comp", "Comp", 0, 100, 35, "", 0 ), "Comp" );
-            addStored( floatParam( "level", "Level", 0, 100, 50, "", 0 ), "Lvl" );
-            addStored( floatParam( "body", "Body", 0, 100, 50, "", 0 ), "Body" );
-            addStored( floatParam( "tone", "Tone", 0, 100, 50, "", 0 ), "Tone" );
-            addStored( floatParam( "deess", "De-ess", 0, 100, 0, "", 0 ), "DeEss" );
-            addStored( floatParam( "reverb", "Reverb", 0, 100, 0, "", 0 ), "Verb" );
-            addStored( floatParam( "size", "Size", 0, 100, 50, "", 0 ), "Size" );
-            addStored( floatParam( "echo", "Echo", 0, 100, 0, "", 0 ), "Echo" );
-            addStored( choiceParam( "echotime", "Echo Time", times, 5 ), "Time" );
-            addStored( boolParam( "lowcut", "Low Cut", true ), "LoCut" );
-            addStored( floatParam( "input", "Input", -12, 24, 0, "dB", 0 ), "In" );
+            addStored( choiceParam( "type", "Preamp", types, 0 ) );
+            addStored( floatParam( "drive", "Drive", 0, 100, 30, "", 0 ) );
+            addStored( floatParam( "comp", "Comp", 0, 100, 35, "", 0 ) );
+            addStored( floatParam( "level", "Level", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "body", "Body", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "tone", "Tone", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "deess", "De-ess", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "reverb", "Reverb", 0, 100, 0, "", 0 ) );
+            addStored( floatParam( "size", "Size", 0, 100, 50, "", 0 ) );
+            addStored( floatParam( "echo", "Echo", 0, 100, 0, "", 0 ) );
+            addStored( choiceParam( "echotime", "Echo Time", times, 5 ) );
+            addStored( boolParam( "lowcut", "Low Cut", true ) );
+            addStored( floatParam( "input", "Input", -12, 24, 0, "dB", 0 ) );
             finish();
         }
 

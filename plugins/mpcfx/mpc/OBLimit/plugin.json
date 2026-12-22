@@ -1,7 +1,7 @@
 {
   "name": "OB Limit",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Push"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Release"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Ceiling"
     }
   ],
   "shiftKnobs": [
     {
-      "parameter": 1,
-      "label": "Row"
-    },
-    {
       "parameter": 5,
-      "label": "Preset"
+      "label": "Clip"
     },
     {
-      "parameter": 0,
-      "label": "Output"
+      "parameter": 6,
+      "label": "Link"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
     }
   ],
   "file32": "VST/ob-limit-arm32.so",
   "file64": "VST/ob-limit-arm64.so",
-  "description": "Peak limiter: push, release, ceiling, soft clip, stereo link. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "Peak limiter: push, release, ceiling, soft clip, stereo link. Knobs: Push, Release, Ceiling; with SHIFT: Clip, Link, Preset.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

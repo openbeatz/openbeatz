@@ -1,7 +1,7 @@
 {
   "name": "OB Rack",
   "manufacturer": "OpenBeatz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -13,34 +13,34 @@
   "knobs": [
     {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Slot 1"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
+      "label": "Slot 2"
     },
     {
       "parameter": 4,
-      "label": "Dial 3"
+      "label": "Slot 3"
     }
   ],
   "shiftKnobs": [
     {
       "parameter": 1,
-      "label": "Row"
+      "label": "Chain"
     },
     {
       "parameter": 5,
-      "label": "Preset"
+      "label": "Slot 4"
     },
     {
-      "parameter": 0,
-      "label": "Output"
+      "parameter": 6,
+      "label": "Mix"
     }
   ],
   "file32": "VST/ob-rack-arm32.so",
   "file64": "VST/ob-rack-arm64.so",
-  "description": "Four OB effects in a chain: pick the effect in each slot, then reach all of its settings row by row. Presets are whole chains. K1-K3 = the dials of the current row; SHIFT+K1 = Row, SHIFT+K2 = Preset, SHIFT+K3 = Output.",
+  "description": "Four OB effects in a chain: pick the effect in each slot, then reach all of its settings row by row. Presets are whole chains. Knobs: Slot 1, Slot 2, Slot 3; with SHIFT: Chain, Slot 4, Mix.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

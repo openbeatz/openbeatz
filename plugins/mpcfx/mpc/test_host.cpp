@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 //   g++ -std=c++17 -O2 -I$MPC_SDK/framework test_host.cpp -ldl -o test_host
-//   ./test_host plugin.so                      checks: rows, dials, presets, save/load, random knob storm, CPU
+//   ./test_host plugin.so                      checks: settings, presets, save/load, random knob storm, CPU
 //   ./test_host plugin.so render in.wav out.wav [preset=N] [p<index>=<0..1>] ...
 //                                              renders a 16/24-bit or float WAV through the plugin (offline demos)
 #include "mpc_vst2_abi.h"
@@ -147,7 +147,7 @@ int main( int argc, char** argv )
             if( eq == std::string::npos ) continue;
             const std::string k = s.substr( 0, eq );
             const float       v = std::strtof( s.c_str() + eq + 1, nullptr );
-            if( k == "preset" ) { const auto c = choices( 5 ); e->setParameter( e, 5, c.size() > 1 ? v / ( c.size() - 1 ) : 0.f ); }
+            if( k == "preset" ) { const auto c = choices( 1 ); e->setParameter( e, 1, c.size() > 1 ? v / ( c.size() - 1 ) : 0.f ); }
             else if( k == "bpm" ) gBpm = v;
             else if( k[0] == 'p' ) e->setParameter( e, std::atoi( k.c_str() + 1 ), v );
         }
@@ -171,50 +171,33 @@ int main( int argc, char** argv )
         while( last > 0 && std::fabs( out.l[last - 1] ) < 1e-4f && std::fabs( out.r[last - 1] ) < 1e-4f ) --last;
         out.l.resize( last ), out.r.resize( last );
         writeWav( argv[4], out );
-        std::printf( "%s: rendered %s (preset %s)\n", name, argv[4], disp( 5 ).c_str() );
+        std::printf( "%s: rendered %s (preset %s)\n", name, argv[4], disp( 1 ).c_str() );
         return 0;
     }
 
     std::printf( "%s: %d params, latency %d\n", name, e->numParams, e->initialDelay );
     int        fail = 0;
-    const auto rows = choices( 1 ), presets = choices( 5 );
-    std::printf( "  Output (S+K3) %s | Presets (S+K2): ", disp( 0 ).c_str() );
+    const auto presets = choices( 1 );
+    std::printf( "  %s: ", pname( 1 ).c_str() );
     for( auto& p : presets ) std::printf( "%s, ", p.c_str() );
     std::printf( "\n" );
-    for( size_t r = 0; r < rows.size(); ++r )
-    {
-        automates = 0;
-        e->setParameter( e, 1, rows.size() > 1 ? r / float( rows.size() - 1 ) : 0.f );
-        std::printf( "  row %-14s K1 %-16s K2 %-16s K3 %-16s\n", disp( 1 ).c_str(), disp( 2 ).c_str(), disp( 3 ).c_str(), disp( 4 ).c_str() );
-        if( disp( 1 ) != rows[r] ) ++fail, std::printf( "  FAIL: row %zu shows %s\n", r, disp( 1 ).c_str() );
-        if( automates < 3 ) ++fail, std::printf( "  FAIL: host not told about the dials\n" );
-        for( int k = 2; k <= 4; ++k )
-            if( disp( k ).size() > 16 ) std::printf( "  note: long dial text '%s'\n", disp( k ).c_str() );
-    }
-    // a dial keeps its value across a row change; it writes the stored setting
-    if( rows.size() > 1 )
-    {
-        e->setParameter( e, 1, 0.f ), e->setParameter( e, 2, 0.83f );
-        const std::string t = disp( 2 );
-        e->setParameter( e, 1, 1.f ), e->setParameter( e, 1, 0.f );
-        if( std::fabs( e->getParameter( e, 2 ) - 0.83f ) > 2e-2f && disp( 2 ) != t ) ++fail, std::printf( "  FAIL: dial lost its value (%s -> %s)\n", t.c_str(), disp( 2 ).c_str() );
-    }
-    // presets load and show on the dials
+    for( int i = 2; i < e->numParams && i < 18; ++i ) std::printf( "    [%2d] %-14s %s\n", i, pname( i ).c_str(), disp( i ).c_str() );
+    // picking a preset tells the host about every setting (so the knobs show the new values)
     for( size_t p = 0; p < presets.size(); ++p )
     {
-        e->setParameter( e, 5, presets.size() > 1 ? p / float( presets.size() - 1 ) : 0.f );
-        e->setParameter( e, 1, 0.f );
-        if( p < 4 ) std::printf( "  preset %-18s -> %s | %s | %s\n", disp( 5 ).c_str(), disp( 2 ).c_str(), disp( 3 ).c_str(), disp( 4 ).c_str() );
+        automates = 0;
+        e->setParameter( e, 1, presets.size() > 1 ? p / float( presets.size() - 1 ) : 0.f );
+        if( p > 0 && automates < e->numParams - 2 ) ++fail, std::printf( "  FAIL: preset %zu told the host about %d settings\n", p, automates );
     }
-    // save, change, load
+    // save, change, load: everything comes back, and the preset doesn't overwrite tweaks made after it
     {
-        e->setParameter( e, 5, 0.f ), e->setParameter( e, 2, 0.37f ), e->setParameter( e, 1, 1.f ), e->setParameter( e, 3, 0.61f );
+        e->setParameter( e, 1, 0.f ), e->setParameter( e, 2, 0.37f ), e->setParameter( e, 3, 0.61f );
         void*                chunk = nullptr;
         const intptr_t       len   = d( effGetChunk, 0, 0, &chunk );
         std::vector<uint8_t> saved( (uint8_t*)chunk, (uint8_t*)chunk + len );
         std::vector<float>   before( (size_t)e->numParams );
         for( int i = 0; i < e->numParams; ++i ) before[(size_t)i] = e->getParameter( e, i );
-        e->setParameter( e, 5, 1.f ), e->setParameter( e, 1, 0.f ), e->setParameter( e, 2, 0.05f );
+        e->setParameter( e, 1, 1.f ), e->setParameter( e, 2, 0.05f );
         d( effSetChunk, 0, (intptr_t)saved.size(), saved.data() );
         for( int i = 0; i < e->numParams; ++i )
             if( std::fabs( e->getParameter( e, i ) - before[(size_t)i] ) > 2e-3f )
@@ -227,7 +210,7 @@ int main( int argc, char** argv )
     float*             outs[2] = { outL.data(), outR.data() };
     uint32_t           rng     = 12345;
     auto               rnd     = [&] { rng ^= rng << 13, rng ^= rng >> 17, rng ^= rng << 5; return (float)( rng >> 8 ) / 16777216.f; };
-    e->setParameter( e, 5, 0.f );
+    e->setParameter( e, 1, 0.f );
     double ein = 0, eout = 0;
     for( int b = 0; b < 750; ++b )
     {
