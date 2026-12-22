@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBBassPlugin, Bass, "OB Bass", 'O', 'i', 'B', 's', 1110 )
+OBINST_PLUGIN( OBBassPlugin, Bass, "OB Bass", 'O', 'i', 'B', 's', 1200 )

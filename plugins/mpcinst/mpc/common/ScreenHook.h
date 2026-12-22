@@ -18,8 +18,11 @@
 // Holding KNOB FX (0.6 s) opens the screen of the OB plugin playing most recently; KNOB FX closes it. A tap of KNOB FX
 // and SHIFT + KNOB FX stay the app's own. A file "OB Screen off" at the top of the card turns all of this off.
 //
-// How the calls are watched: the app's (and its libraries') imported ioctl and read are pointed at ours, in their
-// GOT tables, when the first OB plugin loads, and put back when the last one unloads. Standard ELF and Linux only,
+// How the calls are watched: the app's (and libdrm's and libasound's) imported ioctl and read are pointed at ours, in
+// their GOT tables, once an OB plugin really plays (never during the app's startup scan of the plugin folder), and put
+// back when the last one unloads; our file then stays in memory. Safety: "OB Screen starting" on the card is removed
+// after 20 s; if it is still there next time, the hooks are skipped once. A crash while hooked is noted in
+// "OB Screen crash.txt" and then handled exactly as the app would have. Standard ELF and Linux only,
 // no Akai code is touched or read; if anything looks unexpected (no page flips seen, atomic modesetting) the screen
 // simply does not open. "OB Screen log.txt" on the card says what was found.
 #pragma once
@@ -40,7 +43,9 @@
 #include <link.h>
 #include <mutex>
 #include <string>
+#include <signal.h>
 #include <sys/ioctl.h>
+#include <ucontext.h>
 #include <sys/mman.h>
 #include <thread>
 #include <unistd.h>
@@ -162,7 +167,8 @@ namespace obscreen
             auto*       sc   = static_cast<Scan*>( data );
             const char* name = info->dlpi_name ? info->dlpi_name : "";
             if( info->dlpi_addr == sc->self ) return 0;                                       // our own plugin
-            if( std::strstr( name, "/libc.so" ) || std::strstr( name, "ld-linux" ) || std::strstr( name, "linux-vdso" ) ) return 0;
+            // only where the app talks to the display and the control surface: the app itself, libdrm, libasound
+            if( *name && !std::strstr( name, "/libdrm.so" ) && !std::strstr( name, "/libasound.so" ) && !getenv( "OB_SCREEN_TEST_SURFACE" ) ) return 0;
             const ElfW( Dyn )* dyn = nullptr;
             for( int i = 0; i < info->dlpi_phnum; ++i )
                 if( info->dlpi_phdr[i].p_type == PT_DYNAMIC ) dyn = (const ElfW( Dyn )*)( info->dlpi_addr + info->dlpi_phdr[i].p_vaddr );
@@ -232,6 +238,8 @@ namespace obscreen
             addLog( std::string( "  hooked " ) + sym + " in " + ( *module ? module : "(the app)" ) + "\n" );
         }
 
+        // The first OB plugin loads: only our own thread starts. Nothing of the app's is touched until a plugin
+        // really plays audio (the app's startup scan of the plugin folder never does), see loop().
         void install()
         {
 #ifdef OBSCREEN_OFF
@@ -240,17 +248,39 @@ namespace obscreen
             realIoctl = (IoctlFn)dlsym( RTLD_DEFAULT, "ioctl" );
             realRead  = (ReadFn)dlsym( RTLD_DEFAULT, "read" );
             if( !realIoctl || !realRead ) { addLog( "no ioctl/read in libc?\n" ); return; }
-            if( access( ( cardRoot() + "/OB Screen off" ).c_str(), F_OK ) == 0 ) { addLog( "\"OB Screen off\" on the card: screens off\n" ); writeLog(); return; }
-            findSurface();
+            running = true;
+            thread  = std::thread( [this] { loop(); } );
+        }
+
+        // from our thread, once a plugin plays
+        void hookUp()
+        {
+            hookTried = true;
+            const std::string root = cardRoot();
+            if( access( ( root + "/OB Screen off" ).c_str(), F_OK ) == 0 ) { addLog( "\"OB Screen off\" on the card: screens off\n" ); writeLog(); return; }
+            // the last time the hooks went in, the app did not live 20 s: skip this once (and try again next time)
+            const std::string mark = root + "/OB Screen starting";
+            if( access( mark.c_str(), F_OK ) == 0 )
+            {
+                unlink( mark.c_str() );
+                addLog( "the app stopped soon after the screen hooks went in last time: skipped once. Remove the plugin or add \"OB Screen off\" if this repeats.\n" );
+                writeLog();
+                return;
+            }
+            if( FILE* f = std::fopen( mark.c_str(), "w" ) ) { std::fputs( "OB screen hooks going in\n", f ); std::fflush( f ); fsync( fileno( f ) ); std::fclose( f ); }
+            markAt = Clock::now();
+            // our code stays in memory for good from now on: an app thread may sit inside our hook (a blocking read)
+            // whenever the plugin is unloaded
             Dl_info me{};
             dladdr( (void*)&Screen::get, &me );
+            if( me.dli_fname ) dlopen( me.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE );
+            findSurface();
             Scan sc{ this, (uintptr_t)me.dli_fbase, {} };
             addLog( "install:\n" );
             dl_iterate_phdr( &Screen::scanModule, &sc );
             for( auto& f : sc.found ) patch( f.at, f.to, f.module.c_str(), f.sym.c_str() );
             hooked = !slots.empty();
-            running = true;
-            thread  = std::thread( [this] { loop(); } );
+            crashWatch( true );
             writeLog();
         }
 
@@ -258,6 +288,11 @@ namespace obscreen
         {
             running = false;
             if( thread.joinable() ) thread.join();
+            unhook();
+        }
+
+        void unhook()
+        {
             for( auto& s : slots )
             {
                 const uintptr_t page = (uintptr_t)s.at & ~(uintptr_t)( getpagesize() - 1 );
@@ -266,13 +301,100 @@ namespace obscreen
                 if( now == (void*)&Screen::hookIoctl || now == (void*)&Screen::hookRead ) __atomic_store_n( s.at, s.old, __ATOMIC_RELEASE );
                 if( !( s.prot & PROT_WRITE ) ) mprotect( (void*)page, getpagesize(), s.prot );
             }
+            const bool was = hooked;
             slots.clear();
             hooked = false;
-            // a call may still be inside our hook: wait until none is, so the plugin can be unloaded safely
+            crashWatch( false );
             for( int i = 0; i < 2000 && inFlight.load() > 0; ++i ) usleep( 1000 );
-            usleep( 20000 );
             freeBuffers();
-            writeLog();
+            if( was ) writeLog();
+        }
+
+        // ---- if the app crashes while we are hooked in, say where (the log on the card), then let it crash as before
+        static constexpr int kSigs[5] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+        struct sigaction oldAct[5]{};
+        bool             watching = false;
+        int              crashFd  = -1;
+        uintptr_t        selfLo = 0, selfHi = 0;
+
+        void crashWatch( bool on )
+        {
+            if( on && !watching )
+            {
+                const std::string p = cardRoot() + "/OB Screen crash.txt";
+                crashFd = open( p.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644 );
+                selfRange();
+                for( int i = 0; i < 5; ++i )
+                {
+                    struct sigaction a{};
+                    a.sa_sigaction = &Screen::onCrash;
+                    a.sa_flags     = SA_SIGINFO | SA_ONSTACK;
+                    sigemptyset( &a.sa_mask );
+                    sigaction( kSigs[i], &a, &oldAct[i] );
+                }
+                watching = true;
+            }
+            else if( !on && watching )
+            {
+                for( int i = 0; i < 5; ++i )
+                {
+                    struct sigaction now{};
+                    sigaction( kSigs[i], nullptr, &now );
+                    if( ( now.sa_flags & SA_SIGINFO ) && now.sa_sigaction == &Screen::onCrash ) sigaction( kSigs[i], &oldAct[i], nullptr );
+                }
+                watching = false;
+            }
+        }
+
+        static int selfPhdr( dl_phdr_info* info, size_t, void* data )
+        {
+            auto* s = static_cast<Screen*>( data );
+            Dl_info me{};
+            if( !dladdr( (void*)&Screen::get, &me ) || info->dlpi_addr != (uintptr_t)me.dli_fbase ) return 0;
+            for( int i = 0; i < info->dlpi_phnum; ++i )
+                if( info->dlpi_phdr[i].p_type == PT_LOAD )
+                {
+                    const uintptr_t lo = info->dlpi_addr + info->dlpi_phdr[i].p_vaddr, hi = lo + info->dlpi_phdr[i].p_memsz;
+                    if( !s->selfLo || lo < s->selfLo ) s->selfLo = lo;
+                    if( hi > s->selfHi ) s->selfHi = hi;
+                }
+            return 1;
+        }
+        void selfRange() { selfLo = selfHi = 0; dl_iterate_phdr( &Screen::selfPhdr, this ); }
+
+        static void putHex( char*& o, const char* label, uint64_t v )
+        {
+            while( *label ) *o++ = *label++;
+            *o++ = '0', *o++ = 'x';
+            for( int i = 15; i >= 0; --i ) *o++ = "0123456789abcdef"[( v >> ( i * 4 ) ) & 15];
+        }
+
+        static void onCrash( int sig, siginfo_t* si, void* uc )
+        {
+            Screen& s = get();
+            uint64_t pc = 0, lr = 0;
+#if defined( __aarch64__ )
+            pc = ( (ucontext_t*)uc )->uc_mcontext.pc, lr = ( (ucontext_t*)uc )->uc_mcontext.regs[30];
+#elif defined( __x86_64__ )
+            pc = (uint64_t)( (ucontext_t*)uc )->uc_mcontext.gregs[REG_RIP];
+#endif
+            char  b[400];
+            char* o = b;
+            putHex( o, "CRASH signal ", (uint64_t)sig );
+            putHex( o, " addr ", (uint64_t)(uintptr_t)( si ? si->si_addr : nullptr ) );
+            putHex( o, " pc ", pc );
+            putHex( o, " lr ", lr );
+            putHex( o, " ob ", s.selfLo );
+            putHex( o, "-", s.selfHi );
+            putHex( o, " pc-in-ob ", pc >= s.selfLo && pc < s.selfHi ? pc - s.selfLo : ~0ull );
+            putHex( o, " lr-in-ob ", lr >= s.selfLo && lr < s.selfHi ? lr - s.selfLo : ~0ull );
+            putHex( o, " atomics ", (uint64_t)s.seenAtomic.load() );
+            putHex( o, " step ", (uint64_t)s.step.load() );
+            *o++ = '\n';
+            if( s.crashFd >= 0 ) { (void)!write( s.crashFd, b, (size_t)( o - b ) ); fsync( s.crashFd ); }
+            // hand the signal on as if we were never here
+            for( int i = 0; i < 5; ++i )
+                if( kSigs[i] == sig ) sigaction( sig, &s.oldAct[i], nullptr );
         }
 
         void findSurface()
@@ -314,7 +436,7 @@ namespace obscreen
         {
             InFlight f( inFlight );
             if( _IOC_TYPE( req ) != DRM_IOCTL_BASE ) return realIoctl( fd, req, arg );
-            if( req == DRM_IOCTL_MODE_ATOMIC ) return onAtomic( fd, req, static_cast<drm_mode_atomic*>( arg ) );
+            if( req == DRM_IOCTL_MODE_ATOMIC ) { step = 1; const int r = onAtomic( fd, req, static_cast<drm_mode_atomic*>( arg ) ); step = 0; return r; }
             if( req == DRM_IOCTL_MODE_DIRTYFB ) ++seenDirty;
             if( req != DRM_IOCTL_MODE_PAGE_FLIP && req != DRM_IOCTL_MODE_SETCRTC ) return realIoctl( fd, req, arg );
 
@@ -550,6 +672,14 @@ namespace obscreen
             const auto started = Clock::now();
             while( running )
             {
+                if( !hookTried && playing.load() ) hookUp();
+                if( hooked && markAt != Clock::time_point{} && Clock::now() - markAt > std::chrono::seconds( 20 ) )
+                {
+                    unlink( ( cardRoot() + "/OB Screen starting" ).c_str() );
+                    markAt = Clock::time_point{};
+                    addLog( "20 s fine with the hooks in\n" );
+                    writeLog();
+                }
                 const int cmd = command.exchange( 0 );
                 if( cmd == 1 ) { { std::lock_guard<std::mutex> g( clientsLock ); openScreen( playing.load() ); } writeLog(); }
                 if( cmd == 2 ) { { std::lock_guard<std::mutex> g( clientsLock ); closeScreen(); } writeLog(); }
@@ -572,7 +702,7 @@ namespace obscreen
                     if( flipTo( bufs[back].fb ) ) { shownFb = bufs[back].fb; back ^= 1; }
                     else { addLog( "closing: flip failed\n" ); std::lock_guard<std::mutex> cl( clientsLock ); closeScreen(); writeLog(); }
                 }
-                if( Clock::now() - lastLog > std::chrono::seconds( 5 ) && Clock::now() - started < std::chrono::minutes( 5 ) ) { writeLog(); lastLog = Clock::now(); }
+                if( hooked && Clock::now() - lastLog > std::chrono::seconds( Clock::now() - started < std::chrono::minutes( 1 ) ? 1 : 5 ) && Clock::now() - started < std::chrono::minutes( 5 ) ) { writeLog(); lastLog = Clock::now(); }
                 usleep( 15000 ); // ~60 pictures a second at most
             }
             if( active.load() ) closeScreen();
@@ -646,7 +776,9 @@ namespace obscreen
             if( fd >= 0 && fd == drmFd )
             {
                 // the app reading its display events: a flip-done means its flip is over
+                step = 2;
                 const ssize_t r = realRead( fd, buf, n );
+                step = 3;
                 for( ssize_t at = 0; r > 0 && at + 8 <= r; )
                 {
                     uint32_t type, len;
@@ -655,6 +787,7 @@ namespace obscreen
                     if( len < 8 ) break;
                     at += len;
                 }
+                step = 0;
                 return r;
             }
             if( !isSurface( fd ) || n == 0 ) return realRead( fd, buf, n );
@@ -733,9 +866,9 @@ namespace obscreen
         {
             const std::string p = cardRoot();
             if( p.empty() ) return;
-            char b[256];
-            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d, atomic plane %u\n",
-                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load(), plane );
+            char b[400];
+            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d, atomic plane %u, step %d\n",
+                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load(), plane, step.load() );
             std::string text;
             { std::lock_guard<std::mutex> g( logLock ); text = "OB Screen log\n" + log + b; }
             const std::string path = p + "/OB Screen log.txt";
@@ -749,7 +882,9 @@ namespace obscreen
         std::vector<Slot>       slots;
         IoctlFn                 realIoctl = nullptr;
         ReadFn                  realRead = nullptr;
-        bool                    hooked = false;
+        bool                    hooked = false, hookTried = false;
+        Clock::time_point       markAt{};
+        std::atomic<int>        step{ 0 };
         std::atomic<int>        inFlight{ 0 }, command{ 0 };
         std::atomic<int>        seenFlips{ 0 }, seenSetCrtc{ 0 }, seenDirty{ 0 }, seenAtomic{ 0 }, appFlipErrors{ 0 };
         std::atomic<bool>       appFlipPending{ false };

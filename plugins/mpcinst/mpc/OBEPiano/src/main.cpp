@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBEPianoPlugin, EPiano, "OB E-Piano", 'O', 'i', 'E', 'p', 1110 )
+OBINST_PLUGIN( OBEPianoPlugin, EPiano, "OB E-Piano", 'O', 'i', 'E', 'p', 1200 )

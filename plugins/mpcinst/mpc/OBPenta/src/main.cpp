@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBPentaPlugin, Penta, "OB Penta", 'O', 'i', 'P', 'e', 1110 )
+OBINST_PLUGIN( OBPentaPlugin, Penta, "OB Penta", 'O', 'i', 'P', 'e', 1200 )
