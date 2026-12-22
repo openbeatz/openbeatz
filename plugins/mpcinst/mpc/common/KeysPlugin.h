@@ -257,6 +257,7 @@ namespace obinst
             const float* inR = ctx.numInputs > 1 && ctx.inputs ? ctx.inputs[1] : inL;
             if( !L ) return;
             obscreen::Screen::get().playingNow( this );
+            if( !played.exchange( true ) ) buildCv.notify_all(); // first real use: the builder may start now
             // in place: keep the input before writing the output
             for( int f = 0; f < n; ++f ) dryL[(size_t)f] = inL ? inL[f] : 0.f, dryR[(size_t)f] = inR ? inR[f] : 0.f;
 
@@ -313,7 +314,9 @@ namespace obinst
             buildCv.wait_for( g, std::chrono::milliseconds( 400 ), [this] { return stopping; } );
             while( !stopping )
             {
-                if( std::fabs( wantRate - builtRate ) > 0.5 )
+                // Nothing is built (and no sound bank is read) until the app really plays us: the app also makes
+                // plugins it only looks at (its startup scan), and nine banks at once would not fit in memory.
+                if( played && std::fabs( wantRate - builtRate ) > 0.5 )
                 {
                     const double r = wantRate;
                     g.unlock();
@@ -321,7 +324,7 @@ namespace obinst
                     g.lock();
                     continue;
                 }
-                buildCv.wait( g );
+                buildCv.wait_for( g, std::chrono::milliseconds( 200 ) );
             }
         }
 
@@ -408,7 +411,7 @@ namespace obinst
         std::condition_variable buildCv;
         bool                  stopping = false;
         std::thread           builder;
-        std::atomic<bool>     busy{ false }, everSet{ false };
+        std::atomic<bool>     busy{ false }, everSet{ false }, played{ false };
         std::vector<float>    dryL = std::vector<float>( 8192 ), dryR = std::vector<float>( 8192 );
         std::vector<float>    wl = std::vector<float>( 256 ), wr = std::vector<float>( 256 ), voice = std::vector<float>( 256 );
     };
