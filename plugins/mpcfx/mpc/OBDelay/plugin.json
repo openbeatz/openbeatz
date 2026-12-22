@@ -1,0 +1,47 @@
+{
+  "name": "OB Delay",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObDl",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Delay",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Time"
+    },
+    {
+      "parameter": 3,
+      "label": "Feedback"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 7,
+      "label": "High Cut"
+    },
+    {
+      "parameter": 8,
+      "label": "Wobble"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-delay-arm32.so",
+  "file64": "VST/ob-delay-arm64.so",
+  "description": "Tempo delay: ping-pong, stereo or mono, low/high cut, tape wobble and drive in the repeats. Knobs: Time, Feedback, Mix; with SHIFT: High Cut, Wobble, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

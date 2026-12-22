@@ -1,0 +1,47 @@
+{
+  "name": "OB Mic Pre",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObMp",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Mic Pre",
+  "knobs": [
+    {
+      "parameter": 3,
+      "label": "Drive"
+    },
+    {
+      "parameter": 4,
+      "label": "Comp"
+    },
+    {
+      "parameter": 5,
+      "label": "Level"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 9,
+      "label": "Reverb"
+    },
+    {
+      "parameter": 11,
+      "label": "Echo"
+    }
+  ],
+  "file32": "VST/ob-mic-pre-arm32.so",
+  "file64": "VST/ob-mic-pre-arm64.so",
+  "description": "Mic preamps (Valve, British, American, Clean) with opto comp, de-esser, reverb and echo. Best on Input FX. Knobs: Drive, Comp, Level; with SHIFT: Sound, Reverb, Echo.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

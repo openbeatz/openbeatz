@@ -1,0 +1,47 @@
+{
+  "name": "OB Drive",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObDr",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Drive",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Drive"
+    },
+    {
+      "parameter": 3,
+      "label": "Tone"
+    },
+    {
+      "parameter": 4,
+      "label": "Level"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Type"
+    },
+    {
+      "parameter": 7,
+      "label": "Mix"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-drive-arm32.so",
+  "file64": "VST/ob-drive-arm64.so",
+  "description": "Tube, tape, fuzz or wave-fold drive with tone, level, low cut, mix, bias and EQ. Knobs: Drive, Tone, Level; with SHIFT: Type, Mix, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

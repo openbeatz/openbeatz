@@ -1,0 +1,47 @@
+{
+  "name": "OB Reverb",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObRv",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Reverb",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Size"
+    },
+    {
+      "parameter": 3,
+      "label": "Tone"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Pre-dly"
+    },
+    {
+      "parameter": 6,
+      "label": "Low Cut"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-reverb-arm32.so",
+  "file64": "VST/ob-reverb-arm64.so",
+  "description": "Room to hall to cloud reverb: size, tone, pre-delay, low cut, width, motion, diffusion, ducking. Knobs: Size, Tone, Mix; with SHIFT: Pre-dly, Low Cut, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

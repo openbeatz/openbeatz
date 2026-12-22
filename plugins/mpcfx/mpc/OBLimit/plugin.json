@@ -1,0 +1,47 @@
+{
+  "name": "OB Limit",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObLm",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Limit",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Push"
+    },
+    {
+      "parameter": 3,
+      "label": "Release"
+    },
+    {
+      "parameter": 4,
+      "label": "Ceiling"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Clip"
+    },
+    {
+      "parameter": 6,
+      "label": "Link"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-limit-arm32.so",
+  "file64": "VST/ob-limit-arm64.so",
+  "description": "Peak limiter: push, release, ceiling, soft clip, stereo link. Knobs: Push, Release, Ceiling; with SHIFT: Clip, Link, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

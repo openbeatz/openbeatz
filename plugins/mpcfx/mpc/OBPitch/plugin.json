@@ -1,0 +1,47 @@
+{
+  "name": "OB Pitch",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObPi",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Pitch",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Semis"
+    },
+    {
+      "parameter": 3,
+      "label": "Fine"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 6,
+      "label": "Voice 2"
+    },
+    {
+      "parameter": 7,
+      "label": "V2 Level"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-pitch-arm32.so",
+  "file64": "VST/ob-pitch-arm64.so",
+  "description": "Pitch shifter: +/-12 semitones, fine, grain size, a second voice for harmonies. Knobs: Semis, Fine, Mix; with SHIFT: Voice 2, V2 Level, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

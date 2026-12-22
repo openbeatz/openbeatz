@@ -1,0 +1,47 @@
+{
+  "name": "OB Amp",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObAm",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Amp",
+  "knobs": [
+    {
+      "parameter": 3,
+      "label": "Gain"
+    },
+    {
+      "parameter": 6,
+      "label": "Treble"
+    },
+    {
+      "parameter": 7,
+      "label": "Level"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 8,
+      "label": "Spring"
+    },
+    {
+      "parameter": 5,
+      "label": "Mid"
+    }
+  ],
+  "file32": "VST/ob-amp-arm32.so",
+  "file64": "VST/ob-amp-arm64.so",
+  "description": "Tube guitar and bass amps (Clean, Warm, Drive, Bass) with spring reverb, trem, pedals (gate, comp, drive, auto-wah) and speaker cabinets. Best on Input FX. Knobs: Gain, Treble, Level; with SHIFT: Sound, Spring, Mid.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

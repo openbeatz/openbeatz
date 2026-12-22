@@ -1,0 +1,47 @@
+{
+  "name": "OB Beat FX",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObBx",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Beat FX",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Stop"
+    },
+    {
+      "parameter": 3,
+      "label": "Repeat"
+    },
+    {
+      "parameter": 4,
+      "label": "Reverse"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Gate"
+    },
+    {
+      "parameter": 6,
+      "label": "Sweep"
+    },
+    {
+      "parameter": 1,
+      "label": "Setup"
+    }
+  ],
+  "file32": "VST/ob-beat-fx-arm32.so",
+  "file64": "VST/ob-beat-fx-arm64.so",
+  "description": "Beat tricks from the knobs: stop/spin-up, repeat (1/4 to 1/32, triplets, pitch fall/rise), reverse, gate and a sweep filter, in time. Knobs: Stop, Repeat, Reverse; with SHIFT: Gate, Sweep, Setup.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

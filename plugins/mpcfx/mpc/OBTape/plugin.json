@@ -1,0 +1,47 @@
+{
+  "name": "OB Tape",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObTp",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Tape",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Drive"
+    },
+    {
+      "parameter": 3,
+      "label": "Wow"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Warmth"
+    },
+    {
+      "parameter": 6,
+      "label": "Hiss"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-tape-arm32.so",
+  "file64": "VST/ob-tape-arm64.so",
+  "description": "Warm tape: saturation, wow, head bump, hiss. Knobs: Drive, Wow, Mix; with SHIFT: Warmth, Hiss, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

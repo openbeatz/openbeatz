@@ -1,0 +1,47 @@
+{
+  "name": "OB Rack",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObRk",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Rack",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Slot 1"
+    },
+    {
+      "parameter": 3,
+      "label": "Slot 2"
+    },
+    {
+      "parameter": 4,
+      "label": "Slot 3"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Chain"
+    },
+    {
+      "parameter": 5,
+      "label": "Slot 4"
+    },
+    {
+      "parameter": 6,
+      "label": "Mix"
+    }
+  ],
+  "file32": "VST/ob-rack-arm32.so",
+  "file64": "VST/ob-rack-arm64.so",
+  "description": "Four OB effects in a chain: pick the effect in each slot, then reach all of its settings row by row. Presets are whole chains. Knobs: Slot 1, Slot 2, Slot 3; with SHIFT: Chain, Slot 4, Mix.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

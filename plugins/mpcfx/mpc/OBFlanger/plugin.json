@@ -1,0 +1,47 @@
+{
+  "name": "OB Flanger",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObFg",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Flanger",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Rate"
+    },
+    {
+      "parameter": 3,
+      "label": "Depth"
+    },
+    {
+      "parameter": 4,
+      "label": "Feedback"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Manual"
+    },
+    {
+      "parameter": 7,
+      "label": "Mix"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-flanger-arm32.so",
+  "file64": "VST/ob-flanger-arm64.so",
+  "description": "Flanger with +/- feedback, manual, width, mix. Knobs: Rate, Depth, Feedback; with SHIFT: Manual, Mix, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

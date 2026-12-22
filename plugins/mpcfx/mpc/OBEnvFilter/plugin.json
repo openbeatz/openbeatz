@@ -1,0 +1,47 @@
+{
+  "name": "OB Env Filter",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObEf",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Env Filte",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Sense"
+    },
+    {
+      "parameter": 3,
+      "label": "Reso"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Range"
+    },
+    {
+      "parameter": 6,
+      "label": "Speed"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-env-filter-arm32.so",
+  "file64": "VST/ob-env-filter-arm64.so",
+  "description": "Funk auto-wah: the harder you play, the more it opens. Knobs: Sense, Reso, Mix; with SHIFT: Range, Speed, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

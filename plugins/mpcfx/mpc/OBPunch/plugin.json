@@ -1,0 +1,47 @@
+{
+  "name": "OB Punch",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObPn",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Punch",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Punch"
+    },
+    {
+      "parameter": 3,
+      "label": "Body"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 5,
+      "label": "Grit"
+    },
+    {
+      "parameter": 0,
+      "label": "Output"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-punch-arm32.so",
+  "file64": "VST/ob-punch-arm64.so",
+  "description": "Drum punch: smack, body and grit, level-matched. Knobs: Punch, Body, Mix; with SHIFT: Grit, Output, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

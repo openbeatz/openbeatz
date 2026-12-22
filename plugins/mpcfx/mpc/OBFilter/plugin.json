@@ -1,0 +1,47 @@
+{
+  "name": "OB Filter",
+  "manufacturer": "OpenBeatz",
+  "version": "1.1.1",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "ObFl",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Filter",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Sweep"
+    },
+    {
+      "parameter": 3,
+      "label": "Reso"
+    },
+    {
+      "parameter": 4,
+      "label": "Drive"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 6,
+      "label": "LFO"
+    },
+    {
+      "parameter": 7,
+      "label": "LFO Dep"
+    },
+    {
+      "parameter": 1,
+      "label": "Preset"
+    }
+  ],
+  "file32": "VST/ob-filter-arm32.so",
+  "file64": "VST/ob-filter-arm64.so",
+  "description": "DJ-style filter: left = low-pass, middle = open, right = high-pass. Resonance, drive, 12/24 dB slope, tempo LFO and envelope. Knobs: Sweep, Reso, Drive; with SHIFT: LFO, LFO Dep, Preset.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}
