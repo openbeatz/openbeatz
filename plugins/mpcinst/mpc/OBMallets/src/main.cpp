@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBMalletsPlugin, Mallets, "OB Mallets", 'O', 'i', 'M', 'l', 1210 )
+OBINST_PLUGIN( OBMalletsPlugin, Mallets, "OB Mallets", 'O', 'i', 'M', 'l', 1220 )

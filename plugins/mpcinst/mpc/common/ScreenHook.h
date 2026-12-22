@@ -129,6 +129,8 @@ namespace obscreen
         // ---- the hooks (called from the app's threads) ----
         static int hookIoctl( int fd, unsigned long req, void* arg ) { return get().onIoctl( fd, req, arg ); }
         static ssize_t hookRead( int fd, void* buf, size_t n ) { return get().onRead( fd, buf, n ); }
+        // the "checked" read a program built with _FORTIFY_SOURCE calls instead of read
+        static ssize_t hookReadChk( int fd, void* buf, size_t n, size_t room ) { return get().onRead( fd, buf, n < room ? n : room ); }
 
     private:
         Screen() = default;
@@ -198,7 +200,8 @@ namespace obscreen
                     if( type != kJumpSlot && type != kGlobDat ) continue;
                     const ElfW( Sym )& sym = ( (const ElfW( Sym )*)symtab )[ELF64_R_SYM( r.r_info )];
                     const char* sn = (const char*)( strtab + sym.st_name );
-                    void*       to = !std::strcmp( sn, "ioctl" ) ? (void*)&Screen::hookIoctl : !std::strcmp( sn, "read" ) ? (void*)&Screen::hookRead : nullptr;
+                    void*       to = !std::strcmp( sn, "ioctl" ) ? (void*)&Screen::hookIoctl : !std::strcmp( sn, "read" ) ? (void*)&Screen::hookRead
+                                        : !std::strcmp( sn, "__read_chk" ) ? (void*)&Screen::hookReadChk : nullptr;
                     if( !to ) continue;
                     // patched after the walk: dladdr() inside dl_iterate_phdr's callback would deadlock the loader
                     sc->found.push_back( { (void**)( info->dlpi_addr + r.r_offset ), to, name, sn } );
@@ -229,7 +232,7 @@ namespace obscreen
             if( old && dladdr( old, &di ) && di.dli_fname && !std::strstr( di.dli_fname, "/libc.so" ) && di.dli_sname && !std::strcmp( di.dli_sname, sym ) )
             {
                 if( to == (void*)&Screen::hookIoctl ) realIoctl = (IoctlFn)old;
-                else realRead = (ReadFn)old;
+                else if( to == (void*)&Screen::hookRead ) realRead = (ReadFn)old;
                 addLog( std::string( "  chained to " ) + sym + " in " + di.dli_fname + "\n" );
             }
             __atomic_store_n( at, to, __ATOMIC_RELEASE );
@@ -298,7 +301,7 @@ namespace obscreen
                 const uintptr_t page = (uintptr_t)s.at & ~(uintptr_t)( getpagesize() - 1 );
                 if( !( s.prot & PROT_WRITE ) ) mprotect( (void*)page, getpagesize(), s.prot | PROT_WRITE );
                 void* now = __atomic_load_n( s.at, __ATOMIC_ACQUIRE );
-                if( now == (void*)&Screen::hookIoctl || now == (void*)&Screen::hookRead ) __atomic_store_n( s.at, s.old, __ATOMIC_RELEASE );
+                if( now == (void*)&Screen::hookIoctl || now == (void*)&Screen::hookRead || now == (void*)&Screen::hookReadChk ) __atomic_store_n( s.at, s.old, __ATOMIC_RELEASE );
                 if( !( s.prot & PROT_WRITE ) ) mprotect( (void*)page, getpagesize(), s.prot );
             }
             const bool was = hooked;
@@ -790,6 +793,7 @@ namespace obscreen
                 step = 0;
                 return r;
             }
+            ++readsSeen;
             if( !isSurface( fd ) || n == 0 ) return realRead( fd, buf, n );
             uint8_t* b   = static_cast<uint8_t*>( buf );
             size_t   out = 0;
@@ -808,6 +812,13 @@ namespace obscreen
                 if( r <= 0 ) return r; // the port's own answer, as it is
                 {
                     std::lock_guard<std::mutex> g( parseLock );
+                    surfaceBytes += (int)r;
+                    for( ssize_t i = 0; i < r && firstBytes.size() < 96; ++i )
+                    {
+                        char h[4];
+                        std::snprintf( h, sizeof h, "%02X ", tmp[i] );
+                        firstBytes += h;
+                    }
                     auto emit = [&]( uint8_t x ) {
                         if( out < n ) b[out++] = x;
                         else if( pendTail < sizeof pend ) pend[pendTail++] = x;
@@ -867,10 +878,12 @@ namespace obscreen
             const std::string p = cardRoot();
             if( p.empty() ) return;
             char b[400];
-            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d, atomic plane %u, step %d\n",
-                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load(), plane, step.load() );
+            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d, atomic plane %u, step %d, button bytes %d\n",
+                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load(), plane, step.load(), surfaceBytes.load() );
             std::string text;
-            { std::lock_guard<std::mutex> g( logLock ); text = "OB Screen log\n" + log + b; }
+            std::string fb;
+            { std::lock_guard<std::mutex> g( parseLock ); fb = firstBytes; }
+            { std::lock_guard<std::mutex> g( logLock ); text = "OB Screen log\n" + log + b + "reads seen " + std::to_string( readsSeen.load() ) + ", first button bytes: " + fb + "\n"; }
             const std::string path = p + "/OB Screen log.txt";
             if( FILE* f = std::fopen( path.c_str(), "w" ) ) { std::fwrite( text.data(), 1, text.size(), f ); std::fflush( f ); fsync( fileno( f ) ); std::fclose( f ); }
         }
@@ -884,7 +897,9 @@ namespace obscreen
         ReadFn                  realRead = nullptr;
         bool                    hooked = false, hookTried = false;
         Clock::time_point       markAt{};
-        std::atomic<int>        step{ 0 };
+        std::atomic<int>        step{ 0 }, surfaceBytes{ 0 };
+        std::string             firstBytes;
+        std::atomic<int>        readsSeen{ 0 };
         std::atomic<int>        inFlight{ 0 }, command{ 0 };
         std::atomic<int>        seenFlips{ 0 }, seenSetCrtc{ 0 }, seenDirty{ 0 }, seenAtomic{ 0 }, appFlipErrors{ 0 };
         std::atomic<bool>       appFlipPending{ false };
