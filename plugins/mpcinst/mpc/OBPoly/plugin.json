@@ -1,0 +1,47 @@
+{
+  "name": "OB Poly",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiPo",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Poly",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Cutoff"
+    },
+    {
+      "parameter": 3,
+      "label": "Reso"
+    },
+    {
+      "parameter": 4,
+      "label": "Env"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 9,
+      "label": "Space"
+    },
+    {
+      "parameter": 13,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-poly-arm32.so",
+  "file64": "VST/ob-poly-arm64.so",
+  "description": "Warm 80s-style poly synth. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Cutoff, Reso, Env; with SHIFT: Sound, Space, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

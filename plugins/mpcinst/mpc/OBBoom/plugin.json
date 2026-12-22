@@ -1,0 +1,47 @@
+{
+  "name": "OB Boom",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiBm",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Boom",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Decay"
+    },
+    {
+      "parameter": 3,
+      "label": "Punch"
+    },
+    {
+      "parameter": 4,
+      "label": "Drive"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 5,
+      "label": "Tone"
+    },
+    {
+      "parameter": 16,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-boom-arm32.so",
+  "file64": "VST/ob-boom-arm64.so",
+  "description": "808-style bass. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Decay, Punch, Drive; with SHIFT: Sound, Tone, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

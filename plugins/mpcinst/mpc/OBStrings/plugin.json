@@ -1,0 +1,47 @@
+{
+  "name": "OB Strings",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiSt",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Strings",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Attack"
+    },
+    {
+      "parameter": 3,
+      "label": "Release"
+    },
+    {
+      "parameter": 5,
+      "label": "Ensemble"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 6,
+      "label": "Phaser"
+    },
+    {
+      "parameter": 9,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-strings-arm32.so",
+  "file64": "VST/ob-strings-arm64.so",
+  "description": "String machine. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Attack, Release, Ensemble; with SHIFT: Sound, Phaser, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

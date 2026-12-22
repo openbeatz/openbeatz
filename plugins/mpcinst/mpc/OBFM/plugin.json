@@ -1,0 +1,47 @@
+{
+  "name": "OB FM",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiFm",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB FM",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Tone"
+    },
+    {
+      "parameter": 4,
+      "label": "Decay"
+    },
+    {
+      "parameter": 6,
+      "label": "Warmth"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 7,
+      "label": "Chorus"
+    },
+    {
+      "parameter": 5,
+      "label": "Release"
+    }
+  ],
+  "file32": "VST/ob-fm-arm32.so",
+  "file64": "VST/ob-fm-arm64.so",
+  "description": "6-operator FM synth. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Tone, Decay, Warmth; with SHIFT: Sound, Chorus, Release.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

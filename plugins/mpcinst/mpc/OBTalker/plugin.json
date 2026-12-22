@@ -1,0 +1,47 @@
+{
+  "name": "OB Talker",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiTk",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Talker",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Buzz"
+    },
+    {
+      "parameter": 3,
+      "label": "Formant"
+    },
+    {
+      "parameter": 8,
+      "label": "Dry Vox"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 10,
+      "label": "Mode"
+    },
+    {
+      "parameter": 9,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-talker-arm32.so",
+  "file64": "VST/ob-talker-arm64.so",
+  "description": "Talk box / vocoder: use in Input FX, sing into the mic and play the keys. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Buzz, Formant, Dry Vox; with SHIFT: Sound, Mode, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

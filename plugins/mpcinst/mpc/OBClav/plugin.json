@@ -1,0 +1,47 @@
+{
+  "name": "OB Clav",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiCl",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Clav",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Pickup"
+    },
+    {
+      "parameter": 3,
+      "label": "Tip"
+    },
+    {
+      "parameter": 4,
+      "label": "Mute"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 5,
+      "label": "Bright"
+    },
+    {
+      "parameter": 13,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-clav-arm32.so",
+  "file64": "VST/ob-clav-arm64.so",
+  "description": "Funk clav model. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Pickup, Tip, Mute; with SHIFT: Sound, Bright, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

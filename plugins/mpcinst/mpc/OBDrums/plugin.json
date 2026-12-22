@@ -1,0 +1,47 @@
+{
+  "name": "OB Drums",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiDr",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Drums",
+  "knobs": [
+    {
+      "parameter": 3,
+      "label": "Kick Dcy"
+    },
+    {
+      "parameter": 4,
+      "label": "Snappy"
+    },
+    {
+      "parameter": 5,
+      "label": "Hat Dcy"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 7,
+      "label": "Drive"
+    },
+    {
+      "parameter": 9,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-drums-arm32.so",
+  "file64": "VST/ob-drums-arm64.so",
+  "description": "Drum synth on notes 36-51 (listens to every MIDI channel). An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Kick Dcy, Snappy, Hat Dcy; with SHIFT: Sound, Drive, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

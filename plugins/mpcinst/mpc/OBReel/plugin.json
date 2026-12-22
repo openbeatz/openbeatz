@@ -1,0 +1,47 @@
+{
+  "name": "OB Reel",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiRl",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Reel",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Blend"
+    },
+    {
+      "parameter": 3,
+      "label": "Tone"
+    },
+    {
+      "parameter": 4,
+      "label": "Wow"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 10,
+      "label": "Room"
+    },
+    {
+      "parameter": 13,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-reel-arm32.so",
+  "file64": "VST/ob-reel-arm64.so",
+  "description": "Tape-replay keyboard: strings, flutes, choir. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Blend, Tone, Wow; with SHIFT: Sound, Room, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

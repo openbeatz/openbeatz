@@ -1,0 +1,47 @@
+{
+  "name": "OB Piano",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiPn",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Piano",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Tone"
+    },
+    {
+      "parameter": 3,
+      "label": "Felt"
+    },
+    {
+      "parameter": 5,
+      "label": "Room"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 6,
+      "label": "Lofi"
+    },
+    {
+      "parameter": 7,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-piano-arm32.so",
+  "file64": "VST/ob-piano-arm64.so",
+  "description": "Acoustic grand. Needs piano.obzpiano in \"OB Loops/Instruments\" on the card. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Tone, Felt, Room; with SHIFT: Sound, Lofi, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

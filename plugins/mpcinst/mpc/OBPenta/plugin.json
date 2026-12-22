@@ -1,0 +1,47 @@
+{
+  "name": "OB Penta",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiPe",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Penta",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Cutoff"
+    },
+    {
+      "parameter": 3,
+      "label": "Reso"
+    },
+    {
+      "parameter": 4,
+      "label": "Filt Env"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 12,
+      "label": "Space"
+    },
+    {
+      "parameter": 13,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-penta-arm32.so",
+  "file64": "VST/ob-penta-arm64.so",
+  "description": "Classic 2-oscillator poly synth. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Cutoff, Reso, Filt Env; with SHIFT: Sound, Space, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}

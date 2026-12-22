@@ -1,0 +1,47 @@
+{
+  "name": "OB Mono",
+  "manufacturer": "OpenBeatz",
+  "version": "1.0.0",
+  "sdk-version": "1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "OiMo",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "OB Mono",
+  "knobs": [
+    {
+      "parameter": 2,
+      "label": "Cutoff"
+    },
+    {
+      "parameter": 3,
+      "label": "Emphasis"
+    },
+    {
+      "parameter": 4,
+      "label": "Contour"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 1,
+      "label": "Sound"
+    },
+    {
+      "parameter": 5,
+      "label": "Drive"
+    },
+    {
+      "parameter": 13,
+      "label": "Volume"
+    }
+  ],
+  "file32": "VST/ob-mono-arm32.so",
+  "file64": "VST/ob-mono-arm64.so",
+  "description": "70s-style mono bass/lead synth. An OpenBeatz instrument for the MPC Sample: load it in Input FX (Monitor On) or Knob FX and play it from a MIDI keyboard. Knobs: Cutoff, Emphasis, Contour; with SHIFT: Sound, Drive, Volume.",
+  "author": "OpenBeatz",
+  "url": "",
+  "license": "AGPL-3.0-or-later"
+}
