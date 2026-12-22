@@ -60,7 +60,9 @@ namespace obscreen
     constexpr unsigned kJumpSlot = R_X86_64_JUMP_SLOT, kGlobDat = R_X86_64_GLOB_DAT; // the desktop test host
 #else
     constexpr unsigned kJumpSlot = ~0u, kGlobDat = ~0u; // 32-bit MPCs: no screen (they have plugin screens of their own)
+#ifndef OBSCREEN_OFF
 #define OBSCREEN_OFF 1
+#endif
 #endif
 
     // ------------------------------------------------------------------ what a plugin gives the screen

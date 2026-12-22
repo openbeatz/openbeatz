@@ -18,6 +18,13 @@
 
 #include "mpc_plugin.h"
 #include "SeqMidi.h"
+// Own screens on the stock MPC Sample were tried (1.0-1.2, 2026-12-22) and dropped: the stock controls and screen are
+// used. The screen code is compiled out unless OBINST_WITH_SCREEN is defined, so nothing of the app's is touched.
+#ifndef OBINST_WITH_SCREEN
+#ifndef OBSCREEN_OFF
+#define OBSCREEN_OFF 1
+#endif
+#endif
 #include "ScreenUI.h"
 #include "obloops/keys.h"
 
