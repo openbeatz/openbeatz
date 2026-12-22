@@ -25,7 +25,9 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <condition_variable>
 #include <mutex>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -89,7 +91,11 @@ namespace obinst
             for( int c = 1; c <= 16; ++c ) ch.push_back( "Ch " + std::to_string( c ) );
             addParam( mpc::choiceParam( "chan", "MIDI Ch", ch, inst == Instrument::Drums ? kAll : kAllBut10 ) );
 
-            build( 44100.0 );
+            // The instrument is built on our own thread: building it takes a moment on the MPC, and the app must not
+            // wait for it (it froze the MPC's screen and buttons while the plugin was being selected). Until it is
+            // ready the plugin passes its input through.
+            wantRate = 44100.0;
+            builder  = std::thread( [this] { buildLoop(); } );
             midi.start();
             obscreen::Screen::get().attach( this );
         }
@@ -97,6 +103,9 @@ namespace obinst
         {
             obscreen::Screen::get().detach( this ); // first: no screen call may reach us after this
             midi.stop();
+            { std::lock_guard<std::mutex> g( buildLock ); stopping = true; }
+            buildCv.notify_all();
+            if( builder.joinable() ) builder.join();
         }
 
         // ---------------- our own screen (SHIFT + KNOB FX on the MPC Sample) ----------------
@@ -171,7 +180,8 @@ namespace obinst
 
         void prepare( double rate, int ) override
         {
-            if( std::fabs( rate - builtRate ) > 0.5 ) build( rate );
+            { std::lock_guard<std::mutex> g( buildLock ); wantRate = rate; }
+            buildCv.notify_all();
         }
 
         void reset() override
@@ -183,19 +193,23 @@ namespace obinst
         void parameterChanged( int index, float plain ) override
         {
             obscreen::Screen::get().redraw();
+            if( !keys && index >= kFirst && index < kFirst + kSettings ) everSet = true; // the project's own settings: keep them
             if( busy || !keys ) return;
             busy = true;
             if( index == kSound )
             {
                 const int p = (int)std::lround( plain );
+                float     mac[kSettings];
                 {
                     std::lock_guard<std::mutex> g( lock );
+                    if( !keys ) { busy = false; return; }
                     KeyEvent e; e.kind = KeyEvent::Kind::Preset; e.a = p;
                     keys->handle( e );
+                    for( int k = 0; k < kSettings; ++k ) mac[k] = keys->macro( k );
                 }
                 for( int k = 0; k < kSettings; ++k ) // the knobs follow the preset
                 {
-                    set( kFirst + k, keys->macro( k ) );
+                    set( kFirst + k, mac[k] );
                     notifyHostParameterChanged( kFirst + k );
                 }
             }
@@ -203,7 +217,7 @@ namespace obinst
             {
                 std::lock_guard<std::mutex> g( lock );
                 KeyEvent e; e.kind = KeyEvent::Kind::Macro; e.a = index - kFirst; e.value = plain;
-                keys->handle( e );
+                if( keys ) keys->handle( e );
             }
             busy = false;
         }
@@ -285,6 +299,25 @@ namespace obinst
             return i;
         }
 
+        void buildLoop()
+        {
+            std::unique_lock<std::mutex> g( buildLock );
+            // a short wait first: the app makes and drops a plugin at once when it only looks at it (its plugin scan)
+            buildCv.wait_for( g, std::chrono::milliseconds( 400 ), [this] { return stopping; } );
+            while( !stopping )
+            {
+                if( std::fabs( wantRate - builtRate ) > 0.5 )
+                {
+                    const double r = wantRate;
+                    g.unlock();
+                    build( r );
+                    g.lock();
+                    continue;
+                }
+                buildCv.wait( g );
+            }
+        }
+
         void build( double rate )
         {
             auto k = std::make_unique<Keys>( rate );
@@ -346,8 +379,13 @@ namespace obinst
         float                 soundAcc = 0;
         std::unique_ptr<Keys> keys;
         std::mutex            lock;
-        double                builtRate = 0;
-        bool                  busy = false, everSet = false;
+        std::atomic<double>   builtRate{ 0 };
+        double                wantRate = 0;
+        std::mutex            buildLock;
+        std::condition_variable buildCv;
+        bool                  stopping = false;
+        std::thread           builder;
+        std::atomic<bool>     busy{ false }, everSet{ false };
         std::vector<float>    dryL = std::vector<float>( 8192 ), dryR = std::vector<float>( 8192 );
         std::vector<float>    wl = std::vector<float>( 256 ), wr = std::vector<float>( 256 ), voice = std::vector<float>( 256 );
     };

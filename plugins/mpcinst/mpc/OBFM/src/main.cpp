@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBFMPlugin, FM, "OB FM", 'O', 'i', 'F', 'm', 1200 )
+OBINST_PLUGIN( OBFMPlugin, FM, "OB FM", 'O', 'i', 'F', 'm', 1210 )

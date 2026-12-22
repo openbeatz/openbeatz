@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBStringsPlugin, Strings, "OB Strings", 'O', 'i', 'S', 't', 1200 )
+OBINST_PLUGIN( OBStringsPlugin, Strings, "OB Strings", 'O', 'i', 'S', 't', 1210 )
