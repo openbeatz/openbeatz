@@ -1,7 +1,7 @@
 {
   "name": "OB Poly",
   "manufacturer": "OpenBeatz",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",

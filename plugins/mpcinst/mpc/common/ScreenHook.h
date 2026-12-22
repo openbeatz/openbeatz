@@ -260,7 +260,13 @@ namespace obscreen
         {
             hookTried = true;
             const std::string root = cardRoot();
-            if( access( ( root + "/OB Screen off" ).c_str(), F_OK ) == 0 ) { addLog( "\"OB Screen off\" on the card: screens off\n" ); writeLog(); return; }
+            // screens are a test for now: only with a file "OB Screen on" at the top of the card
+            if( access( ( root + "/OB Screen on" ).c_str(), F_OK ) != 0 || access( ( root + "/OB Screen off" ).c_str(), F_OK ) == 0 )
+            {
+                addLog( "screens off (put an empty file \"OB Screen on\" at the top of the card to test them)\n" );
+                writeLog();
+                return;
+            }
             // the last time the hooks went in, the app did not live 20 s: skip this once (and try again next time)
             const std::string mark = root + "/OB Screen starting";
             if( access( mark.c_str(), F_OK ) == 0 )
