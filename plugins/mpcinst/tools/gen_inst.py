@@ -9,7 +9,7 @@ import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MPC = os.path.join(HERE, '..', 'mpc')
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 
 # enum name, plugin name, uid, [K1, K2, K3, SHIFT K2, SHIFT K3] settings, labels for them, what it is
 INSTRUMENTS = [

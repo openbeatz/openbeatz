@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBReelPlugin, Reel, "OB Reel", 'O', 'i', 'R', 'l', 1100 )
+OBINST_PLUGIN( OBReelPlugin, Reel, "OB Reel", 'O', 'i', 'R', 'l', 1110 )

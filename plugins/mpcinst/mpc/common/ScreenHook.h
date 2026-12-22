@@ -314,7 +314,7 @@ namespace obscreen
         {
             InFlight f( inFlight );
             if( _IOC_TYPE( req ) != DRM_IOCTL_BASE ) return realIoctl( fd, req, arg );
-            if( req == DRM_IOCTL_MODE_ATOMIC ) ++seenAtomic;
+            if( req == DRM_IOCTL_MODE_ATOMIC ) return onAtomic( fd, req, static_cast<drm_mode_atomic*>( arg ) );
             if( req == DRM_IOCTL_MODE_DIRTYFB ) ++seenDirty;
             if( req != DRM_IOCTL_MODE_PAGE_FLIP && req != DRM_IOCTL_MODE_SETCRTC ) return realIoctl( fd, req, arg );
 
@@ -361,6 +361,71 @@ namespace obscreen
                 for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( fd, req, arg ); }
             }
             *fbField = theirs; // the caller's struct as it was
+            lastAppFlip = Clock::now();
+            if( r == 0 && wantsEvent ) appFlipPending = true;
+            return r;
+        }
+
+        // property ids are the same for the whole device: learn each one's name once
+        std::string propName( int fd, uint32_t id )
+        {
+            for( auto& p : propNames ) if( p.first == id ) return p.second;
+            drm_mode_get_property gp{};
+            gp.prop_id = id;
+            std::string n = realIoctl( fd, DRM_IOCTL_MODE_GETPROPERTY, &gp ) == 0 ? std::string( gp.name, strnlen( gp.name, sizeof gp.name ) ) : std::string( "?" );
+            if( propNames.size() < 256 ) propNames.emplace_back( id, n );
+            return n;
+        }
+
+        // The stock app shows its pictures with atomic commits: its plane's FB_ID is the picture.
+        int onAtomic( int fd, unsigned long req, drm_mode_atomic* a )
+        {
+            ++seenAtomic;
+            if( a->flags & DRM_MODE_ATOMIC_TEST_ONLY ) return realIoctl( fd, req, a );
+            std::lock_guard<std::mutex> g( flipLock );
+            auto* objs   = reinterpret_cast<uint32_t*>( (uintptr_t)a->objs_ptr );
+            auto* counts = reinterpret_cast<uint32_t*>( (uintptr_t)a->count_props_ptr );
+            auto* props  = reinterpret_cast<uint32_t*>( (uintptr_t)a->props_ptr );
+            auto* vals   = reinterpret_cast<uint64_t*>( (uintptr_t)a->prop_values_ptr );
+            uint64_t* fbVal = nullptr, *damageVal = nullptr;
+            if( objs && counts && props && vals )
+                for( uint32_t o = 0, at = 0; o < a->count_objs && o < 64; at += counts[o], ++o )
+                    for( uint32_t k = 0; k < counts[o] && k < 64; ++k )
+                    {
+                        const std::string n = propName( fd, props[at + k] );
+                        if( n == "FB_ID" && vals[at + k] && !fbVal ) fbVal = &vals[at + k], plane = objs[o], fbProp = props[at + k];
+                        else if( n == "CRTC_ID" && vals[at + k] ) crtc = (uint32_t)vals[at + k];
+                        else if( n == "FB_DAMAGE_CLIPS" ) damageVal = &vals[at + k];
+                    }
+            if( !fbVal ) return realIoctl( fd, req, a );
+            ++seenFlips;
+            usesAtomic = true;
+            drmFd = fd, appFb = (uint32_t)*fbVal;
+            const bool     wantsEvent = a->flags & DRM_MODE_PAGE_FLIP_EVENT;
+            const uint32_t mine       = shownFb.load();
+            if( !mine )
+            {
+                const int r = realIoctl( fd, req, a );
+                lastAppFlip = Clock::now();
+                if( r == 0 && wantsEvent ) appFlipPending = true;
+                return r;
+            }
+            // ours is showing: the app's commit shows ours instead, whole (its damage area is for its own picture)
+            waitAfter( lastOurFlip, 60 );
+            const uint64_t theirs = *fbVal, theirDamage = damageVal ? *damageVal : 0;
+            *fbVal = mine;
+            if( damageVal ) *damageVal = 0;
+            int r = realIoctl( fd, req, a );
+            for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( fd, req, a ); }
+            *fbVal = theirs;
+            if( damageVal ) *damageVal = theirDamage;
+            if( r < 0 )
+            {
+                shownFb = 0, command = 2;
+                ++appFlipErrors;
+                r = realIoctl( fd, req, a );
+                for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( fd, req, a ); }
+            }
             lastAppFlip = Clock::now();
             if( r == 0 && wantsEvent ) appFlipPending = true;
             return r;
@@ -424,10 +489,25 @@ namespace obscreen
             for( int i = 0; i < 200 && appFlipPending.load(); ++i ) usleep( 1000 );
             std::lock_guard<std::mutex> g( flipLock );
             waitAfter( lastAppFlip, 5 );
-            drm_mode_crtc_page_flip p{};
-            p.crtc_id = crtc, p.fb_id = fb;
-            int r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p );
-            for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p ); }
+            int r;
+            if( usesAtomic )
+            {
+                // one plane, one property: the picture. No event, so the app never sees a flip-done that isn't its own.
+                uint32_t       obj = plane, count = 1, prop = fbProp;
+                uint64_t       val = fb;
+                drm_mode_atomic a{};
+                a.flags = DRM_MODE_ATOMIC_NONBLOCK, a.count_objs = 1;
+                a.objs_ptr = (uintptr_t)&obj, a.count_props_ptr = (uintptr_t)&count, a.props_ptr = (uintptr_t)&prop, a.prop_values_ptr = (uintptr_t)&val;
+                r = realIoctl( drmFd, DRM_IOCTL_MODE_ATOMIC, &a );
+                for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( drmFd, DRM_IOCTL_MODE_ATOMIC, &a ); }
+            }
+            else
+            {
+                drm_mode_crtc_page_flip p{};
+                p.crtc_id = crtc, p.fb_id = fb;
+                r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p );
+                for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p ); }
+            }
             if( r < 0 ) { addLog( "our flip failed: " + std::string( strerror( errno ) ) + "\n" ); return false; }
             lastOurFlip = Clock::now();
             return true;
@@ -436,7 +516,7 @@ namespace obscreen
         // ------------------------------------------------ open / close / draw (our thread)
         void openScreen( Client* c )
         {
-            if( !c || seenFlips.load() == 0 || seenAtomic.load() > 0 || drmFd < 0 )
+            if( !c || seenFlips.load() == 0 || drmFd < 0 || ( usesAtomic && ( !plane || !fbProp ) ) )
             {
                 char b[160];
                 std::snprintf( b, sizeof b, "not opened: client %d, flips %d, atomic %d\n", c ? 1 : 0, seenFlips.load(), seenAtomic.load() );
@@ -654,8 +734,8 @@ namespace obscreen
             const std::string p = cardRoot();
             if( p.empty() ) return;
             char b[256];
-            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d\n",
-                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load() );
+            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d, atomic plane %u\n",
+                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load(), plane );
             std::string text;
             { std::lock_guard<std::mutex> g( logLock ); text = "OB Screen log\n" + log + b; }
             const std::string path = p + "/OB Screen log.txt";
@@ -678,7 +758,9 @@ namespace obscreen
         std::string             surfacePath, log;
         std::atomic<int>        fdKind[1024]{};
         int                     drmFd = -1, W = 0, H = 0;
-        uint32_t                crtc = 0, appFb = 0;
+        uint32_t                crtc = 0, appFb = 0, plane = 0, fbProp = 0;
+        bool                    usesAtomic = false;
+        std::vector<std::pair<uint32_t, std::string>> propNames;
         std::atomic<uint32_t>   shownFb{ 0 };
         Buf                     bufs[2];
         Clock::time_point       lastAppFlip{}, lastOurFlip{};
