@@ -43,7 +43,7 @@ namespace obfx
         static mpc::PluginInfo ampInfo2()
         {
             mpc::PluginInfo i;
-            i.name = "OB Beat FX", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'B', 'x' ), i.version = 1100;
+            i.name = "OB Beat FX", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'B', 'x' ), i.version = 1101;
             i.isInstrument = false, i.numInputs = 2, i.numOutputs = 2, i.tailSamples = 48000;
             return i;
         }
@@ -162,7 +162,7 @@ namespace obfx
         static mpc::PluginInfo info()
         {
             mpc::PluginInfo i;
-            i.name = "OB Rack", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'R', 'k' ), i.version = 1100;
+            i.name = "OB Rack", i.vendor = "OpenBeatz", i.uniqueId = MPC_FOURCC( 'O', 'b', 'R', 'k' ), i.version = 1101;
             i.isInstrument = false, i.numInputs = 2, i.numOutputs = 2, i.tailSamples = 48000 * 12;
             return i;
         }

@@ -19,7 +19,7 @@ mkdir -p "$OUT/native"
 MAP="$OUT/exports.map"; echo '{ global: VSTPluginMain; local: *; };' > "$MAP"
 ZIG=${ZIG:-zig}
 ENGINE="$HERE/../engine"
-COMMON=(-std=gnu++17 -O2 -fPIC -shared -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections
+COMMON=(-std=gnu++17 -fno-c++-static-destructors -O2 -fPIC -shared -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections
         -Wall -Wextra -Wno-unused-parameter -I"$SDK/framework" -I"$ENGINE" -Wl,--gc-sections -Wl,--version-script="$MAP")
 for P in "${PLUGINS[@]}"; do
   J="$HERE/$P/plugin.json"

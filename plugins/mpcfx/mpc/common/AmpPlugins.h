@@ -58,7 +58,7 @@ namespace obfx
         enum S { Type = 0, Gain, Bass, Mid, Treble, Level, Reverb, Trem, Speed, Input, Cab, Gate, Comp, Drive, Wah, Mix };
         static constexpr int Chunk = 256;
 
-        AmpPlugin() : KnobPlugin( ampInfo( "OB Amp", MPC_FOURCC( 'O', 'b', 'A', 'm' ), 1100, 0 ) )
+        AmpPlugin() : KnobPlugin( ampInfo( "OB Amp", MPC_FOURCC( 'O', 'b', 'A', 'm' ), 1101, 0 ) )
         {
             using namespace mpc;
             addFixed( presetList(), "Sound" );
@@ -213,7 +213,7 @@ namespace obfx
         enum S { Type = 0, Drive, Comp, Level, Body, Tone, Deess, Reverb, Size, Echo, EchoTime, LowCut, Input };
         static constexpr int Chunk = 256;
 
-        MicPrePlugin() : KnobPlugin( ampInfo( "OB Mic Pre", MPC_FOURCC( 'O', 'b', 'M', 'p' ), 1100, 0 ) )
+        MicPrePlugin() : KnobPlugin( ampInfo( "OB Mic Pre", MPC_FOURCC( 'O', 'b', 'M', 'p' ), 1101, 0 ) )
         {
             using namespace mpc;
             addFixed( presetList(), "Sound" );

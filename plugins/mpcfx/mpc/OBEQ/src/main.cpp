@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/FxSlotPlugin.h"
 
-OBFX_SLOT_PLUGIN( OBEQ, EQ, "OB EQ", 'O', 'b', 'E', 'q', 1100 )
+OBFX_SLOT_PLUGIN( OBEQ, EQ, "OB EQ", 'O', 'b', 'E', 'q', 1101 )

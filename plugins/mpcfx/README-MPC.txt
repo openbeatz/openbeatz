@@ -1,4 +1,4 @@
-OPENBEATZ EFFECTS 1.1 for MPC  (OpenBeatz)
+OPENBEATZ EFFECTS 1.1.1 for MPC  (OpenBeatz)
 23 effects in Akai/inMusic's official MPC plugin format ("VST2 Plugins" folder):
   OB Amp, OB Mic Pre, OB Rack, OB Beat FX, and 19 single effects:
   OB Filter, OB Delay, OB Reverb, OB Lofi, OB Drive, OB Compressor, OB Duck, OB Limit,
