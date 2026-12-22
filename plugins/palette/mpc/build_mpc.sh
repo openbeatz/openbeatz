@@ -13,7 +13,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK="${MPC_SDK:?set MPC_SDK to the mpc-plugin-builder-sdk folder}"
 OUT="${1:-$HERE/build}"; shift || true
-PLUGINS=("$@"); [ ${#PLUGINS[@]} -eq 0 ] && PLUGINS=(OBPalette OBPaletteTone OBPaletteMotion OBPaletteSpace OBPaletteTexture)
+PLUGINS=("$@"); [ ${#PLUGINS[@]} -eq 0 ] && PLUGINS=(OBPalette)
 mkdir -p "$OUT/native"
 MAP="$OUT/exports.map"; echo '{ global: VSTPluginMain; local: *; };' > "$MAP"
 ZIG=${ZIG:-zig}

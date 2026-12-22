@@ -13,11 +13,14 @@
 #include <cstdio>
 #include <cstring>
 #include <dlfcn.h>
+#include <string>
 #include <vector>
 
+static int automates = 0;
 static intptr_t hostCb( AEffect*, int32_t opcode, int32_t, intptr_t, void* ptr, float )
 {
     if( opcode == audioMasterVersion ) return 2400;
+    if( opcode == audioMasterAutomate ) ++automates;
     if( opcode == audioMasterGetTime )
     {
         static VstTimeInfo ti{};
@@ -53,6 +56,41 @@ int main( int argc, char** argv )
         char pn[256] = {}, pd[256] = {}, pl[256] = {};
         d( effGetParamName, i, 0, pn ), d( effGetParamDisplay, i, 0, pd ), d( effGetParamLabel, i, 0, pl );
         std::printf( "  [%2d] %-16s = %s %s\n", i, pn, pd, pl );
+    }
+    auto disp = [&]( int i ) { char pd[256] = {}; d( effGetParamDisplay, i, 0, pd ); return std::string( pd ); };
+    int  rowFail = 0;
+    if( std::strcmp( name, "OB Palette" ) == 0 && e->numParams >= 32 )
+    {
+        // rows: SHIFT+K1 picks a row, K1-K3 + SHIFT+K2/K3 then show that row's settings
+        const char* rows[] = { "Scene", "Tone", "Motion", "Space", "Texture" };
+        for( int r = 0; r < 5; ++r )
+        {
+            automates = 0;
+            e->setParameter( e, 1, r / 4.f );
+            std::printf( "  row %-7s (%s): K1 %-12s K2 %-12s K3 %-12s | S+K2 %-12s S+K3 %-10s (host told %d)\n", rows[r], disp( 1 ).c_str(), disp( 2 ).c_str(), disp( 3 ).c_str(), disp( 4 ).c_str(), disp( 5 ).c_str(), disp( 6 ).c_str(), automates );
+            if( automates < 5 ) ++rowFail;
+        }
+        // turn Motion K1 (rate), go to Space and back: the value must stay
+        e->setParameter( e, 1, 2 / 4.f ), e->setParameter( e, 2, 0.8f );
+        const float rate = e->getParameter( e, 15 );
+        e->setParameter( e, 1, 3 / 4.f ), e->setParameter( e, 2, 0.1f );
+        e->setParameter( e, 1, 2 / 4.f );
+        if( std::fabs( e->getParameter( e, 2 ) - 0.8f ) > 1e-3f || std::fabs( rate - 0.8f ) > 1e-3f ) ++rowFail, std::printf( "  FAIL: row switch lost the dial value\n" );
+        if( std::fabs( e->getParameter( e, 16 ) - 0.1f ) > 1e-3f ) ++rowFail, std::printf( "  FAIL: Space time not stored\n" );
+        // save, change, load: the stored settings and the dials come back
+        void* chunk = nullptr;
+        const intptr_t len = d( effGetChunk, 0, 0, &chunk );
+        std::vector<uint8_t> saved( (uint8_t*)chunk, (uint8_t*)chunk + len );
+        std::vector<float> before( e->numParams );
+        for( int i = 0; i < e->numParams; ++i ) before[(size_t)i] = e->getParameter( e, i );
+        e->setParameter( e, 1, 0.f ), e->setParameter( e, 2, 0.5f ); // another scene
+        d( effSetChunk, 0, (intptr_t)saved.size(), saved.data() );
+        for( int i = 0; i < e->numParams; ++i )
+            if( std::fabs( e->getParameter( e, i ) - before[(size_t)i] ) > 1e-3f ) ++rowFail, std::printf( "  FAIL: param %d after load %.3f, was %.3f\n", i, e->getParameter( e, i ), before[(size_t)i] );
+        // picking a scene on the Scene row loads it into every row
+        e->setParameter( e, 1, 0.f );
+        for( int sc = 0; sc < 28; sc += 9 ) { e->setParameter( e, 2, sc / 27.f ); std::printf( "  scene %-14s -> types %s / %s / %s / %s\n", disp( 2 ).c_str(), disp( 10 ).c_str(), disp( 11 ).c_str(), disp( 12 ).c_str(), disp( 13 ).c_str() ); }
+        std::printf( "  row checks: %s\n", rowFail ? "FAILED" : "ok" );
     }
     const int          N = 128;
     std::vector<float> inL( N ), inR( N ), outL( N ), outR( N );
@@ -90,5 +128,5 @@ int main( int argc, char** argv )
     std::printf( "ran %.0f s of audio with random knob moves: bad samples %ld, peak %.2f, cpu %.2f%% (x86, incl. type switches)\n", audio, bad, peak, secs / audio * 100.0 );
     d( effMainsChanged, 0, 0 );
     d( effClose );
-    return bad ? 2 : 0;
+    return bad || rowFail ? 2 : 0;
 }

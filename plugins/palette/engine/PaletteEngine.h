@@ -31,6 +31,7 @@ namespace obp
         float sense{ 0.5f }, motionDrift{ 0.f }, spaceDrift{ 0.f };
         float toneLevel{ 1.f }, motionLevel{ 1.f }, spaceLevel{ 1.f }, textureLevel{ 1.f }; // linear gains
         int   filterStyle{ TextureModule::LowPass };
+        float textureTone{ 0.5f }; // tilt EQ right after Texture, 0.5 = flat
         int   order{ 0 }; // see Order below
     };
 
@@ -125,6 +126,7 @@ namespace obp
             maxN = std::max( 16, maxBlock );
             tone.prepare( fs, maxN ), motion.prepare( fs, maxN ), space.prepare( fs, maxN ), texture.prepare( fs, maxN );
             dry[0].prepare( 64 ), dry[1].prepare( 64 );
+            texTilt[0].prepare( fs ), texTilt[1].prepare( fs );
             tmpL.assign( (size_t)maxN, 0.f ), tmpR.assign( (size_t)maxN, 0.f );
             reset();
         }
@@ -132,6 +134,7 @@ namespace obp
         {
             tone.reset(), motion.reset(), space.reset(), texture.reset();
             dry[0].reset(), dry[1].reset();
+            texTilt[0].reset(), texTilt[1].reset();
             mixR.snap( 1.f ), outR.snap( 1.f );
             for( auto& l : lvl ) l.snap( 1.f );
             first = true;
@@ -236,6 +239,12 @@ namespace obp
             {
                 if( s.textureType < 0 ) return;
                 texture.process( L, R, n, s.textureType, s.textureAmt, s.filterStyle );
+                const float tt = s.textureTone * 2.f - 1.f;
+                if( std::fabs( tt ) > 0.005f )
+                {
+                    texTilt[0].setTilt( tt, 8.f ), texTilt[1].setTilt( tt, 8.f );
+                    for( int i = 0; i < n; ++i ) L[i] = texTilt[0].process( L[i] ), R[i] = texTilt[1].process( R[i] );
+                }
                 applyLevel( L, R, n, lvl[2] );
             };
             switch( s.order )
@@ -267,6 +276,7 @@ namespace obp
         }
 
         DelayLine          dry[2];
+        Tilt               texTilt[2];
         std::vector<float> tmpL, tmpR;
         Ramp               mixR, outR, lvl[3];
         float              fs{ 48000 };
