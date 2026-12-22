@@ -1,7 +1,7 @@
 {
   "name": "OB Palette",
   "manufacturer": "OpenBeatz",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "effect",
@@ -12,35 +12,35 @@
   "shortName": "OB Palette",
   "knobs": [
     {
+      "parameter": 1,
+      "label": "Scene"
+    },
+    {
       "parameter": 2,
-      "label": "Dial 1"
+      "label": "Amount"
     },
     {
       "parameter": 3,
-      "label": "Dial 2"
-    },
-    {
-      "parameter": 4,
-      "label": "Dial 3"
+      "label": "Mix"
     }
   ],
   "shiftKnobs": [
     {
-      "parameter": 1,
-      "label": "Row"
+      "parameter": 4,
+      "label": "Tone"
     },
     {
       "parameter": 5,
-      "label": "Type"
+      "label": "Speed"
     },
     {
       "parameter": 6,
-      "label": "Level"
+      "label": "Space"
     }
   ],
   "file32": "VST/ob-palette-arm32.so",
   "file64": "VST/ob-palette-arm64.so",
-  "description": "OB Palette: a four-module colour console (Tone, Motion, Space, Texture) with 20 effects and 27 scenes. K1-K3 = the dials of the current row; SHIFT+K1 = Row (Scene, Tone, Motion, Space, Texture), SHIFT+K2 = Type, SHIFT+K3 = Level.",
+  "description": "OB Palette: a four-module colour console (Tone, Motion, Space, Texture) with 20 effects and 27 scenes. Knobs: Scene, Amount, Mix; SHIFT: Tone, Speed, Space.",
   "author": "OpenBeatz",
   "url": "",
   "license": "AGPL-3.0-or-later"

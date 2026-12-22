@@ -106,6 +106,7 @@ namespace obp
     {
         int   scene{ 0 };
         float amount{ 0.5f }, tone{ 0.5f }, speed{ 0.5f }, drift{ 0.5f };
+        float space{ -1.f };   // echo/reverb amount macro; below 0 = follow Amount
         float mix{ 1.f };      // 0 = dry, 1 = all through the console
         float output{ 1.f };   // linear gain
     };
@@ -148,7 +149,7 @@ namespace obp
             if( m.scene > 0 ) s.filterStyle = sc[(size_t)m.scene].s.filterStyle;
             s.toneAmt     = leanOn( s.toneAmt, m.amount );
             s.motionAmt   = leanOn( s.motionAmt, m.amount );
-            s.spaceAmt    = leanOn( s.spaceAmt, m.amount );
+            s.spaceAmt    = leanOn( s.spaceAmt, m.space < 0.f ? m.amount : m.space );
             s.textureAmt  = leanOn( s.textureAmt, m.amount );
             s.tilt        = clamp01( s.tilt + ( m.tone - 0.5f ) );
             // Pitch's Rate is an interval: leave it alone so Speed never retunes it
