@@ -15,7 +15,8 @@
 //   * the controls: K1-K3, the wheel and the buttons go to us instead of the app. SHIFT always goes to the app (so it
 //     never thinks SHIFT is stuck), a release goes wherever its press went, and the pads, main volume and fader
 //     always go to the app.
-// SHIFT + KNOB FX opens the screen of the OB plugin playing most recently; KNOB FX (or SHIFT + KNOB FX) closes it.
+// Holding KNOB FX (0.6 s) opens the screen of the OB plugin playing most recently; KNOB FX closes it. A tap of KNOB FX
+// and SHIFT + KNOB FX stay the app's own. A file "OB Screen off" at the top of the card turns all of this off.
 //
 // How the calls are watched: the app's (and its libraries') imported ioctl and read are pointed at ours, in their
 // GOT tables, when the first OB plugin loads, and put back when the last one unloads. Standard ELF and Linux only,
@@ -34,6 +35,7 @@
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
 #include <elf.h>
+#include <fcntl.h>
 #include <functional>
 #include <link.h>
 #include <mutex>
@@ -238,6 +240,7 @@ namespace obscreen
             realIoctl = (IoctlFn)dlsym( RTLD_DEFAULT, "ioctl" );
             realRead  = (ReadFn)dlsym( RTLD_DEFAULT, "read" );
             if( !realIoctl || !realRead ) { addLog( "no ioctl/read in libc?\n" ); return; }
+            if( access( ( cardRoot() + "/OB Screen off" ).c_str(), F_OK ) == 0 ) { addLog( "\"OB Screen off\" on the card: screens off\n" ); writeLog(); return; }
             findSurface();
             Dl_info me{};
             dladdr( (void*)&Screen::get, &me );
@@ -332,22 +335,40 @@ namespace obscreen
                 drmFd = fd, crtc = c->crtc_id, appFb = c->fb_id;
                 fbField = &c->fb_id;
             }
+            const bool     wantsEvent = req == DRM_IOCTL_MODE_PAGE_FLIP && ( static_cast<drm_mode_crtc_page_flip*>( arg )->flags & DRM_MODE_PAGE_FLIP_EVENT );
             const uint32_t mine = shownFb.load();
-            if( !mine ) { lastAppFlip = Clock::now(); return realIoctl( fd, req, arg ); }
+            if( !mine )
+            {
+                const int r = realIoctl( fd, req, arg );
+                lastAppFlip = Clock::now();
+                if( r == 0 && wantsEvent ) appFlipPending = true;
+                return r;
+            }
             // ours is showing: the app's flip shows ours instead (it still gets its flip-done event)
-            waitAfter( lastOurFlip );
+            waitAfter( lastOurFlip, 60 );
             const uint32_t theirs = *fbField;
             *fbField = mine;
             int r = realIoctl( fd, req, arg );
-            for( int i = 0; r < 0 && errno == EBUSY && i < 6; ++i ) { usleep( 5000 ); r = realIoctl( fd, req, arg ); }
+            for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( fd, req, arg ); }
+            if( r < 0 )
+            {
+                // never leave the app with a failed flip: give up our screen and let its own picture through
+                *fbField = theirs;
+                shownFb  = 0;
+                command  = 2;
+                ++appFlipErrors;
+                r = realIoctl( fd, req, arg );
+                for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( fd, req, arg ); }
+            }
             *fbField = theirs; // the caller's struct as it was
             lastAppFlip = Clock::now();
+            if( r == 0 && wantsEvent ) appFlipPending = true;
             return r;
         }
 
-        static void waitAfter( Clock::time_point t )
+        static void waitAfter( Clock::time_point t, int ms )
         {
-            const auto gap = std::chrono::milliseconds( 20 ); // one refresh: a flip is done by then
+            const auto gap = std::chrono::milliseconds( ms ); // the SPI panel takes ~40 ms to take a whole picture
             const auto now = Clock::now();
             if( now - t < gap ) std::this_thread::sleep_for( gap - ( now - t ) );
         }
@@ -399,12 +420,14 @@ namespace obscreen
         // our own flip (no event: the app's event handler must only ever see its own)
         bool flipTo( uint32_t fb )
         {
+            // the app's own flip must be over first (it reads its flip-done event), and some time after it
+            for( int i = 0; i < 200 && appFlipPending.load(); ++i ) usleep( 1000 );
             std::lock_guard<std::mutex> g( flipLock );
-            waitAfter( lastAppFlip );
+            waitAfter( lastAppFlip, 5 );
             drm_mode_crtc_page_flip p{};
             p.crtc_id = crtc, p.fb_id = fb;
             int r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p );
-            for( int i = 0; r < 0 && errno == EBUSY && i < 10; ++i ) { usleep( 5000 ); r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p ); }
+            for( int i = 0; r < 0 && errno == EBUSY && i < 40; ++i ) { usleep( 5000 ); r = realIoctl( drmFd, DRM_IOCTL_MODE_PAGE_FLIP, &p ); }
             if( r < 0 ) { addLog( "our flip failed: " + std::string( strerror( errno ) ) + "\n" ); return false; }
             lastOurFlip = Clock::now();
             return true;
@@ -450,18 +473,25 @@ namespace obscreen
                 const int cmd = command.exchange( 0 );
                 if( cmd == 1 ) { { std::lock_guard<std::mutex> g( clientsLock ); openScreen( playing.load() ); } writeLog(); }
                 if( cmd == 2 ) { { std::lock_guard<std::mutex> g( clientsLock ); closeScreen(); } writeLog(); }
-                std::unique_lock<std::mutex> cl( clientsLock );
-                Client* c = active.load();
-                if( c && wantOpen && dirty.exchange( false ) )
+                checkHold();
+                bool drawn = false;
                 {
-                    Buf&   b = bufs[back];
-                    Canvas cv;
-                    cv.px = (uint32_t*)b.map, cv.w = W, cv.h = H, cv.stride = (int)( b.pitch / 4 );
-                    c->screenDraw( cv );
-                    if( flipTo( b.fb ) ) { shownFb = b.fb; back ^= 1; }
-                    else { addLog( "closing: flip failed\n" ); closeScreen(); }
+                    std::lock_guard<std::mutex> cl( clientsLock ); // the client stays while it draws
+                    Client* c = active.load();
+                    if( c && wantOpen && dirty.exchange( false ) )
+                    {
+                        Buf&   b = bufs[back];
+                        Canvas cv;
+                        cv.px = (uint32_t*)b.map, cv.w = W, cv.h = H, cv.stride = (int)( b.pitch / 4 );
+                        c->screenDraw( cv );
+                        drawn = true;
+                    }
                 }
-                cl.unlock();
+                if( drawn ) // the flip outside the lock: nothing the app's threads wait for is held meanwhile
+                {
+                    if( flipTo( bufs[back].fb ) ) { shownFb = bufs[back].fb; back ^= 1; }
+                    else { addLog( "closing: flip failed\n" ); std::lock_guard<std::mutex> cl( clientsLock ); closeScreen(); writeLog(); }
+                }
                 if( Clock::now() - lastLog > std::chrono::seconds( 5 ) && Clock::now() - started < std::chrono::minutes( 5 ) ) { writeLog(); lastLog = Clock::now(); }
                 usleep( 15000 ); // ~60 pictures a second at most
             }
@@ -469,66 +499,139 @@ namespace obscreen
         }
 
         // ------------------------------------------------ the surface
-        // Sorts one MIDI message: true = the app gets it, false = ours.
-        bool route( const uint8_t* m, int len )
+        // The app must never see anything it would not get from the port itself: the same bytes, minus whole
+        // messages that are ours, and never an error it would not get. (1.0 returned EAGAIN when a read held only part
+        // of a message or only our messages; the app reads the port in blocking mode and lost its controls.)
+        //
+        // Sorts one whole MIDI message; what the app gets goes into emit (nothing, the message, or more).
+        // KNOB FX: a tap is the app's (passed on when it is let go, press and release together); held for 0.6 s it
+        // opens our screen; with SHIFT it is always the app's (its FX Select shortcut). While our screen is open,
+        // KNOB FX closes it.
+        template<class Emit> void route( const uint8_t* m, int len, Emit&& emit )
         {
             const uint8_t st = m[0] & 0xF0, ch = m[0] & 15;
-            if( ch != 0 || len < 3 ) return true; // pads (channel 10) and anything else: the app's
+            auto pass = [&] { for( int k = 0; k < len; ++k ) emit( m[k] ); };
+            if( ch != 0 || len < 3 ) return pass(); // pads (channel 10) and anything else: the app's
             const bool open = active.load() != nullptr;
             if( st == 0x90 || st == 0x80 )
             {
                 const int  note = m[1];
                 const bool down = st == 0x90 && m[2];
-                if( note == 49 ) { shiftDown = down; return true; } // SHIFT: always the app's
-                if( !down ) { const bool theirs = !ownPress[note]; ownPress[note] = false; return theirs; }
-                if( note == 0 && ( shiftDown || open ) ) // KNOB FX: open with SHIFT, close
+                if( note == 49 ) { shiftDown = down; return pass(); } // SHIFT: always the app's
+                if( note == 0 )
                 {
-                    ownPress[note] = true;
-                    command = open ? 2 : 1;
-                    return false;
+                    if( down )
+                    {
+                        if( open ) { ownPress[0] = true; command = 2; return; }      // close
+                        if( shiftDown ) return pass();                              // the app's shortcut
+                        knobFxHeld = true, knobFxOpened = false;                    // tap or hold? decided later
+                        knobFxDownAt.store( Clock::now().time_since_epoch().count() );
+                        return;
+                    }
+                    if( knobFxHeld.exchange( false ) )
+                    {
+                        if( knobFxOpened ) return;                                  // it opened our screen
+                        const uint8_t press[3] = { 0x90, 0, 127 };                  // a tap: the app gets both now
+                        for( uint8_t x : press ) emit( x );
+                        return pass();
+                    }
+                    if( ownPress[0] ) { ownPress[0] = false; return; }
+                    return pass();
                 }
-                if( !open ) return true;
+                if( !down ) { const bool ours = ownPress[note]; ownPress[note] = false; if( !ours ) pass(); return; }
+                if( !open ) return pass();
                 ownPress[note] = true;
-                if( Client* c = active.load() ) c->screenInput( Input::Button, note, 1 );
-                return false;
+                toClient( Input::Button, note, 1 );
+                return;
             }
             if( st == 0xB0 && open )
             {
-                Client* c = active.load();
-                if( m[1] >= 16 && m[1] <= 18 ) { if( c ) c->screenInput( Input::Knob, m[1] - 16, m[2] ); return false; }
-                if( m[1] == 100 ) { if( c ) c->screenInput( Input::Wheel, 0, m[2] < 64 ? m[2] : m[2] - 128 ); return false; }
+                if( m[1] >= 16 && m[1] <= 18 ) return toClient( Input::Knob, m[1] - 16, m[2] );
+                if( m[1] == 100 ) return toClient( Input::Wheel, 0, m[2] < 64 ? m[2] : m[2] - 128 );
             }
-            return true;
+            pass();
+        }
+
+        // never blocks the app's thread: if the screen is busy, the input is dropped
+        void toClient( Input kind, int index, int value )
+        {
+            std::unique_lock<std::mutex> g( clientsLock, std::try_to_lock );
+            if( !g.owns_lock() ) return;
+            if( Client* c = active.load() ) c->screenInput( kind, index, value );
         }
 
         ssize_t onRead( int fd, void* buf, size_t n )
         {
             InFlight f( inFlight );
-            const ssize_t r = realRead( fd, buf, n );
-            if( r <= 0 || !isSurface( fd ) ) return r;
-            std::lock_guard<std::mutex> g( parseLock );
-            uint8_t* b = static_cast<uint8_t*>( buf );
-            ssize_t  out = 0;
-            for( ssize_t i = 0; i < r; ++i )
+            if( fd >= 0 && fd == drmFd )
             {
-                const uint8_t x = b[i];
-                if( x >= 0xF8 ) { b[out++] = x; continue; } // real time: through
-                if( inSysex ) { b[out++] = x; if( x == 0xF7 ) inSysex = false; continue; }
-                if( x == 0xF0 ) { inSysex = true; b[out++] = x; have = 0; continue; }
-                if( x & 0x80 ) { running_ = x; have = 0; if( x >= 0xF0 ) { b[out++] = x; running_ = 0; } continue; }
-                if( !running_ ) { b[out++] = x; continue; }
-                msg[1 + have++] = x;
-                const uint8_t st = running_ & 0xF0;
-                const int need = ( st == 0xC0 || st == 0xD0 ) ? 1 : 2;
-                if( have < need ) continue;
-                msg[0] = running_;
-                have = 0;
-                bool theirs;
-                { std::lock_guard<std::mutex> cg( clientsLock ); theirs = route( msg, need + 1 ); }
-                if( theirs ) for( int k = 0; k <= need; ++k ) b[out++] = msg[k]; // whole message, status included
+                // the app reading its display events: a flip-done means its flip is over
+                const ssize_t r = realRead( fd, buf, n );
+                for( ssize_t at = 0; r > 0 && at + 8 <= r; )
+                {
+                    uint32_t type, len;
+                    std::memcpy( &type, (const char*)buf + at, 4 ), std::memcpy( &len, (const char*)buf + at + 4, 4 );
+                    if( type == DRM_EVENT_FLIP_COMPLETE ) appFlipPending = false;
+                    if( len < 8 ) break;
+                    at += len;
+                }
+                return r;
             }
-            if( out == 0 ) { errno = EAGAIN; return -1; } // everything was ours: as if nothing had come yet
-            return out;
+            if( !isSurface( fd ) || n == 0 ) return realRead( fd, buf, n );
+            uint8_t* b   = static_cast<uint8_t*>( buf );
+            size_t   out = 0;
+            {
+                std::lock_guard<std::mutex> g( parseLock );
+                while( out < n && pendHead < pendTail ) b[out++] = pend[pendHead++]; // what did not fit last time
+                if( pendHead == pendTail ) pendHead = pendTail = 0;
+            }
+            if( out ) return (ssize_t)out;
+            const int  fl          = fcntl( fd, F_GETFL );
+            const bool nonblocking = fl >= 0 && ( fl & O_NONBLOCK );
+            for( ;; )
+            {
+                uint8_t       tmp[256];
+                const ssize_t r = realRead( fd, tmp, std::min( n, sizeof tmp ) );
+                if( r <= 0 ) return r; // the port's own answer, as it is
+                {
+                    std::lock_guard<std::mutex> g( parseLock );
+                    auto emit = [&]( uint8_t x ) {
+                        if( out < n ) b[out++] = x;
+                        else if( pendTail < sizeof pend ) pend[pendTail++] = x;
+                    };
+                    for( ssize_t i = 0; i < r; ++i ) parse( tmp[i], emit );
+                }
+                if( out ) return (ssize_t)out;
+                // nothing for the app yet (part of a message, or only ours): a blocking port waits for more, as the
+                // real one would; a non-blocking one says "nothing yet", as the real one would
+                if( nonblocking ) { errno = EAGAIN; return -1; }
+            }
+        }
+
+        template<class Emit> void parse( uint8_t x, Emit& emit )
+        {
+            if( x >= 0xF8 ) { emit( x ); return; }                                 // real time: through
+            if( inSysex ) { emit( x ); if( x == 0xF7 ) inSysex = false; return; }
+            if( x == 0xF0 ) { inSysex = true; emit( x ); have = 0; return; }
+            if( x & 0x80 ) { running_ = x; have = 0; if( x >= 0xF0 ) { emit( x ); running_ = 0; } return; }
+            if( !running_ ) { emit( x ); return; }
+            msg[1 + have++] = x;
+            const uint8_t st   = running_ & 0xF0;
+            const int     need = ( st == 0xC0 || st == 0xD0 ) ? 1 : 2;
+            if( have < need ) return;
+            msg[0] = running_;
+            have   = 0;
+            route( msg, need + 1, emit );
+        }
+
+        // the loop thread: KNOB FX held long enough opens our screen
+        void checkHold()
+        {
+            if( !knobFxHeld.load() || knobFxOpened.load() ) return;
+            const auto down = Clock::time_point( Clock::duration( knobFxDownAt.load() ) );
+            if( Clock::now() - down < std::chrono::milliseconds( 600 ) ) return;
+            knobFxOpened = true;
+            command      = 1;
         }
 
         void addLog( const std::string& t )
@@ -537,19 +640,26 @@ namespace obscreen
             if( log.size() < 16384 ) log += t;
         }
 
-        void writeLog()
+        static std::string cardRoot()
         {
             Dl_info me{};
-            if( !dladdr( (void*)&Screen::get, &me ) || !me.dli_fname ) return;
+            if( !dladdr( (void*)&Screen::get, &me ) || !me.dli_fname ) return {};
             std::string p = me.dli_fname;
-            for( int i = 0; i < 4; ++i ) { const size_t s = p.find_last_of( '/' ); if( s == std::string::npos ) return; p.erase( s ); }
+            for( int i = 0; i < 4; ++i ) { const size_t s = p.find_last_of( '/' ); if( s == std::string::npos ) return {}; p.erase( s ); }
+            return p;
+        }
+
+        void writeLog()
+        {
+            const std::string p = cardRoot();
+            if( p.empty() ) return;
             char b[256];
-            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u\n",
-                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load() );
+            std::snprintf( b, sizeof b, "\nnow: hooked %d, flips %d, setcrtc %d, dirtyfb %d, atomic %d, drm fd %d, crtc %u, app picture %u, ours showing %u, app flip errors %d\n",
+                           hooked ? 1 : 0, seenFlips.load(), seenSetCrtc.load(), seenDirty.load(), seenAtomic.load(), drmFd, crtc, appFb, shownFb.load(), appFlipErrors.load() );
             std::string text;
             { std::lock_guard<std::mutex> g( logLock ); text = "OB Screen log\n" + log + b; }
             const std::string path = p + "/OB Screen log.txt";
-            if( FILE* f = std::fopen( path.c_str(), "w" ) ) { std::fwrite( text.data(), 1, text.size(), f ); std::fclose( f ); }
+            if( FILE* f = std::fopen( path.c_str(), "w" ) ) { std::fwrite( text.data(), 1, text.size(), f ); std::fflush( f ); fsync( fileno( f ) ); std::fclose( f ); }
         }
 
         // state
@@ -561,7 +671,8 @@ namespace obscreen
         ReadFn                  realRead = nullptr;
         bool                    hooked = false;
         std::atomic<int>        inFlight{ 0 }, command{ 0 };
-        std::atomic<int>        seenFlips{ 0 }, seenSetCrtc{ 0 }, seenDirty{ 0 }, seenAtomic{ 0 };
+        std::atomic<int>        seenFlips{ 0 }, seenSetCrtc{ 0 }, seenDirty{ 0 }, seenAtomic{ 0 }, appFlipErrors{ 0 };
+        std::atomic<bool>       appFlipPending{ false };
         std::atomic<bool>       running{ false }, dirty{ false }, wantOpen{ false };
         std::thread             thread;
         std::string             surfacePath, log;
@@ -575,5 +686,9 @@ namespace obscreen
         uint8_t                 running_ = 0, msg[3] = {};
         int                     have = 0;
         bool                    inSysex = false, shiftDown = false, ownPress[128] = {};
+        uint8_t                 pend[64] = {};
+        size_t                  pendHead = 0, pendTail = 0;
+        std::atomic<bool>       knobFxHeld{ false }, knobFxOpened{ false };
+        std::atomic<Clock::rep> knobFxDownAt{ 0 };
     };
 } // namespace obscreen

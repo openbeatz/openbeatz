@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBBoomPlugin, Boom, "OB Boom", 'O', 'i', 'B', 'm', 1000 )
+OBINST_PLUGIN( OBBoomPlugin, Boom, "OB Boom", 'O', 'i', 'B', 'm', 1100 )

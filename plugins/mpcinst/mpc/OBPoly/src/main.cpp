@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBPolyPlugin, Poly, "OB Poly", 'O', 'i', 'P', 'o', 1000 )
+OBINST_PLUGIN( OBPolyPlugin, Poly, "OB Poly", 'O', 'i', 'P', 'o', 1100 )

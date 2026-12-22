@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBTalkerPlugin, Talker, "OB Talker", 'O', 'i', 'T', 'k', 1000 )
+OBINST_PLUGIN( OBTalkerPlugin, Talker, "OB Talker", 'O', 'i', 'T', 'k', 1100 )

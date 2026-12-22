@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBOrganPlugin, Organ, "OB Organ", 'O', 'i', 'O', 'r', 1000 )
+OBINST_PLUGIN( OBOrganPlugin, Organ, "OB Organ", 'O', 'i', 'O', 'r', 1100 )

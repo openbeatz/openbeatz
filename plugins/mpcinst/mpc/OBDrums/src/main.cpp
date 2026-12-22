@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../../common/KeysPlugin.h"
 
-OBINST_PLUGIN( OBDrumsPlugin, Drums, "OB Drums", 'O', 'i', 'D', 'r', 1000 )
+OBINST_PLUGIN( OBDrumsPlugin, Drums, "OB Drums", 'O', 'i', 'D', 'r', 1100 )
