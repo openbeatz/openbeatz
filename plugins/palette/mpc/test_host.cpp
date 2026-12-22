@@ -105,5 +105,7 @@ int main( int argc, char** argv )
     std::printf( "ran %.0f s of audio with random knob moves: bad samples %ld, peak %.2f, cpu %.2f%% (x86, incl. type switches)\n", audio, bad, peak, secs / audio * 100.0 );
     d( effMainsChanged, 0, 0 );
     d( effClose );
+    dlclose( h ); // like the MPC: unload the plugin, then the app exits later
+    std::printf( "unloaded\n" );
     return bad || rowFail ? 2 : 0;
 }

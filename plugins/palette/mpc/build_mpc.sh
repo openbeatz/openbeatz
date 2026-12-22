@@ -27,8 +27,10 @@ for P in "${PLUGINS[@]}"; do
   rm -rf "$DIR"; mkdir -p "$DIR/VST"
   echo "== $NAME"
   g++ "${COMMON[@]}" -static-libstdc++ -static-libgcc -o "$OUT/native/$SLUG.so" "$HERE/$P"/src/*.cpp &
-  $ZIG c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 "${COMMON[@]}" -Wl,-s -o "$DIR/VST/$SLUG-arm64.so" "$HERE/$P"/src/*.cpp &
-  $ZIG c++ -target arm-linux-gnueabihf.2.31 -mcpu=cortex_a17 "${COMMON[@]}" -Wl,-s -o "$DIR/VST/$SLUG-arm32.so" "$HERE/$P"/src/*.cpp &
+  # no static destructors: zig-built plugins crashed on dlclose (MPC unloads plugins) with function-static vectors
+  ZIGFLAGS=(-fno-c++-static-destructors)
+  $ZIG c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 "${COMMON[@]}" "${ZIGFLAGS[@]}" -Wl,-s -o "$DIR/VST/$SLUG-arm64.so" "$HERE/$P"/src/*.cpp &
+  $ZIG c++ -target arm-linux-gnueabihf.2.31 -mcpu=cortex_a17 "${COMMON[@]}" "${ZIGFLAGS[@]}" -Wl,-s -o "$DIR/VST/$SLUG-arm32.so" "$HERE/$P"/src/*.cpp &
   wait
   cp "$J" "$DIR/plugin.json"
   cp "$HERE/../README-MPC.txt" "$DIR/README.txt" 2>/dev/null || true

@@ -32,7 +32,7 @@ public:
         i.name         = "OB Palette";
         i.vendor       = "OpenBeatz";
         i.uniqueId     = MPC_FOURCC( 'O', 'b', 'P', 'l' );
-        i.version      = 1200;
+        i.version      = 1201;
         i.isInstrument = false;
         i.numInputs = 2, i.numOutputs = 2;
         i.tailSamples = 48000 * 14;
