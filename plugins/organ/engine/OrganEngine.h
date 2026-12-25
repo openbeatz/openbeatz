@@ -23,6 +23,7 @@
 
 #include <array>
 #include <cstring>
+#include <vector>
 
 namespace openbeat::organ
 {
@@ -130,6 +131,7 @@ public:
         if( p == Age || p == Leakage ) buildWheelLevels();
         if( p == Tone ) updateTone();
         if( p == AmpModel ) updateCabinet();
+        if( p == MicDistance ) micD = (float)micDistanceM( v );
         if( p == ClickTone ) clickBp.bandpass( 1200.0 * std::exp2( values[ClickTone] * 2.3 ), 0.9, sr );
     }
     void  setValues( const Values& v )
@@ -199,9 +201,11 @@ private:
     Values                              values{};
     std::array<double, kWheels + 1>     wheelHz{};
     std::array<float, kWheels + 1>      wheelInc{}, wheelPhase{}, wheelLevel{}, wheelOut{};
-    std::array<uint8_t, kWheels + 1>    wheelTable{};
-    static constexpr int                kTable = 2048;
-    std::array<std::array<float, kTable + 1>, 3> tables{}; // complex, warm, pure
+    static constexpr int                kTable = 1024;
+    // Every wheel has its own wave: two tables per wheel, interleaved (new wheel, and how age
+    // changes it), so one lookup reads both. Age mixes them.
+    std::vector<float>                  waves = std::vector<float>( (size_t)( kWheels + 1 ) * ( kTable + 1 ) * 2, 0.f );
+    float                               ageMix = 0.3f;
     float                               bend = 0.f, bendTarget = 0.f, bendCoef = 0.01f;
 
     void buildWheels()
@@ -214,20 +218,53 @@ private:
         for( int w = 1; w <= kWheels; ++w )
         {
             const int oct = ( w - 1 ) / 12, note = ( w - 1 ) % 12;
-            wheelHz[(size_t)w]    = 20.0 * ratio[note] * (double)( 2 << oct );
-            wheelTable[(size_t)w] = w <= 12 ? 0 : w <= 60 ? 1 : 2;
+            wheelHz[(size_t)w] = 20.0 * ratio[note] * (double)( 2 << oct );
         }
-        // Wave shapes: the lowest 12 wheels have a rounded-square shape (odd harmonics); the rest are
-        // near sine with a breath of 2nd/3rd from the pickups; the top wheels are pure.
-        for( int t = 0; t < 3; ++t )
+        // Wave shapes, one per wheel (no two wheels on a real generator are the same):
+        //  - wheels 1-12 (pedal / 16' bottom) have complex teeth: a rounded square, odd harmonics
+        //  - wheels 13-43 reach the manuals unfiltered: a near sine with a little 2nd and 3rd
+        //    harmonic from the tooth shape and the pickup, different on every wheel
+        //  - wheels 44-91 go through the generator's filter capacitors / transformers: cleaner,
+        //    and the top ones are almost pure
+        // Age: worn teeth, weaker magnets and dirtier pickups add 2nd/3rd harmonic and a lean.
+        dsp::Rng r( 2027 );
+        for( int w = 1; w <= kWheels; ++w )
+        {
+            double h[6] = { 0, 1, 0, 0, 0, 0 }, ph[6] = { 0, 0, 0, 0, 0, 0 }, ag[6] = { 0, 0, 0, 0, 0, 0 };
+            for( auto& x : ph ) x = dsp::kTwoPi * r.uni();
+            const double v = 0.7 + 0.6 * r.uni(); // this wheel's own amount
+            if( w <= 12 )
+            {
+                h[3] = 0.20 * v; h[5] = 0.06 * v; h[2] = 0.012 * r.uni();
+                ph[3] = ph[5] = 0.0;
+                ag[2] = 0.03; ag[3] = 0.04 * r.uni();
+            }
+            else if( w <= 43 )
+            {
+                h[2] = 0.028 * v; h[3] = 0.018 * ( 0.6 + 0.8 * r.uni() );
+                ag[2] = 0.035 * ( 0.6 + 0.8 * r.uni() ); ag[3] = 0.02 * r.uni(); ag[4] = 0.006 * r.uni();
+            }
+            else
+            {
+                const double clean = w > 78 ? 0.25 : 1.0;
+                h[2] = 0.009 * v * clean; h[3] = 0.006 * ( 0.5 + r.uni() ) * clean;
+                ag[2] = 0.018 * ( 0.5 + r.uni() ) * clean; ag[3] = 0.01 * r.uni() * clean;
+            }
+            float* tb = waves.data() + (size_t)w * ( kTable + 1 ) * 2;
             for( int i = 0; i <= kTable; ++i )
             {
-                const double ph = dsp::kTwoPi * i / kTable;
-                double       v  = std::sin( ph );
-                if( t == 0 ) v += 0.20 * std::sin( 3 * ph ) + 0.06 * std::sin( 5 * ph ) + 0.02 * std::sin( 7 * ph );
-                if( t == 1 ) v += 0.025 * std::sin( 2 * ph + 0.4 ) + 0.018 * std::sin( 3 * ph );
-                tables[(size_t)t][(size_t)i] = (float)v;
+                const double a = dsp::kTwoPi * i / kTable;
+                double       nw = 0.0, aged = 0.0;
+                for( int k = 1; k <= 5; ++k )
+                {
+                    const double off = k == 1 ? 0.0 : ph[k];
+                    nw += h[k] * std::sin( k * a + off );
+                    aged += ag[k] * std::sin( k * a + off * 0.7 );
+                }
+                tb[2 * i]     = (float)nw;
+                tb[2 * i + 1] = (float)aged;
             }
+        }
         buildWheelLevels();
     }
 
@@ -250,6 +287,7 @@ private:
         leakPartner = 0.0045f * ( 0.3f + values[Leakage] * 1.7f ) * ( 0.7f + 0.6f * values[Age] );
         busLeak     = 0.0035f * ( 0.2f + values[Leakage] * 1.8f );
         hum         = 0.00018f * values[Leakage] * values[Leakage] * ( 0.5f + values[Age] );
+        ageMix      = 1.5f * values[Age];
     }
 
     float leakPartner = 0.f, busLeak = 0.f, hum = 0.f;
@@ -266,6 +304,9 @@ private:
     {
         // semitones of each drawbar above the key: 16' 5 1/3' 8' 4' 2 2/3' 2' 1 3/5' 1 1/3' 1'
         static const int offs[kNumDrawbars] = { -12, 7, 0, 12, 19, 24, 28, 31, 36 };
+        // Each contact reaches its busbar through its own length of resistance wire, so no two
+        // contacts give exactly the same level (about +/-0.5 dB): chords are never perfectly even.
+        dsp::Rng wire( 515 );
         for( int k = 0; k < kKeys; ++k )
             for( int b = 0; b < kNumDrawbars; ++b )
             {
@@ -273,7 +314,7 @@ private:
                 while( w > kWheels ) w -= 12; // top foldback
                 while( w < 13 ) w += 12;      // the 16' folds back in the lowest octave
                 auto& c   = manualMap[(size_t)k][(size_t)b];
-                c.taps[0] = { w, 1.f };
+                c.taps[0] = { w, std::pow( 10.f, 0.5f * wire.bi() / 20.f ) };
                 c.n       = 1;
             }
         // Pedal drawbars are mixtures: 16' has some 8' and quint in it, 8' some 4' and more.
@@ -601,24 +642,35 @@ private:
     dsp::OnePole   scanLp;
     double         scanPhase = 0.0;
 
+    // The real unit: the signal runs down a delay line of 18 coil/capacitor sections, and a
+    // spinning capacitor (the scanner, ~6.9 turns a second) picks it up from 16 plates wired to
+    // taps along that line: up the line and back down once per turn. Between two plates it hears
+    // both (the rotor overlaps them), so the pitch does not glide smoothly: it moves in little
+    // steps that blend into each other. That blend of two taps a fraction of a millisecond apart
+    // is where the vibrato's shimmer and the chorus's grain come from.
+    // V1 / C1 scan about a third of the line, V2 / C2 half of it, V3 / C3 all 18 sections (~1 ms).
     float scanner( float x )
     {
         const int   mode   = std::clamp( (int)std::lround( values[VibMode] ), 0, 5 );
-        const int   depthI = mode / 2;                // V1/C1, V2/C2, V3/C3
+        const int   depthI = mode / 2;
         const bool  chorus = ( mode % 2 ) == 1;
-        static const float depthMs[3] = { 0.36f, 0.66f, 1.05f };
-        // the scanner turns at ~6.9 Hz; its sweep along the delay line is close to a triangle
+        static const float spanMs[3] = { 0.36f, 0.55f, 1.0f };
         scanPhase += 6.87 / sr;
         if( scanPhase >= 1.0 ) scanPhase -= 1.0;
+        // 16 plates per turn: 8 steps up the line, 8 back
         const float tri  = (float)( scanPhase < 0.5 ? scanPhase * 2.0 : 2.0 - scanPhase * 2.0 );
-        const float sine = 0.5f - 0.5f * (float)std::cos( dsp::kTwoPi * scanPhase );
-        const float pos  = 0.8f * tri + 0.2f * sine; // 0..1 along the line
-        // 16 line sections: the pickup steps from tap to tap, which gives the chorus its grain
-        const float ripple = 0.018f * (float)std::sin( dsp::kTwoPi * 16.0 * pos );
-        const float delayMs = 0.08f + depthMs[depthI] * pos + ripple * depthMs[depthI];
+        const float posF = tri * 8.f;
+        const int   i0   = std::min( 7, (int)posF );
+        const float f    = posF - (float)i0;
+        const float sm   = f * f * ( 3.f - 2.f * f );
+        const float blend = 0.45f * f + 0.55f * sm; // the rotor plate overlaps its neighbours
+        const float tapMs = spanMs[depthI] / 8.f;
         scanLine.push( x );
-        float wet = scanLp.lp( scanLine.read( delayMs * 0.001f * (float)sr ) );
-        wet *= 1.f - 0.05f * pos; // later taps are a touch quieter
+        const float sPerMs = 0.001f * (float)sr;
+        const float a  = scanLine.read( ( 0.06f + tapMs * (float)i0 ) * sPerMs );
+        const float b  = scanLine.read( ( 0.06f + tapMs * (float)( i0 + 1 ) ) * sPerMs );
+        float wet = scanLp.lp( a + blend * ( b - a ) );
+        wet *= 1.f - 0.05f * tri; // the far end of the line is a touch quieter
         return chorus ? 0.5f * ( x + wet ) * 1.25f : wet;
     }
 
@@ -702,6 +754,7 @@ private:
     std::array<std::array<float, kHornTaps>, 2> hornC{}, hornS{};
     std::array<std::array<float, kDrumTaps>, 2> drumC{}, drumS{};
     float shownSpread = -1.f;
+    float micD = 0.9f;
 
     void updateMics()
     {
@@ -730,17 +783,20 @@ private:
     float hearRotor( const dsp::DelayLine& line, dsp::OnePole* lps, float cosA, float sinA, const std::array<float, N>& tc,
                      const std::array<float, N>& ts, const Reflection* refl, float radius, float floorGain )
     {
-        constexpr float D = 0.9f; // mic distance from the rotor axis, metres
-        const float     k = (float)( sr / 343.0 );
-        float           sum = 0.f;
+        const float D    = micD; // mic distance from the rotor axis, metres
+        const float k    = (float)( sr / 343.0 );
+        const float room = std::sqrt( D / 0.9f ); // further away, the cabinet's reflections count for more
+        float       sum  = 0.f;
         for( int i = 0; i < N; ++i )
         {
             const float ca     = cosA * tc[(size_t)i] - sinA * ts[(size_t)i]; // cos(rotor + offset - mic)
             const float dist   = std::sqrt( D * D + radius * radius - 2.f * D * radius * ca );
             const float y      = line.read( dist * k + refl[i].delayMs * 0.001f * (float)sr );
-            const float facing = 0.5f + 0.5f * ca; // 1 = mouth points at the mic
-            const float beam   = Horn ? facing * facing : facing;
-            const float gain   = floorGain + ( 1.f - floorGain ) * beam;
+            const float facing = std::clamp( 0.5f + 0.5f * ca, 0.f, 1.f ); // 1 = mouth points at the mic
+            // the drum's scoop throws its sound out of one slot: less sharp than the horn, still a clear throb
+            const float beam   = Horn ? facing * facing : facing * std::sqrt( facing );
+            // close to the cabinet the mouth's swing past the mic is louder (1/distance)
+            const float gain   = ( floorGain + ( 1.f - floorGain ) * beam ) * ( D / dist ) * ( i > 0 ? room : 1.f );
             const float bright = Horn ? facing * facing : facing;
             const float dark   = lps[i].lp( y );
             sum += refl[i].gain * gain * ( bright * y + ( 1.f - bright ) * dark );
@@ -772,7 +828,7 @@ private:
             hornOut[ch] = hearRotor<kHornTaps, true>( hornLine, hornTapLp.data() + ch * kHornTaps, hc, hs, hornC[(size_t)ch],
                                                       hornS[(size_t)ch], kHornRefl, 0.17f, 0.16f );
             drumOut[ch] = hearRotor<kDrumTaps, false>( drumLine, drumTapLp.data() + ch * kDrumTaps, dc, ds, drumC[(size_t)ch],
-                                                       drumS[(size_t)ch], kDrumRefl, 0.07f, 0.3f );
+                                                       drumS[(size_t)ch], kDrumRefl, 0.10f, 0.2f );
         }
         const float hd = values[HornDrum];
         const float hg = std::sqrt( std::clamp( hd, 0.f, 1.f ) ) * 1.41f;
@@ -807,8 +863,9 @@ private:
             wheelPhase[(size_t)w] = ph;
             const float  fi  = ph * (float)kTable;
             const int    ii  = (int)fi;
-            const auto&  tb  = tables[(size_t)wheelTable[(size_t)w]];
-            const float  s   = tb[(size_t)ii] + ( fi - (float)ii ) * ( tb[(size_t)ii + 1] - tb[(size_t)ii] );
+            const float* tb  = waves.data() + ( (size_t)w * ( kTable + 1 ) + (size_t)ii ) * 2;
+            const float  a0  = tb[0] + ageMix * tb[1], a1 = tb[2] + ageMix * tb[3];
+            const float  s   = a0 + ( fi - (float)ii ) * ( a1 - a0 );
 
             U.mix[(size_t)w] += U.mixStep[(size_t)w];
             Lm.mix[(size_t)w] += Lm.mixStep[(size_t)w];
@@ -828,7 +885,7 @@ private:
             percTrigger = false;
             if( percOn ) percEnv = 1.f;
         }
-        const float percTau = values[PercDecay] >= 0.5f ? 0.50f : 0.15f;
+        const float percTau = values[PercDecay] >= 0.5f ? 0.65f : 0.15f; // fades out in ~1 s / ~4.5 s
         percEnv *= 1.f - (float)( 1.0 / ( percTau * sr ) );
         const float percGain = percOn ? ( values[PercVolume] >= 0.5f ? 0.55f : 1.15f ) : 0.f;
         const float perc = percSum * percEnv * percGain;
