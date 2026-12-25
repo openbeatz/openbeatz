@@ -13,7 +13,7 @@ elseif(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 endif()
 
-project(OpenBeatzTonewheel VERSION 2.0.0 LANGUAGES C CXX)
+project(OpenBeatzTonewheel VERSION 2.1.0 LANGUAGES C CXX)
 set(OBZ_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
 set(CMAKE_CXX_STANDARD 17)

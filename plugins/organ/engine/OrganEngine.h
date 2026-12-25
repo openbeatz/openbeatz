@@ -792,8 +792,9 @@ private:
             const float ca     = cosA * tc[(size_t)i] - sinA * ts[(size_t)i]; // cos(rotor + offset - mic)
             const float dist   = std::sqrt( D * D + radius * radius - 2.f * D * radius * ca );
             const float y      = line.read( dist * k + refl[i].delayMs * 0.001f * (float)sr );
-            const float facing = 0.5f + 0.5f * ca; // 1 = mouth points at the mic
-            const float beam   = Horn ? facing * facing : facing;
+            const float facing = std::clamp( 0.5f + 0.5f * ca, 0.f, 1.f ); // 1 = mouth points at the mic
+            // the drum's scoop throws its sound out of one slot: less sharp than the horn, still a clear throb
+            const float beam   = Horn ? facing * facing : facing * std::sqrt( facing );
             // close to the cabinet the mouth's swing past the mic is louder (1/distance)
             const float gain   = ( floorGain + ( 1.f - floorGain ) * beam ) * ( D / dist ) * ( i > 0 ? room : 1.f );
             const float bright = Horn ? facing * facing : facing;
@@ -827,7 +828,7 @@ private:
             hornOut[ch] = hearRotor<kHornTaps, true>( hornLine, hornTapLp.data() + ch * kHornTaps, hc, hs, hornC[(size_t)ch],
                                                       hornS[(size_t)ch], kHornRefl, 0.17f, 0.16f );
             drumOut[ch] = hearRotor<kDrumTaps, false>( drumLine, drumTapLp.data() + ch * kDrumTaps, dc, ds, drumC[(size_t)ch],
-                                                       drumS[(size_t)ch], kDrumRefl, 0.07f, 0.3f );
+                                                       drumS[(size_t)ch], kDrumRefl, 0.10f, 0.2f );
         }
         const float hd = values[HornDrum];
         const float hg = std::sqrt( std::clamp( hd, 0.f, 1.f ) ) * 1.41f;

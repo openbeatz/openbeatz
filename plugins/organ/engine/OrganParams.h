@@ -121,7 +121,7 @@ inline const ParamInfo& paramInfo( int p )
         { "drumfast", "Drum Fast", nullptr, 0.5f },
         { "ramp", "Ramp", nullptr, 0.5f },
         { "horndrum", "Horn/Drum", nullptr, 0.5f },
-        { "micspread", "Mic Spread", nullptr, 0.75f },
+        { "micspread", "Mic Spread", nullptr, 1.0f }, // 2.1: mics on opposite sides, the classic stereo pair
         { "room", "Room", nullptr, 0.2f },
         { "tone", "Tone", nullptr, 0.5f },
         { "split", "Split", "Off|Lower|Pedal|Both", SplitOff },

@@ -55,7 +55,7 @@ sessions. Nothing has had a public release yet.
 | OpenBeatz EPiano | `plugins/epiano` | 3.0 | Modelled electric pianos: tine, reed and electric grand |
 | OB SPL3000 | `plugins/sampler` | 1.9 | Pad sampler and drum sequencer with four built-in kits |
 | OB Amp / OB Preamp | `plugins/amp` | 1.1 | Guitar and bass amps and mic preamps for audio inputs |
-| OpenBeatz Tonewheel | `plugins/organ` | 2.0 | Modelled tonewheel organ with rotary speaker |
+| OpenBeatz Tonewheel | `plugins/organ` | 2.1 | Modelled tonewheel organ with rotary speaker |
 | OpenBeatz Synths | `plugins/synths` | 1.4 | Mono, Poly, Penta and FM in one plugin |
 | OpenBeatz Penta | `plugins/penta` | 1.0 | Two-oscillator analog-style poly synth |
 | OpenBeatz Mono | `plugins/mono` | 1.0 | Fat analog-style mono synth for bass and leads |

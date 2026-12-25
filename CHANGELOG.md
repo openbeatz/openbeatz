@@ -12,7 +12,7 @@ Current versions at a glance:
 | OpenBeatz EPiano | 3.0 | `epiano-v3.0.0` |
 | OB SPL3000 | 1.9 | `spl3000-v1.9.0` |
 | OB Amp and OB Preamp | 1.1 | `amp-v1.1.0` |
-| OpenBeatz Tonewheel | 2.0 | `tonewheel-v2.0.0` |
+| OpenBeatz Tonewheel | 2.1 | `tonewheel-v2.1.0` |
 | OpenBeatz Synths | 1.4 | `synths-v1.4.0` |
 | OpenBeatz Penta | 1.0 | `penta-v1.0.0` |
 | OpenBeatz Mono | 1.0 | `mono-v1.0.0` |
@@ -105,6 +105,7 @@ Guitar and bass amps, and mic preamps, for audio inputs.
 
 Modelled tonewheel organ with rotary speaker.
 
+- **2.1** (2026-12-25) Rotary: wider stereo swirl (mics on opposite sides by default), stronger drum throb (bigger rotor, directional scoop).
 - **2.0** (2026-12-21) Authenticity pass: every tonewheel has its own wave (filtered / unfiltered wheels, Age wears them), contact wire level spread, scanner vibrato rebuilt as taps on an 18-section line, slow percussion ~4.5 s, new Mic Distance knob.
 - **1.2** (2026-11-06) OpenBeatz brand.
 - **1.1** (2026-11-05) Valve amp and cabinet character.
